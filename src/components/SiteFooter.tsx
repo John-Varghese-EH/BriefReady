@@ -9,9 +9,9 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="no-print relative z-10 mx-auto max-w-6xl px-4 pb-10 pt-8 sm:px-6">
-      <div className="rounded-[26px] border border-hairline/90 bg-surface/80 p-6 shadow-[0_20px_60px_-16px_rgba(0,0,0,0.10)] [[data-theme=dark]_&]:shadow-[0_24px_70px_-16px_rgba(0,0,0,0.6)] backdrop-blur-xl sm:p-8 squircle-card">
-        <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
+    <footer className="no-print relative z-10 mx-auto max-w-6xl px-4 pb-10 pt-6 sm:px-6 sm:pt-8">
+      <div className="rounded-[26px] border border-hairline/90 bg-surface/75 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] backdrop-blur-2xl sm:p-8 squircle-card">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-10">
           <div className="md:col-span-5">
             <Link
               href="/"
@@ -35,9 +35,9 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 md:col-span-7">
+          <div className="grid grid-cols-1 gap-7 sm:grid-cols-3 md:col-span-7">
             <div>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <h3 className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
                 Workspace
               </h3>
               <ul className="mt-3 space-y-2.5 text-xs text-ink-secondary">
@@ -74,7 +74,7 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
             </div>
 
             <div>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <h3 className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
                 Verification
               </h3>
               <ul className="mt-3 space-y-2.5 text-xs text-ink-secondary">
@@ -102,7 +102,7 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
             </div>
 
             <div>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <h3 className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
                 Connectors
               </h3>
               <ul className="mt-3 space-y-2.5 text-xs text-ink-secondary">
@@ -131,7 +131,7 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
           </div>
         </div>
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-hairline/80 pt-5 text-xs text-ink-muted">
+        <div className="mt-8 flex flex-col items-start justify-between gap-4 border-t border-hairline/80 pt-5 text-xs text-ink-muted sm:flex-row sm:items-center">
           <div className="flex flex-wrap items-center gap-3">
             <span>&copy; {year} BriefReady</span>
             <span>&middot;</span>

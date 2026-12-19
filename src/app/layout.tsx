@@ -41,7 +41,12 @@ export const viewport: Viewport = {
 };
 
 const APP_URL =
-  process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3099";
+  process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : "http://localhost:3099");
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
@@ -69,14 +74,22 @@ export const metadata: Metadata = {
     title: "BriefReady: Evidence-First Project Brief Compiler",
     description:
       "Turn vague client messages into verified project briefs. Every confirmed spec is anchored to a verbatim quote.",
-    images: [{ url: "/icon.svg", width: 512, height: 512, alt: "BriefReady" }],
+    images: [
+      {
+        url: "/og-image.jpg",
+        width: 1200,
+        height: 630,
+        type: "image/jpeg",
+        alt: "BriefReady: Evidence-First Project Brief Compiler",
+      },
+    ],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: "BriefReady: Evidence-First Project Brief Compiler",
     description:
       "Turn vague client messages into verified project briefs with verbatim quote verification and local PII masking.",
-    images: ["/icon.svg"],
+    images: ["/og-image.jpg"],
   },
   robots: {
     index: true,

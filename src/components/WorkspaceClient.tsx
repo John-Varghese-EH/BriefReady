@@ -360,7 +360,7 @@ export function WorkspaceClient() {
           className="block w-full border border-hairline/80"
           style={{ display: "block", width: "100%" }}
         >
-          <header className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
+          <header className="flex w-full flex-wrap items-center justify-between gap-2 p-2">
             <div className="flex items-center gap-4">
               <Link
                 href="/"

@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "BriefReady: Evidence-First Project Brief Compiler",
+    name: "BriefReady",
     short_name: "BriefReady",
     description:
       "Compile raw client messages into quote-grounded project briefs, ambiguity audits, readiness scores, and prioritized client questions.",
