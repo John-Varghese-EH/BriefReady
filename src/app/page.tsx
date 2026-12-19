@@ -1,12 +1,10 @@
 import { ArrowUpRight, LockKeyhole, Quote, ShieldCheck } from "lucide-react";
 import { headers } from "next/headers";
 import Link from "next/link";
-import { BrandMark } from "@/components/BrandMark";
 import { GitHubStarPill } from "@/components/GitHubStarPill";
-import { LandingPreview } from "@/components/LandingPreview";
+import { LandingHeroPreview } from "@/components/LandingHeroPreview";
+import { LandingNavbar } from "@/components/LandingNavbar";
 import { SiteFooter } from "@/components/SiteFooter";
-import { ThemeSwitcher } from "@/components/ThemeSwitcher";
-import { GlassPane } from "@/components/liquikit/glass";
 
 const APP_URL =
   process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3099";
@@ -64,48 +62,45 @@ export default async function HomePage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
+    <div className="relative min-h-screen overflow-x-clip bg-canvas text-ink">
+      {/* Hero video with subtle bottom-edge fade into canvas */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[760px] overflow-hidden"
+        style={{
+          maskImage: "linear-gradient(to bottom, black 86%, transparent 100%)",
+          WebkitMaskImage:
+            "linear-gradient(to bottom, black 86%, transparent 100%)",
+        }}
+      >
+        <video
+          autoPlay
+          muted
+          loop
+          playsInline
+          className="h-full w-full object-cover opacity-100 [[data-theme=dark]_&]:opacity-35"
+        >
+          <source
+            src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260319_015952_e1deeb12-8fb7-4071-a42a-60779fc64ab6.mp4"
+            type="video/mp4"
+          />
+        </video>
+      </div>
+
       <script
         type="application/ld+json"
         nonce={nonce}
         dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
       />
-      <div className="sticky top-3 z-30 mx-auto max-w-6xl px-4 sm:px-6">
-        <GlassPane
-          variant="regular"
-          radius={16}
-          className="block w-full border border-hairline/80"
-          style={{ display: "block", width: "100%" }}
-        >
-          <header className="flex w-full items-center justify-between px-4 py-2.5 sm:px-5">
-            <Link
-              href="/"
-              className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <BrandMark size={30} />
-              <span>BriefReady</span>
-            </Link>
+      <LandingNavbar githubPill={<GitHubStarPill />} />
 
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <GitHubStarPill />
-              <ThemeSwitcher />
-              <Link
-                href="/workspace"
-                className="tactile-btn rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                Open Workspace
-              </Link>
-            </div>
-          </header>
-        </GlassPane>
-      </div>
-
-      <main className="mx-auto max-w-6xl px-6 pb-20 pt-14 sm:pt-20">
-        <div className="max-w-3xl">
-          <h1 className="font-serif text-4xl leading-[1.05] tracking-[-0.02em] text-ink sm:text-6xl">
-            Turn vague client messages into verified project briefs.
+      <main className="relative z-10 mx-auto max-w-6xl px-6 pb-20 pt-12 sm:pt-16">
+        <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
+          <h1 className="font-serif text-4xl leading-[1.02] tracking-[-0.025em] text-ink sm:text-6xl lg:text-[4.75rem] [[data-theme=dark]_&]:[text-shadow:0_2px_24px_rgba(0,0,0,0.9)]">
+            Turn vague client chats into{" "}
+            <span className="italic">verified</span> project briefs.
           </h1>
-          <p className="mt-5 max-w-2xl text-base leading-relaxed text-ink-secondary sm:text-lg">
+          <p className="mt-5 max-w-2xl text-base leading-relaxed text-ink-secondary sm:text-lg [[data-theme=dark]_&]:[text-shadow:0_1px_16px_rgba(0,0,0,0.9)]">
             Every confirmed specification is anchored to a verbatim client quote. Anything unstated stays locked as{" "}
             <code className="rounded-md border border-hairline bg-surface px-1.5 py-0.5 font-mono text-sm text-ink">
               To be confirmed
@@ -113,7 +108,7 @@ export default async function HomePage() {
             instead of being guessed.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-4">
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/workspace"
               className="group tactile-btn inline-flex items-center gap-3 rounded-xl bg-accent py-3 pl-5 pr-3.5 text-sm font-medium text-accent-ink hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent"
@@ -123,13 +118,19 @@ export default async function HomePage() {
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
               </span>
             </Link>
-            <span className="text-xs text-ink-muted">
-              No login required. Client-side PII masking. Free demo or BYOK.
-            </span>
+            <a
+              href="#live-preview"
+              className="tactile-btn inline-flex items-center gap-2 rounded-xl border border-hairline bg-surface px-4 py-3 text-sm font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              Inspect Live Demo
+            </a>
           </div>
+          <p className="mt-3 text-xs text-ink-muted [[data-theme=dark]_&]:[text-shadow:0_1px_12px_rgba(0,0,0,0.9)]">
+            No login required. Client-side PII protection. Free tier or BYOK.
+          </p>
         </div>
 
-        <LandingPreview />
+        <LandingHeroPreview />
 
         <section
           aria-label="Core Verification Guarantees"
@@ -206,7 +207,7 @@ export default async function HomePage() {
         </section>
       </main>
 
-      <SiteFooter />
+      <SiteFooter githubPill={<GitHubStarPill />} />
     </div>
   );
 }

@@ -382,7 +382,7 @@ export function WorkspaceClient() {
                       setMoreMenuOpen(false);
                       setDraftsMenuOpen((v) => !v);
                     }}
-                    className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 py-1.5 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                    className="tactile-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <span>Saved Drafts ({savedDrafts.length})</span>
                     <ChevronDown
@@ -440,7 +440,7 @@ export function WorkspaceClient() {
                   setSettingsTab("connectors");
                   setSettingsOpen(true);
                 }}
-                className="tactile-btn hidden items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 py-1.5 text-xs font-medium text-ink hover:border-strong sm:inline-flex focus-visible:ring-2 focus-visible:ring-accent"
+                className="tactile-btn hidden h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 text-xs font-medium text-ink hover:border-strong sm:inline-flex focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Plug
                   className="h-3.5 w-3.5 text-ink-secondary"
@@ -473,7 +473,7 @@ export function WorkspaceClient() {
                   aria-label="More options"
                   aria-expanded={moreMenuOpen}
                   onClick={() => setMoreMenuOpen((v) => !v)}
-                  className="tactile-btn inline-flex items-center justify-center rounded-lg border border-hairline bg-surface/90 p-1.5 text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                  className="tactile-btn inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface/90 text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} />
                 </button>

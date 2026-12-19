@@ -1,0 +1,55 @@
+"use client";
+
+import Link from "next/link";
+import { type ReactNode, useEffect, useState } from "react";
+import { BrandMark } from "./BrandMark";
+import { ThemeSwitcher } from "./ThemeSwitcher";
+
+export function LandingNavbar({ githubPill }: { githubPill: ReactNode }) {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolled(window.scrollY > 24);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  return (
+    <div
+      className={`sticky z-30 mx-auto transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        scrolled ? "top-3 max-w-4xl px-3 sm:px-4" : "top-0 max-w-6xl px-4 sm:px-6"
+      }`}
+    >
+      <header
+        className={`flex w-full items-center justify-between gap-2 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          scrolled
+            ? "rounded-2xl border border-hairline/90 bg-surface/80 px-3.5 py-2 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.14)] backdrop-blur-xl sm:px-5 squircle-card"
+            : "border border-transparent bg-transparent px-1 py-4 sm:px-2"
+        }`}
+      >
+        <Link
+          href="/"
+          className="flex shrink-0 items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <BrandMark size={30} />
+          <span>BriefReady</span>
+        </Link>
+
+        <div className="flex items-center gap-1.5 sm:gap-2.5">
+          {githubPill}
+          <ThemeSwitcher />
+          <Link
+            href="/workspace"
+            className="tactile-btn shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90 sm:px-3.5 focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <span className="sm:hidden">Open</span>
+            <span className="hidden sm:inline">Open Workspace</span>
+          </Link>
+        </div>
+      </header>
+    </div>
+  );
+}

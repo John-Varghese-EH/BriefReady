@@ -9,6 +9,7 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
+    "media-src 'self' https://d8j0ntlcm91z4.cloudfront.net",
     "font-src 'self' https://fonts.gstatic.com",
     "connect-src 'self'",
     "worker-src 'self'",

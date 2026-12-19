@@ -11,7 +11,7 @@ import { EvidenceBadge } from "./EvidenceBadge";
 import { GlassSegmented, GlassSwitch } from "./liquikit/glass";
 import { Meter } from "./liquikit/meter";
 
-export function LandingPreview() {
+export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
   const [selectedId, setSelectedId] = useState(SAMPLE_BRIEFS[0].id);
   const [piiPreviewEnabled, setPiiPreviewEnabled] = useState(true);
   const [focusedQuoteSpan, setFocusedQuoteSpan] = useState<{
@@ -38,17 +38,10 @@ export function LandingPreview() {
 
   const previewItems = useMemo(() => compiled.items.slice(0, 4), [compiled]);
 
-  return (
-    <motion.section
-      id="live-preview"
-      aria-label="Interactive Evidence-First Brief Preview"
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-      className="mt-14 overflow-hidden rounded-2xl border border-hairline bg-surface squircle-card"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-subtle/75 px-4 py-3.5 sm:px-5">
-        <div className="max-w-full overflow-x-auto">
+  const content = (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-subtle/75 px-4 py-3 sm:px-5">
+        <div className="py-1">
           <GlassSegmented
             aria-label="Select sample client brief"
             value={selectedId}
@@ -59,7 +52,12 @@ export function LandingPreview() {
             height={32}
             options={SAMPLE_BRIEFS.map((s) => ({
               value: s.id,
-              label: s.label,
+              label:
+                s.id === "bakery"
+                  ? "Bakery Site"
+                  : s.id === "campus-app"
+                  ? "Campus App"
+                  : "Marketplace",
             }))}
           />
         </div>
@@ -202,6 +200,27 @@ export function LandingPreview() {
           ))}
         </div>
       </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <section aria-label="Interactive Evidence-First Brief Preview">
+        {content}
+      </section>
+    );
+  }
+
+  return (
+    <motion.section
+      id="live-preview"
+      aria-label="Interactive Evidence-First Brief Preview"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+      className="mt-14 overflow-hidden rounded-2xl border border-hairline bg-surface squircle-card"
+    >
+      {content}
     </motion.section>
   );
 }
