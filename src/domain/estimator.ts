@@ -1,0 +1,49 @@
+import type { CompiledBrief } from "./verifier";
+
+export interface CommercialRiskAssessment {
+  verdict: "Do Not Quote Yet" | "Conditional Estimate Only" | "Safe to Quote";
+  riskLevel: "high" | "moderate" | "low";
+  recommendedBufferPct: number;
+  summary: string;
+}
+
+export function assessCommercialRisk(
+  brief: CompiledBrief
+): CommercialRiskAssessment {
+  const missingCount = brief.items.filter((i) => i.status === "missing").length;
+  const unclearCount = brief.items.filter((i) => i.status === "unclear").length;
+  const contradictionCount = brief.contradictions.length;
+  const customFlagCount = brief.lexicalMatches.filter(
+    (m) => m.category === "custom_risk"
+  ).length;
+
+  if (contradictionCount > 0 || brief.readinessScore < 50) {
+    const buffer = Math.min(40, 20 + contradictionCount * 10 + customFlagCount * 5);
+    return {
+      verdict: "Do Not Quote Yet",
+      riskLevel: "high",
+      recommendedBufferPct: buffer,
+      summary:
+        contradictionCount > 0
+          ? `Contradictory requirements detected alongside ${missingCount} unconfirmed pillars. Resolve P0 blockers before issuing a fixed price.`
+          : `${missingCount} missing and ${unclearCount} unclear scope pillars create high change-order risk.`,
+    };
+  }
+
+  if (brief.readinessScore < 80 || unclearCount > 0) {
+    return {
+      verdict: "Conditional Estimate Only",
+      riskLevel: "moderate",
+      recommendedBufferPct: 15,
+      summary: `Core direction is visible, but ${missingCount + unclearCount} open items should be listed as explicit assumptions or To be confirmed.`,
+    };
+  }
+
+  return {
+    verdict: "Safe to Quote",
+    riskLevel: "low",
+    recommendedBufferPct: 5,
+    summary:
+      "All primary scope pillars are grounded in client receipts or confirmed overrides.",
+  };
+}
