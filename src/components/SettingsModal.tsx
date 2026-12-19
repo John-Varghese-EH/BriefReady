@@ -114,33 +114,34 @@ export function SettingsModal({
   return (
     <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[88vh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-hairline bg-surface text-ink squircle-card focus:outline-none">
-          <div className="flex items-center justify-between border-b border-hairline bg-subtle/60 px-5 py-3.5">
-            <div>
-              <Dialog.Title className="text-sm font-semibold text-ink">
-                BriefReady Settings &amp; Connectors
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45 backdrop-blur-sm" />
+        <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-hairline/90 bg-surface/95 text-ink shadow-[0_-16px_50px_-12px_rgba(0,0,0,0.28)] backdrop-blur-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[86vh] sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[24px] sm:shadow-[0_24px_70px_-16px_rgba(0,0,0,0.35)] squircle-card focus:outline-none">
+          <div className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-ink/15 sm:hidden" />
+          <div className="flex items-center justify-between gap-3 border-b border-hairline bg-subtle/50 px-4 py-3 sm:px-5 sm:py-3.5">
+            <div className="min-w-0">
+              <Dialog.Title className="truncate text-[15px] font-semibold tracking-tight text-ink sm:text-sm">
+                Settings &amp; Connectors
               </Dialog.Title>
-              <Dialog.Description className="text-[11px] text-ink-secondary">
-                Configure workspace defaults, AI providers, and outbound app connectors.
+              <Dialog.Description className="truncate text-[11px] text-ink-secondary">
+                Workspace defaults, AI providers, and outbound connectors.
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
               <button
                 type="button"
                 aria-label="Close settings"
-                className="tactile-btn rounded-lg p-1.5 text-ink-secondary hover:bg-subtle hover:text-ink"
+                className="tactile-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline/70 bg-subtle/80 text-ink-secondary hover:bg-subtle hover:text-ink"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
             </Dialog.Close>
           </div>
 
-          <div className="flex min-h-[380px] flex-1 flex-col overflow-hidden md:flex-row">
-            {/* macOS-style Settings Sidebar */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:min-h-[420px] md:flex-row">
+            {/* iOS horizontal pill rail on mobile / macOS sidebar on md+ */}
             <nav
               aria-label="Settings sections"
-              className="flex gap-1 overflow-x-auto border-b border-hairline bg-subtle/40 p-2.5 md:w-52 md:shrink-0 md:flex-col md:border-b-0 md:border-r"
+              className="no-scrollbar flex shrink-0 flex-nowrap gap-1.5 overflow-x-auto border-b border-hairline bg-subtle/35 px-3.5 py-2.5 md:w-52 md:flex-col md:gap-1 md:overflow-x-visible md:border-b-0 md:border-r md:p-2.5"
             >
               {NAV_ITEMS.map(({ id, label, Icon }) => {
                 const active = tab === id;
@@ -149,18 +150,18 @@ export function SettingsModal({
                     key={id}
                     type="button"
                     onClick={() => setTab(id)}
-                    className={`tactile-btn flex shrink-0 items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium ${
+                    className={`tactile-btn flex shrink-0 items-center justify-between gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-left text-xs font-medium md:rounded-lg md:px-3 ${
                       active
-                        ? "bg-accent text-accent-ink"
-                        : "text-ink-secondary hover:bg-subtle hover:text-ink"
+                        ? "bg-accent text-accent-ink shadow-xs"
+                        : "bg-surface/60 text-ink-secondary hover:bg-subtle hover:text-ink md:bg-transparent"
                     }`}
                   >
-                    <span className="flex items-center gap-2">
-                      <Icon className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <span className="flex items-center gap-1.5 md:gap-2">
+                      <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
                       <span>{label}</span>
                     </span>
                     {id === "connectors" && connectedCount > 0 && (
-                      <span className="rounded bg-surface/20 px-1.5 py-0.5 font-mono text-[10px]">
+                      <span className="rounded-full bg-surface/25 px-1.5 py-0.5 font-mono text-[10px]">
                         {connectedCount}
                       </span>
                     )}
@@ -170,7 +171,7 @@ export function SettingsModal({
             </nav>
 
             {/* Content Area */}
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
               {tab === "general" && (
                 <div className="space-y-5">
                   <div>
@@ -570,15 +571,15 @@ export function SettingsModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-between border-t border-hairline bg-subtle/40 px-5 py-3.5">
-            <span className="font-mono text-[11px] text-ink-muted">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-hairline bg-subtle/50 px-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-3 sm:px-5 sm:py-3.5">
+            <span className="hidden font-mono text-[11px] text-ink-muted sm:inline">
               Shortcut: ⌘,
             </span>
-            <div className="flex gap-2">
+            <div className="flex w-full gap-2 sm:w-auto">
               <Dialog.Close asChild>
                 <button
                   type="button"
-                  className="tactile-btn rounded-lg border border-hairline bg-surface px-3.5 py-2 text-xs font-medium text-ink-secondary hover:bg-subtle"
+                  className="tactile-btn inline-flex h-10 flex-1 items-center justify-center rounded-xl border border-hairline bg-surface px-3.5 text-xs font-medium text-ink-secondary hover:bg-subtle sm:h-auto sm:flex-none sm:rounded-lg sm:py-2"
                 >
                   Cancel
                 </button>
@@ -586,7 +587,7 @@ export function SettingsModal({
               <button
                 type="button"
                 onClick={handleSaveAll}
-                className="tactile-btn inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-accent-ink hover:opacity-90"
+                className="tactile-btn inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-medium text-accent-ink hover:opacity-90 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2"
               >
                 <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
                 Save Changes

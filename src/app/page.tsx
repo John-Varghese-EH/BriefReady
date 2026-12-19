@@ -68,11 +68,11 @@ export default async function HomePage() {
       {/* Hero video with subtle bottom-edge fade into canvas */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[760px] overflow-hidden"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[460px] overflow-hidden sm:h-[760px]"
         style={{
-          maskImage: "linear-gradient(to bottom, black 86%, transparent 100%)",
+          maskImage: "linear-gradient(to bottom, black 82%, transparent 100%)",
           WebkitMaskImage:
-            "linear-gradient(to bottom, black 86%, transparent 100%)",
+            "linear-gradient(to bottom, black 82%, transparent 100%)",
         }}
       >
         <video
@@ -80,7 +80,7 @@ export default async function HomePage() {
           muted
           loop
           playsInline
-          className="h-full w-full object-cover opacity-100 [[data-theme=dark]_&]:opacity-35"
+          className="h-full w-full object-cover object-top opacity-100 sm:object-center [[data-theme=dark]_&]:opacity-35"
         >
           <source
             src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260319_015952_e1deeb12-8fb7-4071-a42a-60779fc64ab6.mp4"
@@ -96,7 +96,7 @@ export default async function HomePage() {
       />
       <LandingNavbar githubPill={<GitHubStarPill />} />
 
-      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-16 pt-10 sm:px-6 sm:pb-20 sm:pt-16">
+      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-12 pt-6 sm:px-6 sm:pb-20 sm:pt-16">
         <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
           <h1 className="font-serif text-4xl leading-[1.02] tracking-[-0.025em] text-ink sm:text-6xl lg:text-[4.75rem] [[data-theme=dark]_&]:[text-shadow:0_2px_24px_rgba(0,0,0,0.9)]">
             Turn vague client chats into{" "}

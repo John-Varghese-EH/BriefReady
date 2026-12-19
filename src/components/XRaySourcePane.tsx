@@ -119,9 +119,9 @@ export function XRaySourcePane({
   return (
     <section
       aria-label="Client Source Message"
-      className="flex h-full flex-col rounded-2xl border border-hairline bg-surface squircle-card"
+      className="flex h-full min-h-0 flex-col rounded-[22px] border border-hairline bg-surface squircle-card"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-3">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold tracking-tight text-ink">
             Client Message
@@ -167,8 +167,8 @@ export function XRaySourcePane({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-hairline bg-subtle/60 px-4 py-2.5">
-        <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-hairline bg-subtle/60 px-3 py-2 sm:px-4 sm:py-2.5">
+        <span className="mr-0.5 text-[10px] font-medium uppercase tracking-wider text-ink-muted sm:mr-1 sm:text-[11px]">
           Samples:
         </span>
         {SAMPLE_BRIEFS.map((sample) => (
@@ -179,7 +179,7 @@ export function XRaySourcePane({
               onChangeText(sample.text);
               onToggleEditRaw(true);
             }}
-            className="tactile-btn rounded-md border border-hairline bg-surface px-2.5 py-1 text-xs text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+            className="tactile-btn rounded-md border border-hairline bg-surface px-2 py-1 text-[11px] text-ink hover:border-strong sm:px-2.5 sm:text-xs focus-visible:ring-2 focus-visible:ring-accent"
           >
             {sample.label}
           </button>
@@ -187,7 +187,7 @@ export function XRaySourcePane({
         <button
           type="button"
           onClick={onOpenImport}
-          className="tactile-btn inline-flex items-center gap-1.5 rounded-md border border-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-ink-muted focus-visible:ring-2 focus-visible:ring-accent"
+          className="tactile-btn inline-flex items-center gap-1.5 rounded-md border border-strong bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:border-ink-muted sm:px-2.5 sm:text-xs focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Archive className="h-3 w-3 text-ink-secondary" strokeWidth={1.5} />
           Import .zip / .txt
@@ -228,10 +228,10 @@ export function XRaySourcePane({
         </div>
       )}
 
-      <div className="relative flex-1 p-4">
+      <div className="relative flex min-h-0 flex-1 flex-col p-3.5 sm:p-4">
         {showAnnotated && compiledBrief ? (
           <Tooltip.Provider delayDuration={150}>
-            <div className="min-h-[280px] whitespace-pre-wrap text-sm leading-7 text-ink">
+            <div className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl border border-hairline/60 bg-subtle/25 p-3.5 pb-28 text-sm leading-7 text-ink lg:pb-3.5">
               {(() => {
                 const text = compiledBrief.sourceText;
                 const nodes: React.ReactNode[] = [];
@@ -320,12 +320,12 @@ export function XRaySourcePane({
             }}
             placeholder="Paste a raw client WhatsApp chat, email, or discovery note here..."
             aria-label="Raw client message input"
-            className="min-h-[280px] w-full resize-y rounded-xl border border-hairline bg-subtle/50 p-3.5 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-strong focus:bg-surface focus-visible:ring-2 focus-visible:ring-accent"
+            className="min-h-0 h-full w-full flex-1 resize-none rounded-xl border border-hairline bg-subtle/50 p-3.5 pb-28 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-strong focus:bg-surface focus-visible:ring-2 focus-visible:ring-accent lg:pb-3.5"
           />
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-3 border-t border-hairline px-4 py-3">
+      <div className="hidden shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-hairline px-3.5 py-2.5 sm:px-4 lg:flex lg:py-3">
         <div className="flex items-center gap-3 text-[11px] text-ink-secondary">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-xs border border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)]" />
@@ -337,26 +337,28 @@ export function XRaySourcePane({
           </span>
         </div>
 
-        <Button
-          type="button"
-          variant="prominent"
-          size="small"
-          tint="var(--accent-primary)"
-          onClick={onAudit}
-          disabled={isAnalyzing || !rawText.trim()}
-        >
-          <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
-          <span>
-            {isAnalyzing
-              ? "Auditing..."
-              : compiledBrief
-              ? "Re-Audit Brief"
-              : "Audit Brief"}
-          </span>
-          <kbd className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] sm:inline">
-            ⌘↵
-          </kbd>
-        </Button>
+        <div className="hidden lg:block">
+          <Button
+            type="button"
+            variant="prominent"
+            size="small"
+            tint="var(--accent-primary)"
+            onClick={onAudit}
+            disabled={isAnalyzing || !rawText.trim()}
+          >
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span>
+              {isAnalyzing
+                ? "Auditing..."
+                : compiledBrief
+                ? "Re-Audit Brief"
+                : "Audit Brief"}
+            </span>
+            <kbd className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+              ⌘↵
+            </kbd>
+          </Button>
+        </div>
       </div>
     </section>
   );

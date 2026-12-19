@@ -27,7 +27,7 @@ export function LandingHeroPreview() {
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.55, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      className="mt-10 w-full rounded-[26px] border border-hairline/90 bg-surface/65 p-3 shadow-[0_24px_70px_-16px_rgba(0,0,0,0.12)] [[data-theme=dark]_&]:shadow-[0_28px_80px_-16px_rgba(0,0,0,0.65)] backdrop-blur-xl squircle-card"
+      className="mt-8 w-full rounded-[26px] border border-hairline/90 bg-surface/65 p-2 shadow-[0_24px_70px_-16px_rgba(0,0,0,0.12)] [[data-theme=dark]_&]:shadow-[0_28px_80px_-16px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:mt-10 sm:p-3 squircle-card"
     >
       <div className="overflow-hidden rounded-[14px] border border-hairline bg-surface">
         {/* SaaS App Window Top Chrome */}

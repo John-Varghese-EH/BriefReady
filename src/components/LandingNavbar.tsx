@@ -32,13 +32,13 @@ export function LandingNavbar({ githubPill }: { githubPill: ReactNode }) {
       >
         <Link
           href="/"
-          className="flex shrink-0 items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink focus-visible:ring-2 focus-visible:ring-accent"
+          className="flex min-w-0 shrink-0 items-center gap-2 text-[15px] font-semibold tracking-tight text-ink sm:gap-2.5 focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <BrandMark size={30} />
+          <BrandMark size={28} />
           <span>BriefReady</span>
         </Link>
 
-        <div className="flex items-center gap-1.5 sm:gap-2.5">
+        <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2.5">
           {githubPill}
           <ThemeSwitcher />
           <Link
