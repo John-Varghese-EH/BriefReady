@@ -2464,10 +2464,10 @@ export function WorkspaceClient() {
         projectTitle={compiledBrief?.projectTitle ?? "Client Brief"}
       />
 
-      {/* Mobile Docked Bottom Action Bar */}
-      <div className="no-print z-30 flex w-full shrink-0 items-center justify-between gap-2 border-t border-hairline bg-surface/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-md lg:hidden">
+      {/* Mobile Transparent Floating Split-Pill Dock */}
+      <div className="no-print pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/80 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-8 lg:hidden">
         <div className="mx-auto flex w-full max-w-md items-center justify-between gap-2">
-          <div className="min-w-0 shrink">
+          <div className="pointer-events-auto min-w-0 shrink">
           <GlassSegmented
             aria-label="Mobile workspace view"
             value={mobilePane}
@@ -2480,7 +2480,7 @@ export function WorkspaceClient() {
           />
         </div>
 
-        <div className="shrink-0">
+        <div className="pointer-events-auto shrink-0">
           {mobilePane === "audit" && compiledBrief ? (
             (() => {
               const exportOptions = getExportOptions(

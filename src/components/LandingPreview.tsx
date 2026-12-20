@@ -264,7 +264,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
           <span
             key={span.id}
             title={span.tooltip}
-            className={`mx-[1px] inline-flex items-center gap-1 rounded-md border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-1.5 py-[2px] align-baseline font-mono text-[11px] leading-none text-[#1D4ED8] [box-decoration-break:clone] dark:border-[#60A5FA]/35 dark:bg-[#3B82F6]/20 dark:text-[#93C5FD] ${focusClass}`}
+            className={`mx-[1px] inline-flex items-center gap-1 rounded-md border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-1.5 py-[2px] align-baseline font-mono text-[12px] leading-[1.25] text-[#1D4ED8] [box-decoration-break:clone] dark:border-[#60A5FA]/35 dark:bg-[#3B82F6]/20 dark:text-[#93C5FD] ${focusClass}`}
           >
             <Lock className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
             {text.slice(span.start, span.end)}
@@ -275,7 +275,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
           <span
             key={span.id}
             title={span.tooltip}
-            className={`mx-[1px] inline-flex items-center gap-1 rounded-md border border-strong bg-subtle px-1.5 py-[2px] align-baseline font-mono text-[11px] leading-none text-ink [box-decoration-break:clone] ${focusClass}`}
+            className={`mx-[1px] inline-flex items-center gap-1 rounded-md border border-strong bg-subtle px-1.5 py-[2px] align-baseline font-mono text-[12px] leading-[1.25] text-ink [box-decoration-break:clone] ${focusClass}`}
           >
             <span
               aria-hidden="true"
@@ -290,7 +290,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
           <span
             key={span.id}
             title={span.tooltip}
-            className={`mx-[1px] inline-flex items-center gap-1 rounded-md border border-strong bg-subtle px-1.5 py-[2px] align-baseline font-mono text-[11px] leading-none text-ink [box-decoration-break:clone] ${focusClass}`}
+            className={`mx-[1px] inline-flex items-center gap-1 rounded-md border border-strong bg-subtle px-1.5 py-[2px] align-baseline font-mono text-[12px] leading-[1.25] text-ink [box-decoration-break:clone] ${focusClass}`}
           >
             <Type className="h-2.5 w-2.5 shrink-0 text-ink-secondary" strokeWidth={1.75} />
             {text.slice(span.start, span.end)}
@@ -301,7 +301,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
           <span
             key={span.id}
             title={span.tooltip}
-            className={`mx-[1px] rounded-md bg-[var(--ev-confirmed-bg)] px-1.5 py-[2px] text-[var(--ev-confirmed-ink)] ring-1 ring-inset ring-[var(--ev-confirmed-border)] [box-decoration-break:clone] ${focusClass}`}
+            className={`mx-[1px] inline rounded-md bg-[var(--ev-confirmed-bg)] px-1.5 py-[1.5px] align-baseline text-[13px] leading-[1.25] text-[var(--ev-confirmed-ink)] ring-1 ring-inset ring-[var(--ev-confirmed-border)] [box-decoration-break:clone] ${focusClass}`}
           >
             {text.slice(span.start, span.end)}
           </span>
@@ -311,7 +311,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
           <span
             key={span.id}
             title={span.tooltip}
-            className={`mx-[1px] rounded-md bg-[var(--ev-unclear-bg)] px-1.5 py-[2px] text-[var(--ev-unclear-ink)] ring-1 ring-inset ring-[var(--ev-unclear-border)] [box-decoration-break:clone] ${focusClass}`}
+            className={`mx-[1px] inline rounded-md bg-[var(--ev-unclear-bg)] px-1.5 py-[1.5px] align-baseline text-[13px] leading-[1.25] text-[var(--ev-unclear-ink)] ring-1 ring-inset ring-[var(--ev-unclear-border)] [box-decoration-break:clone] ${focusClass}`}
           >
             {text.slice(span.start, span.end)}
           </span>
@@ -366,30 +366,30 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
           </div>
 
           {/* Row 2: Single-line status strip */}
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <div className="flex items-center gap-1.5 text-xs text-ink-secondary">
-              <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-              <span>PII Mask</span>
+          <div className="flex items-center justify-between gap-1.5 pt-0.5">
+            <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-ink-secondary">
+              <Shield className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+              <span>PII</span>
               <GlassSwitch
                 aria-label="Toggle PII masking in mobile preview"
                 checked={piiPreviewEnabled}
                 onCheckedChange={setPiiPreviewEnabled}
-                width={44}
-                height={22}
+                width={50}
+                height={24}
               />
             </div>
-            <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
+            <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[11px] tabular-nums">
               <span className="font-semibold text-ink">
                 {compiled.readinessScore}% Ready
               </span>
               {compiled.contradictions.length > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-1.5 py-0.5 font-medium text-[var(--ev-missing-ink)]">
-                  <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ev-missing-ink)]">
+                  <ShieldAlert className="h-2.5 w-2.5 shrink-0" strokeWidth={1.5} />
                   <span>
                     {compiled.contradictions.length}{" "}
                     {compiled.contradictions.length === 1
-                      ? "Contradiction"
-                      : "Contradictions"}
+                      ? "Conflict"
+                      : "Conflicts"}
                   </span>
                 </span>
               )}
@@ -416,7 +416,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
                 mobileMessageExpanded ? "" : "max-h-[170px] overflow-hidden"
               }`}
             >
-              <p className="whitespace-pre-wrap text-[13px] leading-[2] text-ink">
+              <p className="whitespace-pre-wrap text-[13px] leading-[2.1] text-ink">
                 {renderHighlightedSource()}
               </p>
               {!mobileMessageExpanded && (
@@ -575,7 +575,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
                   </span>
                 )}
               </div>
-              <p className="mt-4 whitespace-pre-wrap text-sm leading-[2] text-ink">
+              <p className="mt-4 whitespace-pre-wrap text-sm leading-[2.1] text-ink">
                 {renderHighlightedSource()}
               </p>
             </div>

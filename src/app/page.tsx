@@ -182,24 +182,24 @@ export default async function HomePage() {
       />
       <LandingNavbar githubPill={<GitHubStarPill />} />
 
-      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-12 pt-6 sm:px-6 sm:pb-20 sm:pt-16">
+      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-12 pt-10 sm:px-6 sm:pb-20 sm:pt-16">
         <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
-          <h1 className="font-serif text-4xl leading-[1.02] tracking-[-0.025em] text-ink sm:text-6xl lg:text-[4.75rem] [[data-theme=dark]_&]:[text-shadow:0_2px_24px_rgba(0,0,0,0.9)]">
+          <h1 className="font-serif text-[2.35rem] leading-[1.05] tracking-[-0.025em] text-ink sm:text-6xl lg:text-[4.75rem] [[data-theme=dark]_&]:[text-shadow:0_2px_24px_rgba(0,0,0,0.9)]">
             Turn vague client chats into{" "}
             <span className="italic">verified</span> project briefs.
           </h1>
-          <p className="mt-5 max-w-2xl text-base leading-relaxed text-ink-secondary sm:text-lg [[data-theme=dark]_&]:[text-shadow:0_1px_16px_rgba(0,0,0,0.9)]">
+          <p className="mt-5 max-w-[340px] text-[15px] leading-[1.65] text-ink-secondary sm:max-w-2xl sm:text-lg [[data-theme=dark]_&]:[text-shadow:0_1px_16px_rgba(0,0,0,0.9)]">
             Every confirmed specification is anchored to a verbatim client quote. Anything unstated stays locked as{" "}
-            <code className="whitespace-nowrap rounded-md border border-hairline bg-surface px-1.5 py-0.5 font-mono text-sm text-ink">
+            <code className="whitespace-nowrap rounded-md border border-hairline bg-surface px-1.5 py-0.5 font-mono text-[13px] text-ink sm:text-sm">
               To be confirmed
             </code>{" "}
             instead of being guessed.
           </p>
 
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3 sm:mt-7">
             <Link
               href="/workspace"
-              className="group tactile-btn inline-flex h-11 items-center gap-3 rounded-xl bg-accent pl-5 pr-3 text-sm font-medium text-accent-ink hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent"
+              className="group tactile-btn inline-flex h-11 items-center gap-3 rounded-xl bg-accent pl-5 pr-3 text-sm font-medium text-accent-ink shadow-[0_10px_28px_-8px_rgba(0,0,0,0.35)] hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent md:shadow-none"
             >
               <span>Open Workspace</span>
               <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-accent-ink/15 transition-transform duration-150 group-hover:scale-105 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
@@ -209,7 +209,7 @@ export default async function HomePage() {
             <a
               href="/downloads/briefready-extension.zip"
               download="briefready-extension.zip"
-              className="group tactile-btn inline-flex h-11 items-center gap-2 rounded-xl border border-hairline bg-surface px-5 text-sm font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+              className="group tactile-btn hidden h-11 items-center gap-2 rounded-xl border border-hairline bg-surface px-5 text-sm font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent md:inline-flex"
             >
               <Download
                 className="h-4 w-4 text-ink-secondary transition-transform duration-150 group-hover:translate-y-0.5"
@@ -218,8 +218,8 @@ export default async function HomePage() {
               <span>Download Extension</span>
             </a>
           </div>
-          <p className="mt-3 inline-block rounded-full bg-canvas/75 px-3 py-1 text-xs font-medium text-ink-secondary backdrop-blur-sm [[data-theme=dark]_&]:bg-canvas/55 [[data-theme=dark]_&]:text-ink/85">
-            No login required. Client-side PII protection. Free tier or BYOK.
+          <p className="mt-4 inline-block rounded-full bg-canvas/75 px-3 py-1 text-[11px] font-medium text-ink-secondary backdrop-blur-sm sm:mt-3 sm:text-xs [[data-theme=dark]_&]:bg-canvas/55 [[data-theme=dark]_&]:text-ink/85">
+            No login required · Local PII guard · Free or BYOK
           </p>
         </div>
 
