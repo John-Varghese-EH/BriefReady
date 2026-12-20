@@ -1,6 +1,6 @@
-const STORAGE_KEY = "briefready_ext_pending_text";
-const MODE_KEY = "briefready_ext_pending_mode";
-const NONCE_KEY = "briefready_ext_pending_ts";
+const PENDING_KEY = "briefready_ext_pending_selection";
+const LEGACY_STORAGE_KEY = "briefready_ext_pending_text";
+const LEGACY_MODE_KEY = "briefready_ext_pending_mode";
 const URL_KEY = "briefready_ext_app_url";
 const BASELINE_KEY = "briefready_ext_baseline_text";
 const THEME_KEY = "briefready_ext_theme";
@@ -44,17 +44,92 @@ const VAGUE_RULES = [
   { term: "etc", reason: "Open-ended scope list.", high: false },
 ];
 
+const FEATURE_DRIFT_TERMS = [
+  "booking system",
+  "booking engine",
+  "appointment scheduling",
+  "authentication",
+  "auth",
+  "login",
+  "signup",
+  "sso",
+  "oauth",
+  "admin panel",
+  "role-based",
+  "multi-vendor",
+  "marketplace",
+  "multi-tenant",
+  "chat",
+  "live chat",
+  "messaging",
+  "notifications",
+  "push notifications",
+  "payments",
+  "payment gateway",
+  "checkout",
+  "subscription",
+  "billing",
+  "invoicing",
+  "analytics",
+  "reporting",
+  "cms",
+  "blog",
+  "calendar",
+  "scheduling",
+  "multi-language",
+  "i18n",
+  "webhooks",
+  "api integration",
+  "mobile app",
+  "ios",
+  "android",
+  "offline mode",
+  "chatbot",
+  "ai assistant",
+  "geolocation",
+  "inventory",
+  "shipping",
+  "order tracking",
+];
+
 const INTEGRATION_RE =
-  /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp|notion|airtable|analytics)\b/gi;
+  /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp|notion|airtable|analytics|amplitude|mixpanel|sentry)\b/gi;
 
 const MINIMIZER_RE =
   /\b(?:small change|quick tweak|tiny tweak|just add|just one more|minor addition|quick addition|easy fix|also add|can you also|one small thing|while you're at it)\b/gi;
+
+const MONTH_MAP = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
 
 const MONTH_NAMES =
   "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)";
 
 const CALENDAR_DATE_RE = new RegExp(
-  `\\b(?:(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?\\s+${MONTH_NAMES}(?:,?\\s+\\d{4})?|${MONTH_NAMES}\\s+(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])|(?:0?[1-9]|[12]\\d|3[01])[/-](?:0?[1-9]|1[0-2])[/-]\\d{2,4})\\b`,
+  `\\b(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTH_NAMES})(?:,?\\s+(\\d{4}))?|(${MONTH_NAMES})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?|(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})[/-](\\d{1,2})[/-](\\d{2,4}))\\b`,
   "gi"
 );
 
@@ -62,14 +137,26 @@ const BUDGET_UNIT = "(?:k|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m
 const BUDGET_CUR_PREFIX = "(?:₹|\\$|€|£|\\b(?:rs\\.?|inr|usd|eur|gbp)\\b)";
 const BUDGET_CUR_SUFFIX =
   "(?:\\b(?:rupees|rupee|rs\\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp)\\b|\\/-)";
+const RATE_SUFFIX =
+  "(?:\\s?(?:\\/\\s*(?:hr|hour|mo|month|wk|week|project)|per\\s+(?:hour|month|week))\\b)?";
 
 const BUDGET_RANGE_RE = new RegExp(
-  `(?<![\\d,])(?:${BUDGET_CUR_PREFIX}\\s?)?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?\\s*(?:-|to)\\s*(?:${BUDGET_CUR_PREFIX}\\s?)?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?(?:\\s*${BUDGET_CUR_SUFFIX})?`,
+  `(?<![\\d,])(?:${BUDGET_CUR_PREFIX}\\s?)?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?\\s*(?:-|to)\\s*(?:${BUDGET_CUR_PREFIX}\\s?)?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?(?:\\s*${BUDGET_CUR_SUFFIX})?${RATE_SUFFIX}`,
   "gi"
 );
 
 const BUDGET_SINGLE_RE = new RegExp(
-  `(?:${BUDGET_CUR_PREFIX}\\s?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?|(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?\\s*${BUDGET_CUR_SUFFIX}|(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million)\\b)`,
+  `(?:${BUDGET_CUR_PREFIX}\\s?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?${RATE_SUFFIX}|(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?\\s*${BUDGET_CUR_SUFFIX}${RATE_SUFFIX}|(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million)\\b${RATE_SUFFIX})`,
+  "gi"
+);
+
+const BUDGET_CONTEXT_BARE_RE = new RegExp(
+  `\\b(?:budget|price|cost|spend|cap|quote|estimate|fee|fees|retainer|pricing)(?:\\s+(?:is|around|roughly|approx(?:imately)?|of|under|max|up\\s+to|to)){0,2}\\s*[:=]?\\s*(\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?${RATE_SUFFIX})`,
+  "gi"
+);
+
+const BUDGET_SHORTHAND_RE = new RegExp(
+  `(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?\\s?(?:k|m)\\b${RATE_SUFFIX}`,
   "gi"
 );
 
@@ -81,9 +168,7 @@ const ADDRESS_RE =
   /\b(?:(?:shipping|billing|office|postal|mailing|home|street)[ \t]+)?address[ \t]*[:=-][ \t]*([^\n;]{6,}?)(?=(?:[ \t]*,[ \t]*(?:(?:and|or)[ \t]+)?(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.)|[ \t]*[;\n]|$))/gi;
 
 const HEX_COLOR_RE = /(?<![A-Za-z0-9_])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g;
-const FUNC_COLOR_RE =
-  /\b(rgba?|hsla?|oklch|oklab)\(\s*([\d.,%+\-\s/]+(?:deg|rad|grad|turn)?[\d.,%+\-\s/]*)\)/gi;
-const SAFE_COLOR_ARGS_RE = /^[\d.,%+\-\s/]+(?:deg|rad|grad|turn)?[\d.,%+\-\s/]*$/i;
+const FUNC_COLOR_RE = /\b(rgba?|hsla?|oklch|oklab)\(\s*([^()]{3,64})\)/gi;
 
 const FONT_DECL_RE =
   /\b(?:font(?:-family)?|typeface)\s*[:=]\s*['"]?([A-Za-z][A-Za-z0-9\s-]{1,32}?)(?=['"\n,;/()]|$)/gi;
@@ -92,6 +177,9 @@ const FONT_SUFFIX_RE =
 const AMBIGUOUS_SINGLE_FONTS = new Set(["display", "courier", "outfit", "mono", "sans", "serif"]);
 const FONT_CONTEXT_RE =
   /(?:(?<!-)\bfont(?!-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b)|\b(?:typeface|typography|heading|headings|body)\b|(?<!font-)\b(?:regular|medium|semibold|bold|italic)\b|\b\d{2}px\b|\b[1-9]00\b)/i;
+
+const MILESTONE_LABEL_RE =
+  /\b(phase\s*\d+|milestone\s*\d+|m\d+|sprint\s*\d+|deposit|advance|final\s+payment|design|frontend|backend|qa|launch|mvp)\b/gi;
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -114,6 +202,118 @@ function safeSlice(input, maxLen) {
     end -= 1;
   }
   return input.slice(0, end);
+}
+
+function isRealCalendarDate(year, month, day) {
+  if (!Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  // When year is omitted, validate against a leap year (2028) so "Feb 29" is allowed while "Feb 31" is rejected
+  const checkYear = year ?? 2028;
+  const dt = new Date(Date.UTC(checkYear, month - 1, day));
+  return (
+    dt.getUTCFullYear() === checkYear &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function extractValidatedDates(text) {
+  const results = [];
+  for (const m of text.matchAll(CALENDAR_DATE_RE)) {
+    if (m.index === undefined) continue;
+    let year = null;
+    let month = 0;
+    let day = 0;
+
+    if (m[1] && m[2]) {
+      day = Number.parseInt(m[1], 10);
+      month = MONTH_MAP[m[2].toLowerCase()] || 0;
+      year = m[3] ? Number.parseInt(m[3], 10) : null;
+    } else if (m[4] && m[5]) {
+      month = MONTH_MAP[m[4].toLowerCase()] || 0;
+      day = Number.parseInt(m[5], 10);
+      year = m[6] ? Number.parseInt(m[6], 10) : null;
+    } else if (m[7] && m[8] && m[9]) {
+      year = Number.parseInt(m[7], 10);
+      month = Number.parseInt(m[8], 10);
+      day = Number.parseInt(m[9], 10);
+    } else if (m[10] && m[11] && m[12]) {
+      const first = Number.parseInt(m[10], 10);
+      const second = Number.parseInt(m[11], 10);
+      const rawYear = Number.parseInt(m[12], 10);
+      year = rawYear < 100 ? 2000 + rawYear : rawYear;
+      if (first > 12 && second <= 12) {
+        day = first;
+        month = second;
+      } else if (second > 12 && first <= 12) {
+        // US MM/DD/YYYY format (e.g. 12/20/2027)
+        month = first;
+        day = second;
+      } else {
+        day = first;
+        month = second;
+      }
+    }
+
+    if (!isRealCalendarDate(year, month, day)) continue;
+    const canonical =
+      year !== null
+        ? `${year}-${pad2(month)}-${pad2(day)}`
+        : `--${pad2(month)}-${pad2(day)}`;
+    results.push({
+      raw: m[0].trim(),
+      index: m.index,
+      end: m.index + m[0].length,
+      canonical,
+    });
+  }
+  return results;
+}
+
+function isValidCssColorFunction(fnName, rawArgs) {
+  const fn = fnName.toLowerCase();
+  const trimmed = rawArgs.trim();
+  if (!trimmed) return false;
+  const numTok = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
+  const pctTok = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)%$/;
+  const degTok = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:deg|rad|grad|turn)?$/i;
+  const alphaTok = /^(?:[+-]?(?:\d+(?:\.\d+)?|\.\d+)%?)$/;
+
+  const isRgbChan = (t) => numTok.test(t) || pctTok.test(t);
+  const isHslChan = (t, idx) => (idx === 0 ? degTok.test(t) : pctTok.test(t));
+  const isOkChan = (t, idx) =>
+    fn === "oklch" && idx === 2 ? degTok.test(t) : numTok.test(t) || pctTok.test(t);
+
+  const checkChans = (chans) => {
+    if (chans.length !== 3) return false;
+    if (fn === "rgb" || fn === "rgba") return chans.every(isRgbChan);
+    if (fn === "hsl" || fn === "hsla") return chans.every(isHslChan);
+    return chans.every(isOkChan);
+  };
+
+  if (trimmed.includes(",")) {
+    // Reject mixed slash/comma or empty segments like rgb(1,,,2)
+    if (trimmed.includes("/") || fn === "oklch" || fn === "oklab") return false;
+    const parts = trimmed.split(",").map((s) => s.trim());
+    if (parts.some((p) => !p)) return false;
+    if (parts.length === 3) return checkChans(parts);
+    if (parts.length === 4) return checkChans(parts.slice(0, 3)) && alphaTok.test(parts[3]);
+    return false;
+  }
+
+  const slashParts = trimmed.split("/");
+  if (slashParts.length > 2) return false;
+  const chans = slashParts[0].trim().split(/\s+/).filter(Boolean);
+  if (!checkChans(chans)) return false;
+  if (slashParts.length === 2) {
+    const alpha = slashParts[1].trim();
+    return Boolean(alpha) && alphaTok.test(alpha);
+  }
+  return true;
 }
 
 function normalizeWorkspaceUrl(raw) {
@@ -305,18 +505,21 @@ function extractDesign(text) {
   for (const m of text.matchAll(HEX_COLOR_RE)) {
     if (m.index === undefined) continue;
     const raw = m[0];
-    // Exclude issue/ticket numbers like "Ticket #404" or "PR #123"
-    if (raw.length === 4 && /^#\d{3}$/.test(raw)) {
-      const before = text.slice(Math.max(0, m.index - 20), m.index);
-      if (/\b(?:ticket|issue|pr|bug|order|invoice|item|room|step|ref|no|number)\s*$/i.test(before)) {
+    // Exclude numeric ticket/issue/order IDs of 3-8 digits in ticket context (e.g. Ticket #404, Ticket #123456)
+    if (/^#\d{3,8}$/.test(raw)) {
+      const before = text.slice(Math.max(0, m.index - 24), m.index);
+      if (
+        /\b(?:ticket|issue|pr|bug|order|invoice|item|room|step|ref|no|number|case|id)\s*$/i.test(
+          before
+        )
+      ) {
         continue;
       }
     }
     colors.add(raw.toUpperCase());
   }
   for (const m of text.matchAll(FUNC_COLOR_RE)) {
-    const args = (m[2] || "").trim();
-    if (args.length >= 3 && SAFE_COLOR_ARGS_RE.test(args) && /\d/.test(args)) {
+    if (isValidCssColorFunction(m[1], m[2])) {
       colors.add(m[0].trim());
     }
   }
@@ -330,8 +533,15 @@ function extractDesign(text) {
     if (m.index === undefined || !m[0] || m[0].length < 3) continue;
     const candidate = m[0].trim().replace(/\s+/g, " ");
     if (!candidate.includes(" ") && AMBIGUOUS_SINGLE_FONTS.has(candidate.toLowerCase())) {
-      const beforeClause = text.slice(Math.max(0, m.index - 40), m.index).split(/[.!?\n]/).pop() || "";
-      const afterClause = text.slice(m.index + m[0].length, Math.min(text.length, m.index + m[0].length + 40)).split(/[.!?\n]/)[0] || "";
+      const beforeClause =
+        text.slice(Math.max(0, m.index - 40), m.index).split(/[.!?\n]/).pop() || "";
+      const afterClause =
+        text
+          .slice(
+            m.index + m[0].length,
+            Math.min(text.length, m.index + m[0].length + 40)
+          )
+          .split(/[.!?\n]/)[0] || "";
       if (!FONT_CONTEXT_RE.test(`${beforeClause} ${afterClause}`)) continue;
     }
     fonts.add(candidate);
@@ -339,47 +549,130 @@ function extractDesign(text) {
   return { colors: Array.from(colors), fonts: Array.from(fonts).slice(0, 8) };
 }
 
-function extractBestBudget(text) {
+function detectCurrencyCode(raw) {
+  if (/₹|\b(?:rs\.?|inr|rupees?)\b|\/-/i.test(raw)) return "INR";
+  if (/\$|\b(?:usd|dollars?)\b/i.test(raw)) return "USD";
+  if (/€|\b(?:eur|euros?)\b/i.test(raw)) return "EUR";
+  if (/£|\b(?:gbp|pounds?)\b/i.test(raw)) return "GBP";
+  return "UNKNOWN";
+}
+
+function parseMonetaryValue(raw) {
+  const numMatch = raw.match(/\d[\d,]*(?:\.\d+)?/);
+  if (!numMatch) return 0;
+  let val = Number.parseFloat(numMatch[0].replace(/,/g, ""));
+  if (!Number.isFinite(val)) return 0;
+  const lower = raw.toLowerCase();
+  if (/\b(?:cr|crores?)\b/.test(lower)) val *= 10_000_000;
+  else if (/\b(?:lakhs?|lacs?)\b/.test(lower)) val *= 100_000;
+  else if (/\bmillion\b|\d\s*m\b/.test(lower)) val *= 1_000_000;
+  else if (/\bthousand\b|\d\s*k\b/.test(lower)) val *= 1_000;
+  return Math.round(val * 100) / 100;
+}
+
+function isRateExpression(raw) {
+  return /(?:\s*\/\s*(?:hr|hour|mo|month|wk|week)|per\s+(?:hour|month|week))\b/i.test(raw);
+}
+
+function extractBudgetCandidates(text) {
   const candidates = [];
+  const seenSpan = new Set();
+  const push = (raw, index, isRange, fromContext) => {
+    const cleaned = raw.trim().replace(/[,.;:!?]+$/, "").trim();
+    if (!cleaned) return;
+    const spanKey = `${index}:${index + cleaned.length}`;
+    if (seenSpan.has(spanKey)) return;
+    seenSpan.add(spanKey);
+    const currency = detectCurrencyCode(cleaned);
+    const numVal = parseMonetaryValue(cleaned);
+    const isRate = isRateExpression(cleaned);
+    candidates.push({
+      raw: cleaned,
+      index,
+      end: index + cleaned.length,
+      isRange,
+      fromContext,
+      currency,
+      numVal,
+      isRate,
+      canonicalKey: `${currency}:${numVal}${isRate ? "/rate" : ""}`,
+    });
+  };
+
   for (const m of text.matchAll(BUDGET_RANGE_RE)) {
     if (m.index === undefined) continue;
-    const raw = m[0].trim().replace(/[,.;:!?]+$/, "").trim();
-    if (!raw) continue;
-    if (!new RegExp(`${BUDGET_CUR_PREFIX}|${BUDGET_CUR_SUFFIX}|\\d\\s?${BUDGET_UNIT}`, "i").test(raw)) {
+    const raw = m[0].trim();
+    if (
+      !new RegExp(`${BUDGET_CUR_PREFIX}|${BUDGET_CUR_SUFFIX}|\\d\\s?${BUDGET_UNIT}`, "i").test(
+        raw
+      )
+    ) {
       continue;
     }
-    candidates.push({ raw, index: m.index, isRange: true });
+    push(raw, m.index, true, false);
   }
   for (const m of text.matchAll(BUDGET_SINGLE_RE)) {
     if (m.index === undefined) continue;
-    const raw = m[0].trim().replace(/[,.;:!?]+$/, "").trim();
-    if (!raw) continue;
-    candidates.push({ raw, index: m.index, isRange: false });
+    push(m[0], m.index, false, false);
   }
+  for (const m of text.matchAll(BUDGET_CONTEXT_BARE_RE)) {
+    if (m.index === undefined || !m[1]) continue;
+    const valOffset = m[0].lastIndexOf(m[1]);
+    if (valOffset >= 0) {
+      push(m[1], m.index + valOffset, false, true);
+    }
+  }
+  for (const m of text.matchAll(BUDGET_SHORTHAND_RE)) {
+    if (m.index === undefined) continue;
+    const before = (text.slice(Math.max(0, m.index - 40), m.index).split(/[.!?\n]/).pop() || "");
+    if (/\b(?:budget|price|cost|spend|cap|quote|estimate|fee|fees|retainer|pricing|under|around|about|pay|paid)\b/i.test(before)) {
+      push(m[0], m.index, false, true);
+    }
+  }
+
+  return candidates;
+}
+
+function extractBestBudget(text) {
+  const candidates = extractBudgetCandidates(text);
   if (candidates.length === 0) return null;
 
   const scored = candidates.map((c) => {
-    const before = (text.slice(Math.max(0, c.index - 40), c.index).split(/[.!?\n]/).pop() || "");
-    const after = (text.slice(c.index + c.raw.length, Math.min(text.length, c.index + c.raw.length + 24)).split(/[.!?\n]/)[0] || "");
-    let score = c.isRange ? 3 : 2;
-    if (/\b(?:budget|cost|spend|cap|quote|estimate|total\s+fee|rate|fee|fees|retainer|pricing)\b/i.test(before)) {
+    const before =
+      text.slice(Math.max(0, c.index - 40), c.index).split(/[.!?\n]/).pop() || "";
+    const after =
+      text
+        .slice(c.end, Math.min(text.length, c.end + 24))
+        .split(/[.!?\n]/)[0] || "";
+    let score = c.isRange ? 3 : c.fromContext ? 1 : 2;
+    if (
+      c.fromContext ||
+      /\b(?:budget|cost|spend|cap|quote|estimate|total\s+fee|rate|fee|fees|retainer|pricing)\b/i.test(
+        before
+      )
+    ) {
       score += 10;
     }
-    if (/\b(?:nightly\s+rate|daily\s+rate|example|sample|listing|placeholder|unit\s+price)\b/i.test(before)) {
+    if (
+      /\b(?:nightly\s+rate|daily\s+rate|example|sample|listing|placeholder|unit\s+price)\b/i.test(
+        before
+      )
+    ) {
       score -= 12;
     }
     if (/^\s*\/\s*(?:night|day|item|unit|ticket|seat)\b/i.test(after)) {
       score -= 12;
     }
-    const numMatch = c.raw.match(/\d[\d,]*(?:\.\d+)?/);
-    const numVal = numMatch ? Number.parseFloat(numMatch[0].replace(/,/g, "")) : 0;
     const isApprox =
       c.isRange ||
+      c.isRate ||
       score <= 0 ||
-      numVal <= 0 ||
+      c.numVal <= 0 ||
       /-\s*$/.test(before) ||
-      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up\s+to|under|max|maximum|at\s+most|at\s+least|minimum)\s*$/i.test(before);
-    return { ...c, score, isApprox, numVal };
+      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up\s+to|under|max|maximum|at\s+most|at\s+least|minimum)\s*$/i.test(
+        before
+      );
+    return { ...c, score, isApprox };
   });
 
   scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index));
@@ -388,35 +681,51 @@ function extractBestBudget(text) {
 
 function detectContradictions(text, budgetInfo) {
   const contradictions = [];
-  const hasShortHorizon = /\b(?:next\s+[1-7]\s+days?|in\s+[1-7]\s+days?|24\s*hours?|48\s*hours?|by\s+(?:friday|tomorrow|monday)|this\s+weekend)\b/i.test(text);
-  const hasMultiPlatformOrComplex = /\b(?:ios\s+and\s+android|android\s+and\s+ios|multi-vendor|marketplace|custom\s+erp|role-based\s+admin)\b/i.test(text);
+  const hasShortHorizon =
+    /\b(?:(?:next|in|within)\s+[1-7]\s+days?|24\s*hours?|48\s*hours?|by\s+(?:friday|tomorrow|monday)|this\s+weekend)\b/i.test(
+      text
+    );
+  const hasMultiPlatformOrComplex =
+    /\b(?:ios\s+and\s+android|android\s+and\s+ios|multi-vendor|marketplace|custom\s+erp|role-based\s+admin)\b/i.test(
+      text
+    );
   if (hasShortHorizon && hasMultiPlatformOrComplex) {
     contradictions.push({
       title: "Compressed Timeline vs. Multi-Module Build",
-      detail: "Short delivery window conflicts with multi-platform or multi-module engineering scope.",
+      detail:
+        "Short delivery window conflicts with multi-platform or multi-module engineering scope.",
     });
   }
 
-  const hasMinimalClaim = /\b(?:1-page|one-page|minimal\s+site|super\s+basic|simple\s+landing)\b/i.test(text);
+  const hasMinimalClaim =
+    /\b(?:1-page|one-page|minimal\s+site|super\s+basic|simple\s+landing)\b/i.test(
+      text
+    );
   if (hasMinimalClaim && hasMultiPlatformOrComplex) {
     contradictions.push({
       title: "Minimal Scope Claim vs. Complex Requirements",
-      detail: "Client describes a minimal/basic build while requesting complex multi-module features.",
+      detail:
+        "Client describes a minimal/basic build while requesting complex multi-module features.",
     });
   }
 
+  // Currency-aware tight-budget contradiction check; never fire on hourly/monthly rates or unknown currencies
   if (
     budgetInfo &&
-    !/\/\s*(?:hr|hour|mo|month)\b/i.test(budgetInfo.raw) &&
+    !budgetInfo.isRate &&
+    budgetInfo.currency !== "UNKNOWN" &&
     hasMultiPlatformOrComplex &&
     /\b(?:tight|under)\b/i.test(text) &&
-    budgetInfo.numVal > 0 &&
-    budgetInfo.numVal <= 20000
+    budgetInfo.numVal > 0
   ) {
-    contradictions.push({
-      title: "Tight Budget vs. Enterprise Scope",
-      detail: "Low budget cap conflicts with multi-module engineering requirements.",
-    });
+    const lowCapThreshold = budgetInfo.currency === "INR" ? 25_000 : 1_500;
+    if (budgetInfo.numVal <= lowCapThreshold) {
+      contradictions.push({
+        title: "Tight Budget vs. Enterprise Scope",
+        detail:
+          "Low budget cap conflicts with multi-module engineering requirements.",
+      });
+    }
   }
 
   return contradictions;
@@ -427,26 +736,46 @@ function runAudit(text) {
   const design = extractDesign(text);
   const budgetInfo = extractBestBudget(text);
   const contradictions = detectContradictions(text, budgetInfo);
+  const validDates = extractValidatedDates(text);
 
-  const hasDeliverable = /\b(?:\d+-page\s+)?(?:website|web app|mobile app|landing page|dashboard|store|marketplace|redesign|portal)\b/i.test(text);
-  const hasExactCount = /\b(?:[1-9]\d*-page|[1-9]\d*\s+(?:pages?|screens?|views?))\b/i.test(text) && !/\b(?:around|roughly|about|at least|up to|minimum|maximum|\+)\b/i.test(text);
-  const hasElastic = /\b(?:etc|and more|full flexibility|full creative flexibility|simple)\b/i.test(text);
+  const hasDeliverable =
+    /\b(?:\d+-page\s+)?(?:website|web app|mobile app|landing page|dashboard|store|marketplace|redesign|portal)\b/i.test(
+      text
+    );
+  const hasExactCount =
+    /\b(?:[1-9]\d*-page|[1-9]\d*\s+(?:pages?|screens?|views?))\b/i.test(text) &&
+    !/\b(?:around|roughly|about|at least|up to|minimum|maximum|\+)\b/i.test(text);
+  const hasElastic =
+    /\b(?:etc|and more|full flexibility|full creative flexibility|simple)\b/i.test(text);
   const deliverableOk = hasDeliverable && hasExactCount && !hasElastic;
 
-  const hasFeatures = /\b(?:ordering|checkout|booking|payment|login|auth|dashboard|notifications|razorpay|stripe|real-time|erp|crm|analytics)\b/i.test(text);
+  const hasFeatures =
+    /\b(?:ordering|checkout|booking|payment|login|auth|dashboard|notifications|razorpay|stripe|real-time|erp|crm|analytics)\b/i.test(
+      text
+    );
   const featuresOk = hasFeatures && !hasElastic;
 
-  const hasYouHandle = /\b(?:you handle|you write|you create|figure out the copy|handle the text)\b/i.test(text);
-  const hasAssets = /\b(?:figma|assets|logos|brand|client provides|we have)\b/i.test(text);
+  const hasYouHandle =
+    /\b(?:you handle|you write|you create|figure out the copy|handle the text)\b/i.test(
+      text
+    );
+  const hasAssets =
+    /\b(?:figma|assets|logos|brand|client provides|we have)\b/i.test(text);
   const assetsState = hasYouHandle ? "warn" : hasAssets ? "ok" : "miss";
 
-  const hasDate = CALENDAR_DATE_RE.test(text);
-  CALENDAR_DATE_RE.lastIndex = 0;
-  const hasVagueDate = /\b(?:asap|next week|next month|tomorrow|by friday|next \d+ days|within \d+ (?:days?|weeks?))\b/i.test(text);
-  const deadlineState = hasDate && !hasVagueDate ? "ok" : hasDate || hasVagueDate ? "warn" : "miss";
+  const hasDate = validDates.length > 0;
+  const hasVagueDate =
+    /\b(?:asap|next week|next month|tomorrow|by friday|next \d+ days|within \d+ (?:days?|weeks?))\b/i.test(
+      text
+    );
+  const deadlineState =
+    hasDate && !hasVagueDate ? "ok" : hasDate || hasVagueDate ? "warn" : "miss";
 
   const budgetState = budgetInfo ? (budgetInfo.isApprox ? "warn" : "ok") : "miss";
-  const hasDod = /\b(?:\d+\s+revisions?|sign-?off|qa|acceptance|warranty|milestone approval)\b/i.test(text);
+  const hasDod =
+    /\b(?:\d+\s+revisions?|sign-?off|qa|acceptance|warranty|milestone approval)\b/i.test(
+      text
+    );
 
   const pillars = [
     {
@@ -465,19 +794,34 @@ function runAudit(text) {
       name: "Assets",
       weight: 15,
       state: assetsState,
-      label: assetsState === "ok" ? "Verified" : assetsState === "warn" ? "Unclear" : "Missing",
+      label:
+        assetsState === "ok"
+          ? "Verified"
+          : assetsState === "warn"
+            ? "Unclear"
+            : "Missing",
     },
     {
       name: "Deadline",
       weight: 15,
       state: deadlineState,
-      label: deadlineState === "ok" ? "Verified" : deadlineState === "warn" ? "Unclear" : "Missing",
+      label:
+        deadlineState === "ok"
+          ? "Verified"
+          : deadlineState === "warn"
+            ? "Unclear"
+            : "Missing",
     },
     {
       name: "Budget",
       weight: 15,
       state: budgetState,
-      label: budgetState === "ok" ? "Verified" : budgetState === "warn" ? "Unclear" : "Missing",
+      label:
+        budgetState === "ok"
+          ? "Verified"
+          : budgetState === "warn"
+            ? "Unclear"
+            : "Missing",
     },
     {
       name: "Done Def.",
@@ -511,8 +855,32 @@ function runAudit(text) {
   return { score, verdict, summary, pillars, risks, design, contradictions };
 }
 
-function normalizeBudgetToken(raw) {
-  return raw.trim().replace(/[,.;:!?]+$/, "").replace(/\s+/g, " ").toLowerCase();
+function extractClauseLabel(text, index) {
+  const before =
+    text.slice(Math.max(0, index - 64), index).split(/[.!?\n;]/).pop() || "";
+  const matches = Array.from(before.matchAll(MILESTONE_LABEL_RE));
+  if (matches.length === 0) return null;
+  return matches[matches.length - 1][1].toLowerCase().replace(/\s+/g, " ");
+}
+
+function isDeadlineContextForDate(text, start, end) {
+  const before =
+    text.slice(Math.max(0, start - 60), start).split(/[.!?\n]/).pop() || "";
+  const after =
+    text.slice(end, Math.min(text.length, end + 40)).split(/[.!?\n]/)[0] || "";
+  const clause = `${before} ${after}`;
+  const hasDelivery =
+    /\b(?:launch|deliver|delivery|deadline|live|go\s+live|due|ship|release|finish|complete|target|milestone|phase|by|before|until|moved?|push(?:ed)?|schedule|timeline|kickoff)\b/i.test(
+      clause
+    );
+  const hasMeeting =
+    /\b(?:meeting|call|sync|catchup|catch-up|zoom|interview|chat|standup|check-in)\b/i.test(
+      clause
+    );
+  if (hasMeeting && !/\b(?:launch|deliver|deadline|due|ship|release|milestone|phase)\b/i.test(clause)) {
+    return false;
+  }
+  return hasDelivery;
 }
 
 function runDrift(baseline, followUp) {
@@ -534,6 +902,17 @@ function runDrift(baseline, followUp) {
     }
   }
 
+  // Hidden-complexity feature additions (parity with web app)
+  for (const feat of FEATURE_DRIFT_TERMS) {
+    if (hasWholeWord(followUp, feat) && !hasWholeWord(baseline, feat)) {
+      add(
+        feat,
+        "New functional capability requested outside the pinned baseline.",
+        true
+      );
+    }
+  }
+
   // New third-party integrations
   const baseIntegrations = new Set(
     Array.from(baseline.matchAll(INTEGRATION_RE)).map((m) => m[0].toLowerCase())
@@ -544,35 +923,75 @@ function runDrift(baseline, followUp) {
     }
   }
 
-  // Budget changes (extract tokens so "45,000" never masks a cut to "5,000")
-  const baseBudgets = new Set(
-    Array.from(baseline.matchAll(BUDGET_SINGLE_RE)).map((m) => normalizeBudgetToken(m[0]))
-  );
-  for (const m of followUp.matchAll(BUDGET_SINGLE_RE)) {
-    const norm = normalizeBudgetToken(m[0]);
-    if (norm && !baseBudgets.has(norm)) {
-      add(m[0].trim(), "New or altered budget figure differs from the pinned baseline.", true);
+  // Budget changes (canonical monetary values + milestone-labeled comparison)
+  const baseBudgetList = extractBudgetCandidates(baseline);
+  const baseBudgetKeys = new Set(baseBudgetList.map((b) => b.canonicalKey));
+  const baseBudgetAmounts = new Set(baseBudgetList.map((b) => `${b.numVal}:${b.isRate}`));
+  const baseBudgetByLabel = new Map();
+  for (const b of baseBudgetList) {
+    const lbl = extractClauseLabel(baseline, b.index);
+    if (lbl) baseBudgetByLabel.set(lbl, b.canonicalKey);
+  }
+
+  for (const b of extractBudgetCandidates(followUp)) {
+    const lbl = extractClauseLabel(followUp, b.index);
+    if (lbl && baseBudgetByLabel.has(lbl)) {
+      if (baseBudgetByLabel.get(lbl) !== b.canonicalKey) {
+        add(
+          `${lbl}: ${b.raw}`,
+          "Budget assigned to this milestone differs from the pinned baseline.",
+          true
+        );
+      }
+      continue;
+    }
+    const matchesExact = baseBudgetKeys.has(b.canonicalKey);
+    const matchesUnknownCurrency =
+      b.currency === "UNKNOWN" && baseBudgetAmounts.has(`${b.numVal}:${b.isRate}`);
+    if (!matchesExact && !matchesUnknownCurrency) {
+      add(
+        b.raw,
+        "New or altered budget figure differs from the pinned baseline.",
+        true
+      );
     }
   }
 
-  // Calendar date shifts
-  const baseDates = new Set(
-    Array.from(baseline.matchAll(CALENDAR_DATE_RE)).map((m) =>
-      m[0].trim().replace(/\s+/g, " ").toLowerCase()
-    )
-  );
-  for (const m of followUp.matchAll(CALENDAR_DATE_RE)) {
-    const rawDate = m[0].trim();
-    const normDate = rawDate.replace(/\s+/g, " ").toLowerCase();
-    if (!baseDates.has(normDate)) {
-      add(rawDate, "New target calendar date differs from the pinned baseline.", true);
+  // Calendar date shifts (validated dates, canonical comparison, delivery context, milestone-aware)
+  const baseDates = extractValidatedDates(baseline);
+  const baseDateCanon = new Set(baseDates.map((d) => d.canonical));
+  const baseDateByLabel = new Map();
+  for (const d of baseDates) {
+    const lbl = extractClauseLabel(baseline, d.index);
+    if (lbl) baseDateByLabel.set(lbl, d.canonical);
+  }
+
+  for (const d of extractValidatedDates(followUp)) {
+    if (!isDeadlineContextForDate(followUp, d.index, d.end)) continue;
+    const lbl = extractClauseLabel(followUp, d.index);
+    if (lbl && baseDateByLabel.has(lbl)) {
+      if (baseDateByLabel.get(lbl) !== d.canonical) {
+        add(
+          `${lbl}: ${d.raw}`,
+          "Target date for this milestone differs from the pinned baseline.",
+          true
+        );
+      }
+      continue;
+    }
+    if (!baseDateCanon.has(d.canonical)) {
+      add(d.raw, "New target calendar date differs from the pinned baseline.", true);
     }
   }
 
   // Scope minimizers ("just add", "one small thing")
   for (const m of followUp.matchAll(MINIMIZER_RE)) {
     if (!hasWholeWord(baseline, m[0])) {
-      add(m[0].trim(), "Scope-minimizing phrasing often introduces unquoted extra work.", false);
+      add(
+        m[0].trim(),
+        "Scope-minimizing phrasing often introduces unquoted extra work.",
+        false
+      );
     }
   }
 
@@ -646,6 +1065,8 @@ let latestAudit = null;
 let latestDrift = null;
 let statusTimer = null;
 let baselineTimer = null;
+let currentWindowId = null;
+let lastConsumedNonce = "";
 
 function showStatus(msg) {
   if (!statusBannerEl) return;
@@ -672,9 +1093,11 @@ function updateBaselineUi(justPinned) {
   }
 }
 
-function applyTheme(mode) {
+function applyTheme(mode, persist = true) {
   document.documentElement.setAttribute("data-theme", mode);
-  chrome.storage.local.set({ [THEME_KEY]: mode });
+  if (persist) {
+    chrome.storage.local.set({ [THEME_KEY]: mode });
+  }
 }
 
 function setMode(nextMode) {
@@ -692,7 +1115,11 @@ const copyTimers = new WeakMap();
 
 function updateDockAction() {
   const hasText = inputEl.value.trim().length > 0;
-  dockActionBtn.disabled = !hasText || (activeMode === "drift" && !baselineText && scrollContainer.scrollTop > sectionSource.offsetHeight * 0.55);
+  dockActionBtn.disabled =
+    !hasText ||
+    (activeMode === "drift" &&
+      !baselineText &&
+      scrollContainer.scrollTop > sectionSource.offsetHeight * 0.55);
   if (copyTimers.has(dockActionBtn)) return;
   if (!hasText) {
     dockActionBtn.textContent = "Audit Brief";
@@ -868,11 +1295,14 @@ function renderAll() {
   const driftList = el("drift-list");
   driftList.textContent = "";
   if (!baselineText) {
-    el("drift-note").textContent = "Click Pin as Drift Baseline in the message card above, then paste a follow-up message to compare.";
+    el("drift-note").textContent =
+      "Click Pin as Drift Baseline in the message card above, then paste a follow-up message to compare.";
   } else if (latestDrift.items.length === 0) {
-    el("drift-note").textContent = "No new out-of-scope additions detected against your pinned baseline.";
+    el("drift-note").textContent =
+      "No new out-of-scope additions detected against your pinned baseline.";
   } else {
-    el("drift-note").textContent = `Found ${latestDrift.items.length} addition(s) outside your pinned baseline.`;
+    el("drift-note").textContent =
+      `Found ${latestDrift.items.length} addition(s) outside your pinned baseline.`;
     for (const item of latestDrift.items.slice(0, 8)) {
       const li = document.createElement("li");
       li.className = `risk-item${item.high ? " high" : ""}`;
@@ -999,7 +1429,7 @@ settingsBtn.addEventListener("click", () => {
 
 themeBtn.addEventListener("click", () => {
   const current = document.documentElement.getAttribute("data-theme") || "light";
-  applyTheme(current === "dark" ? "light" : "dark");
+  applyTheme(current === "dark" ? "light" : "dark", true);
 });
 
 appUrlEl.addEventListener("change", () => {
@@ -1148,54 +1578,108 @@ el("open-full-btn").addEventListener("click", () => {
   chrome.tabs.create({ url: `${normalized.url}#import=${toBase64Url(safeMasked)}` });
 });
 
-function consumePendingSelection(text, mode) {
-  if (!text) return;
+function isPendingForThisWindow(pendingWindowId) {
+  if (pendingWindowId === null || pendingWindowId === undefined) return true;
+  if (currentWindowId === null || currentWindowId === undefined) return false;
+  return pendingWindowId === currentWindowId;
+}
+
+function consumePendingSelection(payload) {
+  if (!payload || typeof payload !== "object" || !payload.text) return;
+  if (!isPendingForThisWindow(payload.windowId)) return;
+  const nonce = payload.nonce ? String(payload.nonce) : "";
+  if (nonce && nonce === lastConsumedNonce) return;
+  if (nonce) lastConsumedNonce = nonce;
   allowedPii.clear();
-  inputEl.value = safeSlice(String(text), 8000);
-  const requestedMode = mode === "drift" ? "drift" : "audit";
-  chrome.storage.local.remove([STORAGE_KEY, MODE_KEY, NONCE_KEY]);
+  inputEl.value = safeSlice(String(payload.text), 8000);
+  const requestedMode = payload.mode === "drift" ? "drift" : "audit";
+  chrome.storage.local.remove([PENDING_KEY, LEGACY_STORAGE_KEY, LEGACY_MODE_KEY]);
   setMode(requestedMode);
   scrollToAudit();
 }
 
-chrome.storage.local.get(
-  [STORAGE_KEY, MODE_KEY, URL_KEY, BASELINE_KEY, THEME_KEY],
-  (data) => {
-    const safeData = data || {};
-    const prefersDark =
-      window.matchMedia &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches;
-    applyTheme(safeData[THEME_KEY] || (prefersDark ? "dark" : "light"));
-
-    if (safeData[URL_KEY]) {
-      appUrlEl.value = normalizeWorkspaceUrl(safeData[URL_KEY]).url;
+async function resolveCurrentWindowId() {
+  try {
+    if (chrome.windows && typeof chrome.windows.getCurrent === "function") {
+      const win = await chrome.windows.getCurrent();
+      if (win && typeof win.id === "number") return win.id;
     }
-    if (safeData[BASELINE_KEY]) {
-      baselineText = safeSlice(String(safeData[BASELINE_KEY]), 8000);
-    }
-    if (safeData[STORAGE_KEY]) {
-      consumePendingSelection(safeData[STORAGE_KEY], safeData[MODE_KEY]);
-    } else {
-      renderAll();
-    }
+  } catch {
+    // Fallback below
   }
-);
+  try {
+    if (chrome.tabs && typeof chrome.tabs.query === "function") {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab && typeof tab.windowId === "number") return tab.windowId;
+    }
+  } catch {
+    // Ignore
+  }
+  return null;
+}
 
-// React immediately when user invokes context menu while Side Panel is already open
+void resolveCurrentWindowId().then((winId) => {
+  currentWindowId = winId;
+  chrome.storage.local.get(
+    [PENDING_KEY, LEGACY_STORAGE_KEY, LEGACY_MODE_KEY, URL_KEY, BASELINE_KEY, THEME_KEY],
+    (data) => {
+      const safeData = data || {};
+      const prefersDark =
+        window.matchMedia &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches;
+      applyTheme(safeData[THEME_KEY] || (prefersDark ? "dark" : "light"), false);
+
+      if (safeData[URL_KEY]) {
+        appUrlEl.value = normalizeWorkspaceUrl(safeData[URL_KEY]).url;
+      }
+      if (safeData[BASELINE_KEY]) {
+        baselineText = safeSlice(String(safeData[BASELINE_KEY]), 8000);
+      }
+      if (safeData[PENDING_KEY]) {
+        consumePendingSelection(safeData[PENDING_KEY]);
+      } else if (safeData[LEGACY_STORAGE_KEY]) {
+        consumePendingSelection({
+          text: safeData[LEGACY_STORAGE_KEY],
+          mode: safeData[LEGACY_MODE_KEY],
+          windowId: null,
+          nonce: "legacy",
+        });
+      } else {
+        renderAll();
+      }
+    }
+  );
+});
+
+// Sync settings, baseline, theme, and atomic window-scoped context-menu selections across all open Side Panels
 if (chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
-    const pendingText = changes[STORAGE_KEY] && changes[STORAGE_KEY].newValue;
-    const nonceChanged = Boolean(changes[NONCE_KEY] && changes[NONCE_KEY].newValue);
-    if (pendingText) {
-      const pendingMode = changes[MODE_KEY] && changes[MODE_KEY].newValue;
-      consumePendingSelection(pendingText, pendingMode);
-    } else if (nonceChanged) {
-      chrome.storage.local.get([STORAGE_KEY, MODE_KEY], (fresh) => {
-        if (fresh && fresh[STORAGE_KEY]) {
-          consumePendingSelection(fresh[STORAGE_KEY], fresh[MODE_KEY]);
-        }
-      });
+
+    if (changes[THEME_KEY] && changes[THEME_KEY].newValue) {
+      applyTheme(String(changes[THEME_KEY].newValue), false);
+    }
+
+    if (changes[URL_KEY]) {
+      const nextUrl = changes[URL_KEY].newValue
+        ? normalizeWorkspaceUrl(changes[URL_KEY].newValue).url
+        : DEFAULT_WORKSPACE_URL;
+      appUrlEl.value = nextUrl;
+      if (urlStatusEl) {
+        urlStatusEl.textContent = "";
+        urlStatusEl.classList.add("hidden");
+      }
+    }
+
+    if (changes[BASELINE_KEY]) {
+      baselineText = changes[BASELINE_KEY].newValue
+        ? safeSlice(String(changes[BASELINE_KEY].newValue), 8000)
+        : "";
+      renderAll();
+    }
+
+    if (changes[PENDING_KEY] && changes[PENDING_KEY].newValue) {
+      consumePendingSelection(changes[PENDING_KEY].newValue);
     }
   });
 }

@@ -2,14 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
 
+const FIXED_ZIP_DATE = new Date("2026-01-01T00:00:00.000Z");
+
 const rootDir = process.cwd();
 const extensionDir = path.join(rootDir, "extension");
-const outputZipPath = path.join(
+const defaultOutputZipPath = path.join(
   rootDir,
   "public",
   "downloads",
   "briefready-extension.zip"
 );
+
+function compareCodeUnits(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 function collectFiles(dir, baseDir) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -27,30 +33,65 @@ function collectFiles(dir, baseDir) {
       files.push({ fullPath, relPosix });
     }
   }
-  return files.sort((a, b) => a.relPosix.localeCompare(b.relPosix));
+  return files.sort((a, b) => compareCodeUnits(a.relPosix, b.relPosix));
 }
 
-async function main() {
+export async function packExtensionZip(outputPath = defaultOutputZipPath) {
   const zip = new JSZip();
   const files = collectFiles(extensionDir, extensionDir);
+  const dirs = new Set();
+
+  for (const file of files) {
+    const parts = file.relPosix.split("/");
+    for (let i = 1; i < parts.length; i += 1) {
+      dirs.add(`${parts.slice(0, i).join("/")}/`);
+    }
+  }
+
+  for (const dirPath of Array.from(dirs).sort(compareCodeUnits)) {
+    zip.folder(dirPath);
+    const dirObj = zip.files[dirPath];
+    if (dirObj) {
+      dirObj.date = FIXED_ZIP_DATE;
+      dirObj.unixPermissions = "755";
+    }
+  }
+
   for (const file of files) {
     const data = fs.readFileSync(file.fullPath);
-    zip.file(file.relPosix, data, { unixPermissions: "644" });
+    zip.file(file.relPosix, data, {
+      date: FIXED_ZIP_DATE,
+      unixPermissions: "644",
+    });
   }
+
   const buffer = await zip.generateAsync({
     type: "nodebuffer",
     compression: "DEFLATE",
     compressionOptions: { level: 9 },
     platform: "UNIX",
   });
-  fs.mkdirSync(path.dirname(outputZipPath), { recursive: true });
-  fs.writeFileSync(outputZipPath, buffer);
-  console.log(
-    `Packed ${files.length} files into ${path.relative(rootDir, outputZipPath)} (${buffer.byteLength} bytes)`
-  );
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  fs.writeFileSync(outputPath, buffer);
+  return { count: files.length, byteLength: buffer.byteLength, outputPath };
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isDirectRun =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+
+if (isDirectRun) {
+  const target = process.argv[2]
+    ? path.resolve(process.argv[2])
+    : defaultOutputZipPath;
+  packExtensionZip(target)
+    .then(({ count, byteLength, outputPath }) => {
+      console.log(
+        `Packed ${count} files into ${path.relative(rootDir, outputPath)} (${byteLength} bytes)`
+      );
+    })
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+}
