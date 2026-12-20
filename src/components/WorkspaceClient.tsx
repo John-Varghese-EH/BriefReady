@@ -1349,8 +1349,8 @@ export function WorkspaceClient() {
                     onValueChange={setActiveTab}
                     className="flex flex-col"
                   >
-                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface/95 px-3 py-3 backdrop-blur-md sm:px-5">
-                      <div className="no-scrollbar overflow-x-auto">
+                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface px-3 py-3 sm:px-5">
+                      <div className="no-scrollbar overflow-x-auto overflow-y-hidden py-0.5 sm:overflow-visible sm:py-0">
                         <GlassSegmented
                           aria-label="Brief workspace sections"
                           value={activeTab}
@@ -1368,7 +1368,7 @@ export function WorkspaceClient() {
                       </div>
 
                       {activeTab === "audit" && (
-                        <div className="no-scrollbar mt-2.5 overflow-x-auto">
+                        <div className="no-scrollbar mt-2.5 overflow-x-auto overflow-y-hidden py-0.5 sm:overflow-visible sm:py-0">
                           <GlassSegmented
                             aria-label="Filter scope audit items"
                             value={auditFilter}
