@@ -2,7 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
 
+// Fixed UTC timestamp ensures identical ZIP header bytes across every timezone and OS.
 const FIXED_ZIP_DATE = new Date("2026-01-01T00:00:00.000Z");
+const TEXT_EXTENSIONS = new Set([".js", ".json", ".html", ".css", ".md", ".svg"]);
 
 const rootDir = process.cwd();
 const extensionDir = path.join(rootDir, "extension");
@@ -36,6 +38,14 @@ function collectFiles(dir, baseDir) {
   return files.sort((a, b) => compareCodeUnits(a.relPosix, b.relPosix));
 }
 
+function readNormalizedEntryData(fullPath) {
+  const raw = fs.readFileSync(fullPath);
+  const ext = path.extname(fullPath).toLowerCase();
+  if (!TEXT_EXTENSIONS.has(ext)) return raw;
+  // Normalize CRLF -> LF so Windows and Linux/macOS checkouts produce byte-identical ZIPs
+  return Buffer.from(raw.toString("utf8").replace(/\r\n/g, "\n"), "utf8");
+}
+
 export async function packExtensionZip(outputPath = defaultOutputZipPath) {
   const zip = new JSZip();
   const files = collectFiles(extensionDir, extensionDir);
@@ -58,7 +68,7 @@ export async function packExtensionZip(outputPath = defaultOutputZipPath) {
   }
 
   for (const file of files) {
-    const data = fs.readFileSync(file.fullPath);
+    const data = readNormalizedEntryData(file.fullPath);
     zip.file(file.relPosix, data, {
       date: FIXED_ZIP_DATE,
       unixPermissions: "644",
@@ -78,7 +88,8 @@ export async function packExtensionZip(outputPath = defaultOutputZipPath) {
 
 const isDirectRun =
   process.argv[1] &&
-  path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+  path.resolve(process.argv[1]) ===
+    path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 
 if (isDirectRun) {
   const target = process.argv[2]
