@@ -504,10 +504,10 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
         </div>
       </div>
 
-      {/* Desktop layout (md: and above — unchanged) */}
+      {/* Desktop layout (md: and above) */}
       <div className="hidden md:block">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-hairline bg-subtle/75 px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
-          <div className="no-scrollbar max-w-full overflow-x-auto overflow-y-hidden px-0.5 py-1">
+        <div className="flex flex-nowrap items-center justify-between gap-2.5 border-b border-hairline bg-subtle/75 px-4 py-2.5">
+          <div className="no-scrollbar min-w-0 shrink overflow-x-auto overflow-y-hidden py-1">
             <GlassSegmented
               aria-label="Select sample client brief"
               value={selectedId}
@@ -516,7 +516,9 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
               options={SAMPLE_BRIEFS.map((s) => ({
                 value: s.id,
                 label:
-                  s.id === "bakery"
+                  s.id === "aurora-weddings"
+                    ? "Aurora"
+                    : s.id === "bakery"
                     ? "Bakery Site"
                     : s.id === "campus-app"
                     ? "Campus App"
@@ -525,21 +527,21 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-2 text-xs text-ink-secondary">
-              <Shield className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span>PII Masking</span>
+          <div className="flex shrink-0 flex-nowrap items-center gap-3">
+            <div className="flex items-center gap-1.5 whitespace-nowrap text-xs text-ink-secondary">
+              <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+              <span>PII Mask</span>
               <GlassSwitch
                 aria-label="Toggle PII masking in preview"
                 checked={piiPreviewEnabled}
                 onCheckedChange={setPiiPreviewEnabled}
-                width={56}
+                width={50}
                 height={24}
               />
             </div>
 
-            <div className="flex items-center gap-2.5 font-mono text-xs tabular-nums text-ink">
-              <div className="w-24">
+            <div className="flex items-center gap-2 whitespace-nowrap font-mono text-xs tabular-nums text-ink">
+              <div className="w-16 lg:w-20">
                 <Meter
                   aria-label="Preview readiness score"
                   value={compiled.readinessScore}
@@ -552,9 +554,10 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
                 {compiled.readinessScore}%
               </span>
               {compiled.contradictions.length > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--ev-missing-ink)]">
-                  <ShieldAlert className="h-3 w-3" strokeWidth={1.5} />
-                  {compiled.contradictions.length} Contradiction
+                <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ev-missing-ink)]">
+                  <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+                  {compiled.contradictions.length}{" "}
+                  {compiled.contradictions.length === 1 ? "Conflict" : "Conflicts"}
                 </span>
               )}
             </div>
