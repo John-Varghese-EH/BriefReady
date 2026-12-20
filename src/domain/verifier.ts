@@ -44,6 +44,16 @@ export interface PillarScore {
   status: EvidenceStatus;
 }
 
+export interface DeliverableChecklistItem {
+  id: string;
+  pillar: PillarKey;
+  title: string;
+  status: "confirmed" | "blocked" | "done";
+  blockerNote: string | null;
+  sourceItemId: string | null;
+  isCustom?: boolean;
+}
+
 export interface CompiledBrief {
   projectTitle: string;
   summary: string;
@@ -52,12 +62,38 @@ export interface CompiledBrief {
   fallbackReason?: string;
   sourceText: string;
   items: VerifiedBriefItem[];
+  checklist?: DeliverableChecklistItem[];
   lexicalMatches: LexicalMatch[];
   contradictions: ContradictionAlert[];
   questions: ClientQuestion[];
   readinessScore: number;
   pillars: PillarScore[];
   downgradedHallucinations: number;
+}
+
+export function buildDeliverablesChecklist(
+  items: VerifiedBriefItem[]
+): DeliverableChecklistItem[] {
+  return items.map((item) => {
+    const isResolved =
+      item.status === "confirmed" || item.status === "user_confirmed";
+    return {
+      id: `chk-${item.id}`,
+      pillar: item.pillar,
+      title: isResolved
+        ? `${item.label}: ${item.claim}`
+        : item.status === "unclear"
+          ? `${item.label}: ${item.claim}`
+          : `${item.label}: To be confirmed`,
+      status: isResolved ? "confirmed" : "blocked",
+      blockerNote: isResolved
+        ? null
+        : item.riskNote ||
+          "Unresolved requirement. Confirm with client before committing.",
+      sourceItemId: item.id,
+      isCustom: false,
+    };
+  });
 }
 
 function normalizeChar(ch: string): string {
@@ -424,6 +460,7 @@ export function verifyAndCompileBrief(params: {
     fallbackReason,
     sourceText,
     items: verifiedItems,
+    checklist: buildDeliverablesChecklist(verifiedItems),
     lexicalMatches,
     contradictions,
     questions: questions.slice(0, 7),
@@ -441,24 +478,30 @@ export function buildOfflineDeterministicBrief(
   const lexicalMatches = scanAmbiguities(sourceText, customRiskTerms);
   const items: VerifiedBriefItem[] = [];
 
-  // 1. Deliverables (artifact, platform, page count)
+  // 1. Deliverables (artifact, platform, explicit page/screen count)
   const deliverableMatch =
     /\b(?:\d+-page\s+)?(?:website|web app|mobile app|android app|ios app|landing page|e-?commerce store|marketplace|dashboard|portal|redesign|site)\b/i.exec(
       sourceText
     );
+  const pageCountMatch = /\b(\d+)\s+(?:pages?|screens?|views?)\b/i.exec(
+    sourceText
+  );
   const platformMatch = /\b(?:ios and android|android and ios|web and mobile|ios|android)\b/i.exec(
     sourceText
   );
   if (deliverableMatch) {
     const quote = deliverableMatch[0];
-    const isSpecific = /\d+-page/i.test(quote) || Boolean(platformMatch);
+    const isSpecific =
+      /\d+-page/i.test(quote) || Boolean(pageCountMatch) || Boolean(platformMatch);
     items.push({
       id: "det-deliverables",
       pillar: "deliverables",
       label: "Primary Deliverable",
-      claim: platformMatch
-        ? `Deliver ${quote.toLowerCase()} targeting ${platformMatch[0]} (page/screen count unconfirmed).`
-        : `Client requested a ${quote.toLowerCase()} (exact page and screen scope unconfirmed).`,
+      claim: pageCountMatch
+        ? `Deliver ${quote.toLowerCase()} (${pageCountMatch[0]} stated${platformMatch ? `, targeting ${platformMatch[0]}` : ""}).`
+        : platformMatch
+          ? `Deliver ${quote.toLowerCase()} targeting ${platformMatch[0]} (page/screen count unconfirmed).`
+          : `Client requested a ${quote.toLowerCase()} (exact page and screen scope unconfirmed).`,
       status: isSpecific && !lexicalMatches.some((m) => m.category === "elastic_scope")
         ? "confirmed"
         : "unclear",
@@ -468,7 +511,9 @@ export function buildOfflineDeterministicBrief(
         end: deliverableMatch.index + quote.length,
       },
       riskNote:
-        "Deliverable type is stated, but exact page count, user roles, and edge states are not locked.",
+        isSpecific && !lexicalMatches.some((m) => m.category === "elastic_scope")
+          ? null
+          : "Deliverable type is stated, but exact page count, user roles, and edge states are not locked.",
       downgradedFromAi: false,
     });
   }
@@ -604,14 +649,15 @@ export function buildOfflineDeterministicBrief(
 
   // 3. Content & Asset Ownership
   const ownershipPhraseMatch =
-    /\b(?:you handle [^.!?\n]+|we have (?:a |an )?(?:figma|assets?|design|brand) [^.!?\n]+|can share logos[^.!?\n]*|client provides [^.!?\n]+)\b/i.exec(
+    /\b(?:you handle [^.!?\n]+|we have (?:a |an )?(?:figma|assets?|design|brand) [^.!?\n]+|can share logos[^.!?\n]*|(?:client|our team|we)\s+(?:will\s+)?(?:provide|supply|share|send)s?\s+[^.!?\n]+)\b/i.exec(
       sourceText
     );
   const ownershipLex = lexicalMatches.find((m) => m.category === "ownership");
   if (ownershipPhraseMatch) {
-    const isClientProvided = /figma|assets?|design|brand|logos|client provides/i.test(
-      ownershipPhraseMatch[0]
-    );
+    const isClientProvided =
+      /figma|assets?|design|brand|logos|(?:client|our team|we)\s+(?:will\s+)?(?:provide|supply|share|send)s?/i.test(
+        ownershipPhraseMatch[0]
+      );
     items.push({
       id: "det-ownership",
       pillar: "content_ownership",
@@ -758,7 +804,7 @@ export function buildOfflineDeterministicBrief(
 
   // 5. Exact Deadline & Relative Urgency (flag conflicting urgency even if a date is given)
   const exactDateMatch =
-    /\b(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s+\d{4})?|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2})\b/i.exec(
+    /\b(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s+\d{4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/i.exec(
       sourceText
     );
   const urgencyMatch = lexicalMatches.find((m) => m.category === "urgency");
@@ -828,43 +874,75 @@ export function buildOfflineDeterministicBrief(
       ? `${baseDeliverable} Brief`
       : "Client Scope Audit";
 
-  // Context-aware questions referencing extracted verbatim receipts
-  const tailoredQuestions = PILLAR_KEYS.map((pillar) => {
+  // Context-aware questions: ONLY ask about pillars that are missing or unclear,
+  // plus P0 contradiction alerts when conflicting constraints appear.
+  const detectedContradictions = detectContradictions(sourceText);
+  const tailoredQuestions: ClientQuestion[] = [];
+
+  for (const c of detectedContradictions.slice(0, 2)) {
+    tailoredQuestions.push({
+      id: `q-${c.id}`,
+      pillar: "constraints",
+      priority: "P0",
+      question: `Your message mentions both "${c.quoteA}" and "${c.quoteB}". Should we trim the Phase 1 scope to match the timeline/budget, or adjust the schedule and budget for the full scope?`,
+      rationale: c.description,
+    });
+  }
+
+  for (const pillar of PILLAR_KEYS) {
+    const pillarItems = items.filter((i) => i.pillar === pillar);
+    const hasConfirmedOnly =
+      pillarItems.length > 0 &&
+      pillarItems.every(
+        (i) => i.status === "confirmed" || i.status === "user_confirmed"
+      );
+
+    // If the pillar is already fully confirmed (and no conflicting timeline phrases exist), skip asking
+    if (
+      hasConfirmedOnly &&
+      !(pillar === "exact_deadline" && exactDateMatch && urgencyMatch)
+    ) {
+      continue;
+    }
+
     const base = DEFAULT_PILLAR_QUESTIONS[pillar];
     if (pillar === "features" && uniqueIntegrations.length > 0) {
       const names = uniqueIntegrations.map((i) => i.name).join(" and ");
-      return {
+      tailoredQuestions.push({
         id: `q-${pillar}`,
         pillar,
-        priority: "P0" as const,
+        priority: "P0",
         question: `For ${names}, will you provide sandbox/live API credentials and cover any third-party transaction or messaging fees?`,
         rationale: `Named integration (${names}) lacks account ownership and scope boundaries.`,
-      };
+      });
+      continue;
     }
     if (pillar === "exact_deadline" && exactDateMatch && urgencyMatch) {
-      return {
+      tailoredQuestions.push({
         id: `q-${pillar}`,
         pillar,
-        priority: "P0" as const,
+        priority: "P0",
         question: `You mentioned both "${urgencyMatch.term}" and "${exactDateMatch[0]}". Which single calendar date is the hard launch deadline, and is it dependent on asset delivery?`,
         rationale: "Multiple timeline phrases appear in the message.",
-      };
+      });
+      continue;
     }
     if (pillar === "constraints" && budgetMatch) {
-      return {
+      tailoredQuestions.push({
         id: `q-${pillar}`,
         pillar,
-        priority: "P0" as const,
+        priority: "P0",
         question: `Does your stated budget of "${budgetMatch[0].trim()}" include taxes, hosting/domain costs, and third-party API fees?`,
         rationale: "Stated budget needs clear inclusions and cap confirmation before quoting.",
-      };
+      });
+      continue;
     }
-    return {
+    tailoredQuestions.push({
       id: `q-${pillar}`,
       pillar,
       ...base,
-    };
-  });
+    });
+  }
 
   const confirmedCount = items.filter((i) => i.status === "confirmed").length;
   const unclearCount = items.filter((i) => i.status === "unclear").length;
@@ -992,6 +1070,7 @@ export function compileHybridBrief(params: {
     ...aiCompiled,
     summary: `${aiCompiled.summary}${summarySuffix}`,
     items: mergedItems,
+    checklist: buildDeliverablesChecklist(mergedItems),
     lexicalMatches,
     questions: questions.slice(0, 7),
     readinessScore: score,
@@ -1014,6 +1093,7 @@ export function applyManualOverride(
         status: "missing",
         quoteSpan: null,
         verbatimQuote: null,
+        riskNote: "Reset to To be confirmed. Confirm with client before quoting.",
       };
     }
     return {
@@ -1025,11 +1105,153 @@ export function applyManualOverride(
   });
 
   const { score, pillars } = computeReadinessScore(updatedItems);
+  const existingChecklist =
+    brief.checklist ?? buildDeliverablesChecklist(brief.items);
+  const updatedItem = updatedItems.find((i) => i.id === itemId);
+  const updatedChecklist: DeliverableChecklistItem[] = existingChecklist.map(
+    (chk) => {
+      if (chk.sourceItemId !== itemId || !updatedItem) return chk;
+      const isResolved =
+        updatedItem.status === "confirmed" ||
+        updatedItem.status === "user_confirmed";
+      return {
+        ...chk,
+        title: isResolved
+          ? `${updatedItem.label}: ${updatedItem.claim}`
+          : `${updatedItem.label}: To be confirmed`,
+        status:
+          chk.status === "done" && isResolved
+            ? "done"
+            : isResolved
+              ? "confirmed"
+              : "blocked",
+        blockerNote: isResolved
+          ? null
+          : updatedItem.riskNote || "Confirm with client before committing.",
+      };
+    }
+  );
 
   return {
     ...brief,
     items: updatedItems,
+    checklist: updatedChecklist,
     readinessScore: score,
     pillars,
+  };
+}
+
+export function updateBriefMetadata(
+  brief: CompiledBrief,
+  updates: { projectTitle?: string; summary?: string }
+): CompiledBrief {
+  return {
+    ...brief,
+    projectTitle:
+      updates.projectTitle !== undefined && updates.projectTitle.trim()
+        ? updates.projectTitle.trim()
+        : brief.projectTitle,
+    summary:
+      updates.summary !== undefined && updates.summary.trim()
+        ? updates.summary.trim()
+        : brief.summary,
+  };
+}
+
+export function updateClientQuestion(
+  brief: CompiledBrief,
+  questionId: string,
+  updates: { question?: string; priority?: "P0" | "P1" }
+): CompiledBrief {
+  return {
+    ...brief,
+    questions: brief.questions.map((q) => {
+      if (q.id !== questionId) return q;
+      const nextText =
+        updates.question !== undefined && updates.question.trim()
+          ? updates.question.trim()
+          : q.question;
+      return {
+        ...q,
+        question: nextText,
+        priority: updates.priority ?? q.priority,
+      };
+    }),
+  };
+}
+
+export function toggleChecklistItemDone(
+  brief: CompiledBrief,
+  checklistId: string
+): CompiledBrief {
+  const current = brief.checklist ?? buildDeliverablesChecklist(brief.items);
+  const nextChecklist: DeliverableChecklistItem[] = current.map((chk) => {
+    if (chk.id !== checklistId) return chk;
+    if (chk.status === "done") {
+      const source = chk.sourceItemId
+        ? brief.items.find((i) => i.id === chk.sourceItemId)
+        : null;
+      const isResolved =
+        !source ||
+        source.status === "confirmed" ||
+        source.status === "user_confirmed";
+      return { ...chk, status: isResolved ? "confirmed" : "blocked" };
+    }
+    return { ...chk, status: "done" };
+  });
+  return { ...brief, checklist: nextChecklist };
+}
+
+export function addCustomChecklistItem(
+  brief: CompiledBrief,
+  title: string,
+  pillar: PillarKey = "deliverables"
+): CompiledBrief {
+  const trimmed = title.trim();
+  if (!trimmed) return brief;
+  const current = brief.checklist ?? buildDeliverablesChecklist(brief.items);
+  return {
+    ...brief,
+    checklist: [
+      ...current,
+      {
+        id: `chk-custom-${Date.now()}-${current.length}`,
+        pillar,
+        title: trimmed,
+        status: "confirmed",
+        blockerNote: null,
+        sourceItemId: null,
+        isCustom: true,
+      },
+    ],
+  };
+}
+
+export function updateChecklistItemTitle(
+  brief: CompiledBrief,
+  checklistId: string,
+  title: string
+): CompiledBrief {
+  const trimmed = title.trim();
+  if (!trimmed) return brief;
+  const current = brief.checklist ?? buildDeliverablesChecklist(brief.items);
+  return {
+    ...brief,
+    checklist: current.map((chk) =>
+      chk.id === checklistId ? { ...chk, title: trimmed } : chk
+    ),
+  };
+}
+
+export function removeCustomChecklistItem(
+  brief: CompiledBrief,
+  checklistId: string
+): CompiledBrief {
+  const current = brief.checklist ?? buildDeliverablesChecklist(brief.items);
+  return {
+    ...brief,
+    checklist: current.filter(
+      (chk) => !(chk.id === checklistId && chk.isCustom)
+    ),
   };
 }

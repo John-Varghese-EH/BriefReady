@@ -105,6 +105,25 @@ export function XRaySourcePane({
       }
     }
 
+    for (const c of compiledBrief.contradictions) {
+      candidates.push(
+        {
+          id: `contra-${c.id}-a`,
+          start: c.spanA.start,
+          end: c.spanA.end,
+          kind: "unclear",
+          tooltip: `Conflict (${c.title}): "${c.quoteA}" conflicts with "${c.quoteB}"`,
+        },
+        {
+          id: `contra-${c.id}-b`,
+          start: c.spanB.start,
+          end: c.spanB.end,
+          kind: "unclear",
+          tooltip: `Conflict (${c.title}): "${c.quoteB}" conflicts with "${c.quoteA}"`,
+        }
+      );
+    }
+
     for (const lex of compiledBrief.lexicalMatches) {
       candidates.push({
         id: lex.id,
@@ -117,7 +136,7 @@ export function XRaySourcePane({
 
     const piiSpans: HighlightSpan[] = [];
     if (piiEnabled) {
-      const sourcePii = maskPii(compiledBrief.sourceText);
+      const sourcePii = maskPii(compiledBrief.sourceText, allowedPiiValues);
       for (const rep of sourcePii.replacements) {
         piiSpans.push({
           id: `pii-${rep.originalStart}-${rep.originalEnd}`,
@@ -234,7 +253,7 @@ export function XRaySourcePane({
     result.push(...prioritySpans);
     result.sort((a, b) => a.start - b.start);
     return result;
-  }, [compiledBrief, piiEnabled]);
+  }, [compiledBrief, piiEnabled, allowedPiiValues]);
 
   useEffect(() => {
     if (!activeHighlightId) return;
