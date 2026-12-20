@@ -4,6 +4,11 @@ import {
   ALLOWED_IMAGE_MIMES,
   isValidImageMagicBytes,
 } from "@/server/media-safety";
+import {
+  classifyGeminiError,
+  resolveGeminiModel,
+  sanitizeApiKey,
+} from "@/server/providers/gemini";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
@@ -11,7 +16,8 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 export async function POST(request: NextRequest) {
   const byokProvider = request.headers.get("x-byok-provider")?.trim().toLowerCase();
-  const byokKey = request.headers.get("x-byok-key")?.trim();
+  const byokKey = sanitizeApiKey(request.headers.get("x-byok-key") ?? "");
+  const byokModel = request.headers.get("x-byok-model")?.trim() || null;
   const usingByok = byokProvider === "gemini" && Boolean(byokKey);
 
   if (!usingByok) {
@@ -90,24 +96,25 @@ export async function POST(request: NextRequest) {
 
     const buffer = Buffer.from(arrayBuffer);
     const base64 = buffer.toString("base64");
+    const model = resolveGeminiModel(usingByok ? byokModel : null);
 
     const ai = new GoogleGenAI({ apiKey: geminiKey });
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
-      contents: [
+    const interaction = await ai.interactions.create({
+      model,
+      input: [
         {
-          inlineData: {
-            mimeType: file.type,
-            data: base64,
-          },
+          type: "image",
+          data: base64,
+          mime_type: file.type as "image/png" | "image/jpeg" | "image/webp" | "image/gif",
         },
         {
+          type: "text",
           text: "Transcribe all visible client requirements, chat messages, design notes, hex colors, fonts, budgets, and deadlines from this image verbatim as clean plain text. Do not invent or guess anything not visible.",
         },
       ],
     });
 
-    const text = (response.text ?? "").trim();
+    const text = (interaction.output_text ?? "").trim();
     if (!text) {
       return NextResponse.json(
         { error: "No readable text found in this image." },
@@ -116,13 +123,15 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json(
-      { text: text.slice(0, 8000), engine: "gemini-3.5-flash-lite" },
+      { text: text.slice(0, 8000), engine: model },
       { status: 200, headers: NO_STORE_HEADERS }
     );
-  } catch {
+  } catch (err) {
+    const model = resolveGeminiModel(usingByok ? byokModel : null);
+    const classified = classifyGeminiError(err, model);
     return NextResponse.json(
-      { error: "Could not extract text from image. Verify your Gemini API key." },
-      { status: 502, headers: NO_STORE_HEADERS }
+      { error: classified.userMessage },
+      { status: classified.status === 401 || classified.status === 429 ? classified.status : 502, headers: NO_STORE_HEADERS }
     );
   }
 }

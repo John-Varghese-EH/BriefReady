@@ -75,13 +75,19 @@ export function SettingsModal({
     if (draftByok.mode === "demo" || !draftByok.apiKey.trim()) return;
     setTestingKey(true);
     setKeyTestResult(null);
+    const activeModel =
+      draftByok.mode === "openrouter"
+        ? draftByok.model
+        : DEFAULT_MODELS[draftByok.mode].includes(draftByok.model)
+          ? draftByok.model
+          : DEFAULT_MODELS[draftByok.mode][0];
     try {
       const res = await fetch("/api/test-key", {
         method: "POST",
         headers: {
           "x-byok-provider": draftByok.mode,
           "x-byok-key": draftByok.apiKey.trim(),
-          "x-byok-model": draftByok.model,
+          "x-byok-model": activeModel,
         },
       });
       const data = (await res.json()) as { ok: boolean; message: string };
@@ -98,8 +104,20 @@ export function SettingsModal({
       .split(",")
       .map((t) => t.trim())
       .filter(Boolean);
+    const normalizedModel =
+      draftByok.mode === "demo"
+        ? "gemini-helium"
+        : draftByok.mode === "openrouter"
+          ? draftByok.model.trim() || DEFAULT_MODELS.openrouter[0]
+          : DEFAULT_MODELS[draftByok.mode].includes(draftByok.model)
+            ? draftByok.model
+            : DEFAULT_MODELS[draftByok.mode][0];
     onSavePreferences({ ...draftPrefs, customRiskTerms: parsedTerms });
-    onSaveByok(draftByok);
+    onSaveByok({
+      ...draftByok,
+      apiKey: draftByok.apiKey.trim(),
+      model: normalizedModel,
+    });
     onOpenChange(false);
   };
 
@@ -361,7 +379,7 @@ export function SettingsModal({
                                 setDraftByok({
                                   ...draftByok,
                                   mode: "demo",
-                                  model: "gemini-3.5-flash-lite",
+                                  model: "gemini-helium",
                                 });
                               } else {
                                 const models = DEFAULT_MODELS[item.id];
@@ -389,9 +407,9 @@ export function SettingsModal({
                     <div className="rounded-xl border border-hairline bg-subtle/50 p-3.5 text-xs leading-relaxed text-ink-secondary">
                       Uses the built-in server quota (
                       <code className="font-mono text-ink">
-                        gemini-3.5-flash-lite
+                        gemini-helium
                       </code>
-                      ) when configured, with automatic fallback to the Deterministic Engine.
+                      ) via the Gemini Interactions API when configured, with automatic fallback to the Deterministic Engine.
                     </div>
                   ) : (
                     <>
@@ -403,17 +421,23 @@ export function SettingsModal({
                           <input
                             type="text"
                             value={draftByok.model}
-                            onChange={(e) =>
-                              setDraftByok({ ...draftByok, model: e.target.value })
-                            }
+                            onChange={(e) => {
+                              setKeyTestResult(null);
+                              setDraftByok({ ...draftByok, model: e.target.value });
+                            }}
                             className="mt-1.5 w-full rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
                           />
                         ) : (
                           <select
-                            value={draftByok.model}
-                            onChange={(e) =>
-                              setDraftByok({ ...draftByok, model: e.target.value })
+                            value={
+                              DEFAULT_MODELS[draftByok.mode].includes(draftByok.model)
+                                ? draftByok.model
+                                : DEFAULT_MODELS[draftByok.mode][0]
                             }
+                            onChange={(e) => {
+                              setKeyTestResult(null);
+                              setDraftByok({ ...draftByok, model: e.target.value });
+                            }}
                             className="mt-1.5 w-full rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
                           >
                             {DEFAULT_MODELS[draftByok.mode].map((m) => (
@@ -426,17 +450,30 @@ export function SettingsModal({
                       </div>
 
                       <div>
-                        <label className="block text-xs font-medium text-ink-secondary">
-                          API Key
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-xs font-medium text-ink-secondary">
+                            API Key
+                          </label>
+                          {draftByok.mode === "gemini" && (
+                            <a
+                              href="https://aistudio.google.com/apikey"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[11px] font-medium text-ink-secondary underline hover:text-ink"
+                            >
+                              Get a Gemini API key
+                            </a>
+                          )}
+                        </div>
                         <div className="mt-1.5 flex gap-2">
                           <input
                             type="password"
                             autoComplete="off"
                             value={draftByok.apiKey}
-                            onChange={(e) =>
-                              setDraftByok({ ...draftByok, apiKey: e.target.value })
-                            }
+                            onChange={(e) => {
+                              setKeyTestResult(null);
+                              setDraftByok({ ...draftByok, apiKey: e.target.value });
+                            }}
                             placeholder="Paste provider API key"
                             className="flex-1 rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
                           />

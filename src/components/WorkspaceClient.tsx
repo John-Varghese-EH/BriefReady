@@ -115,7 +115,7 @@ function deriveDefaultSelectedQuestionIds(brief: CompiledBrief): Set<string> {
 const DEFAULT_BYOK: ByokSettings = {
   mode: "demo",
   apiKey: "",
-  model: "gemini-3.5-flash-lite",
+  model: "gemini-helium",
   persistInBrowser: false,
 };
 

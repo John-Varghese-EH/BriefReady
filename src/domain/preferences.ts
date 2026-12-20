@@ -18,7 +18,14 @@ export interface ByokSettings {
 }
 
 export const DEFAULT_MODELS: Record<Exclude<ByokMode, "demo">, string[]> = {
-  gemini: ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"],
+  gemini: [
+    "gemini-helium",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+  ],
   groq: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
   openrouter: ["google/gemini-2.0-flash-exp:free"],
 };
