@@ -245,14 +245,16 @@ export function scanAmbiguities(
 
       let match: RegExpExecArray | null;
       while ((match = pattern.exec(text)) !== null) {
-        // Skip "Regular" when it refers to a typography font weight (e.g., "Inter Regular (400)")
-        if (
-          term.toLowerCase() === "regular" &&
-          /^\s*\(\s*[1-9]00\s*\)/.test(
-            text.slice(match.index + match[0].length, match.index + match[0].length + 10)
-          )
-        ) {
-          continue;
+        // Skip "Regular" when it refers to a typography font weight (e.g., "Inter Regular (400)" or "Inter (Regular 400)")
+        if (term.toLowerCase() === "regular") {
+          const before = text.slice(Math.max(0, match.index - 2), match.index);
+          const after = text.slice(match.index + match[0].length, match.index + match[0].length + 12);
+          if (
+            /^\s*\(\s*[1-9]00\s*\)/.test(after) ||
+            (/\(\s*$/.test(before) && /^\s*[1-9]00\s*\)/.test(after))
+          ) {
+            continue;
+          }
         }
         candidates.push({
           id: `lex-${match.index}-${match.index + match[0].length}`,

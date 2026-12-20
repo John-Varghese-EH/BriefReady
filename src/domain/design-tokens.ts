@@ -193,7 +193,7 @@ export function extractDesignTokens(sourceText: string): DesignTokensResult {
     });
   }
 
-  // 2. Fonts (structural + explicit label + typographic suffix — no narrow hardcoded list)
+  // 2. Fonts (structural + explicit label + typographic suffix, no narrow hardcoded list)
   const fontCandidates: FontTokenMatch[] = [];
 
   const pushFont = (start: number, raw: string) => {

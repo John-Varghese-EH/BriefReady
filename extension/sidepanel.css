@@ -11,8 +11,8 @@
   --accent: #111111;
   --accent-ink: #FFFFFF;
   --rim: inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(0, 0, 0, 0.04);
-  --glass-bg: rgba(255, 255, 255, 0.68);
-  --glass-subtle-bg: rgba(241, 239, 234, 0.72);
+  --glass-bg: rgba(255, 255, 255, 0.8);
+  --glass-subtle-bg: rgba(241, 239, 234, 0.82);
   --safe-bg: #ECFDF5;
   --safe-border: #A7F3D0;
   --safe-ink: #065F46;
@@ -40,8 +40,8 @@
   --accent: #F4F3EF;
   --accent-ink: #141413;
   --rim: inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
-  --glass-bg: rgba(28, 28, 26, 0.66);
-  --glass-subtle-bg: rgba(36, 36, 33, 0.7);
+  --glass-bg: rgba(24, 24, 22, 0.82);
+  --glass-subtle-bg: rgba(34, 34, 31, 0.84);
   --safe-bg: rgba(16, 185, 129, 0.14);
   --safe-border: rgba(52, 211, 153, 0.35);
   --safe-ink: #6EE7B7;
@@ -756,11 +756,12 @@ textarea:focus {
   position: absolute;
   inset-inline: 0;
   bottom: 0;
-  padding: 8px 12px 12px;
+  padding: 20px 12px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  background: linear-gradient(to top, var(--bg-canvas) 35%, color-mix(in srgb, var(--bg-canvas) 65%, transparent) 72%, transparent 100%);
   pointer-events: none;
   z-index: 25;
 }

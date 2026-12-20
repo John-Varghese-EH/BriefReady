@@ -131,7 +131,7 @@ flowchart LR
   - **Screenshot / Image**: uploads `.png`, `.jpg`, `.webp`, `.gif` (up to 8 MB) to `/api/extract-image` (Gemini Vision).
   - **Chat Export / Document**: unpacks WhatsApp `.zip`, `.txt`, `.md`, `.eml`, and `.json` threads locally with sender filtering.
 - **Actionable Exports**: One-click **WhatsApp**, **Email** (with custom signature), **Markdown**, **Jira/Linear Tasks**, **Print / Save PDF**, and outbound Slack/Discord/custom webhooks.
-- **Mobile-First & PWA**: Full-viewport `h-dvh` workspace on both desktop and mobile, floating Liquid Glass split-pill dock (`Source | Audit` + dynamic action pill), iOS-style bottom-sheet dialogs, arrow-free `4px` scrollbars, Light/Dark/System themes, and installable PWA manifest.
+- **Mobile-First & PWA**: Full-viewport responsive workspace across desktop and mobile, Light/Dark/System themes, and installable PWA manifest.
 
 ---
 
@@ -139,7 +139,7 @@ flowchart LR
 
 Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **Upwork**, or **Fiverr** without switching tabs.
 
-- **Single-Page Liquid Glass UI**: Client message editor on top, live 6-pillar audit directly below with smooth auto-scroll, theme toggle, and floating split-pill dock (`Source | Audit` + `Audit Brief` / `Copy WA` / `Copy Order`).
+- **Single-Page Side Panel**: Client message editor on top with the live 6-pillar audit directly below, theme toggle, and quick action bar (`Source | Audit` + `Audit Brief` / `Copy WA` / `Copy Order`).
 - **One-Click `Grab Selection`**: Pulls highlighted text straight off the active tab via `chrome.scripting.executeScript` (with clipboard fallback).
 - **Context Menu Actions**: Right-click any selection to run **Audit with BriefReady** or **Check Scope Drift with BriefReady**.
 - **Pin Baseline & Drift Check**: Pin a baseline brief locally and diff follow-up messages inside the Side Panel.
@@ -158,7 +158,7 @@ Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **
 | Layer | Technology |
 |---|---|
 | **Framework** | Next.js 16 (App Router, Turbopack), React 19, TypeScript (strict mode) |
-| **Styling & Motion** | Tailwind CSS v4, OKLCH + Hex fallback tokens, `motion` (springs & transitions), Radix UI primitives, Lucide icons (`1.5px` stroke), LiquiKit glass primitives |
+| **Styling** | Tailwind CSS v4, responsive Light/Dark themes |
 | **Typography** | `Instrument Serif` (hero display), `Plus Jakarta Sans` (UI & headings), `JetBrains Mono` (offsets, receipts, scores) |
 | **Validation & AI** | Zod v4 (`z.toJSONSchema()`), `@google/genai` (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-4-hydrogen`), Groq (`openai/gpt-oss-120b` strict JSON, `qwen/qwen3.8-27b`, `whisper-large-v3-turbo`), OpenRouter |
 | **Rate Limiting & Archives** | Upstash Redis (`@upstash/ratelimit`, `@upstash/redis`) with bounded in-memory fallback, `jszip` |
@@ -185,7 +185,7 @@ BriefReady/
 │   ├── manifest.json
 │   ├── background.js            # Context menu actions (Audit & Scope Drift)
 │   ├── sidepanel.html
-│   ├── sidepanel.css            # Single-page Liquid Glass mobile UI
+│   ├── sidepanel.css            # Side panel styling
 │   └── sidepanel.js             # Local scanner, PII review, drift check, handoff
 ├── public/
 │   ├── downloads/               # Packaged briefready-extension.zip
@@ -203,7 +203,7 @@ BriefReady/
 │   ├── components/              # WorkspaceClient, XRaySourcePane, SourceAttachMenu,
 │   │                            # ScopeDriftDialog, SettingsModal, ChatImportDialog,
 │   │                            # IntegrationsDialog, FeatureShowcaseCards, LandingFaq,
-│   │                            # SiteFooter, ThemeSwitcher, LiquiKit primitives
+│   │                            # SiteFooter, ThemeSwitcher
 │   ├── domain/                  # Pure TypeScript engine (zero React/Next imports)
 │   │   ├── scanner.ts           # Stage 1 lexical ambiguity & timeline scanner
 │   │   ├── design-tokens.ts     # Structural color, font, and UI pattern extractor

@@ -1628,8 +1628,8 @@ export function WorkspaceClient() {
         projectTitle={compiledBrief?.projectTitle ?? "Client Brief"}
       />
 
-      {/* Mobile Transparent Floating Split-Pill (iOS Liquid Glass) */}
-      <div className="no-print pointer-events-none absolute inset-x-0 bottom-0 z-30 mx-auto flex w-full max-w-md items-center justify-between gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 lg:hidden">
+      {/* Mobile Transparent Floating Split-Pill Dock */}
+      <div className="no-print pointer-events-none absolute inset-x-0 bottom-0 z-30 mx-auto flex w-full max-w-md items-center justify-between gap-2 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/75 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6 lg:hidden">
         <div className="pointer-events-auto min-w-0 shrink">
           <GlassSegmented
             aria-label="Mobile workspace view"

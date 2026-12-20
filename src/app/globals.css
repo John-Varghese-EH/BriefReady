@@ -172,7 +172,7 @@ body {
   box-shadow: var(--rim-highlight);
 }
 
-/* Crisp contrast for LiquiKit Checkbox & prominent Button in both Light & Obsidian Dark */
+/* Crisp contrast for checkbox & prominent button in both Light & Obsidian Dark */
 .glass-ui-check:not([data-checked]) .glass-ui-check__box {
   background-color: #E8E6E0;
   box-shadow: inset 0 0 0 1.5px #B8B5AA;
