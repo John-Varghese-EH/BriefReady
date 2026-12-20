@@ -1,14 +1,14 @@
 import type { MetadataRoute } from "next";
+import { getAppUrl } from "@/domain/app-url";
 
-const BASE_URL =
-  process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3099";
+const BASE_URL = getAppUrl();
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/workspace"],
+        allow: ["/", "/workspace", "/privacy", "/terms", "/cookies", "/disclaimer"],
         disallow: ["/api/"],
       },
     ],

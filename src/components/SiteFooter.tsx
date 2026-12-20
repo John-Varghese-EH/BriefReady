@@ -75,13 +75,13 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
 
             <div>
               <h3 className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
-                Verification
+                Product
               </h3>
               <ul className="mt-2 space-y-1.5 text-xs text-ink-secondary sm:mt-3 sm:space-y-2.5">
                 <li>
-                  <a href="#live-preview" className="transition hover:text-ink">
+                  <Link href="/#live-preview" className="transition hover:text-ink">
                     Verbatim Quote Grounding
-                  </a>
+                  </Link>
                 </li>
                 <li>
                   <Link href="/workspace" className="transition hover:text-ink">
@@ -95,7 +95,7 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
                 </li>
                 <li>
                   <Link href="/workspace" className="transition hover:text-ink">
-                    Commercial Risk Buffer
+                    Slack &amp; Discord Hooks
                   </Link>
                 </li>
               </ul>
@@ -103,27 +103,27 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
 
             <div className="col-span-2 sm:col-span-1">
               <h3 className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
-                Connectors
+                Legal &amp; Trust
               </h3>
               <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-ink-secondary sm:mt-3 sm:block sm:space-y-2.5">
                 <li>
-                  <Link href="/workspace" className="transition hover:text-ink">
-                    Gemini, Groq &amp; OpenRouter
+                  <Link href="/privacy" className="transition hover:text-ink">
+                    Privacy Policy
                   </Link>
                 </li>
                 <li>
-                  <Link href="/workspace" className="transition hover:text-ink">
-                    WhatsApp &amp; Email Handoff
+                  <Link href="/terms" className="transition hover:text-ink">
+                    Terms of Service
                   </Link>
                 </li>
                 <li>
-                  <Link href="/workspace" className="transition hover:text-ink">
-                    Slack &amp; Discord Webhooks
+                  <Link href="/cookies" className="transition hover:text-ink">
+                    Cookie &amp; Storage Policy
                   </Link>
                 </li>
                 <li>
-                  <Link href="/workspace" className="transition hover:text-ink">
-                    Markdown, Jira &amp; PDF
+                  <Link href="/disclaimer" className="transition hover:text-ink">
+                    AI &amp; Quote Disclaimer
                   </Link>
                 </li>
               </ul>
@@ -132,10 +132,22 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
         </div>
 
         <div className="mt-5 flex flex-col items-start justify-between gap-3 border-t border-hairline/80 pt-4 text-xs text-ink-muted sm:mt-8 sm:flex-row sm:items-center sm:gap-4 sm:pt-5">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>&copy; {year} BriefReady</span>
             <span>&middot;</span>
             <span>Zero server-side message retention</span>
+            <span>&middot;</span>
+            <Link href="/privacy" className="transition hover:text-ink">
+              Privacy
+            </Link>
+            <span>&middot;</span>
+            <Link href="/terms" className="transition hover:text-ink">
+              Terms
+            </Link>
+            <span>&middot;</span>
+            <Link href="/disclaimer" className="transition hover:text-ink">
+              Disclaimer
+            </Link>
           </div>
           <ThemeSwitcher />
         </div>

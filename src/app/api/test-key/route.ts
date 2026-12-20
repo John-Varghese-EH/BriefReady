@@ -2,37 +2,57 @@ import { NextRequest, NextResponse } from "next/server";
 import { testGeminiConnection } from "@/server/providers/gemini";
 import { testGroqConnection } from "@/server/providers/groq";
 import { testOpenRouterConnection } from "@/server/providers/openrouter";
-import { ProviderId } from "@/server/providers/types";
+import { parseProviderId } from "@/server/providers/types";
+import { checkEndpointRateLimit } from "@/server/rate-limit";
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, private",
+};
 
 export async function POST(request: NextRequest) {
-  const apiKey = request.headers.get("x-byok-key")?.trim() || "";
-  const provider = (
-    request.headers.get("x-byok-provider")?.trim().toLowerCase() || "gemini"
-  ) as ProviderId;
-  const model = request.headers.get("x-byok-model")?.trim() || null;
+  const rate = await checkEndpointRateLimit(request.headers, "test-key", 15, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { ok: false, message: "Too many key checks. Please wait a minute." },
+      { status: 429, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const apiKey = request.headers.get("x-byok-key")?.trim().slice(0, 512) || "";
+  const provider = parseProviderId(request.headers.get("x-byok-provider"));
+  const model = request.headers.get("x-byok-model")?.trim().slice(0, 128) || null;
 
   if (!apiKey) {
     return NextResponse.json(
       { ok: false, message: "Please enter an API key first." },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   try {
     if (provider === "groq") {
       const result = await testGroqConnection(apiKey, model);
-      return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+      return NextResponse.json(result, {
+        status: result.ok ? 200 : 400,
+        headers: NO_STORE_HEADERS,
+      });
     }
     if (provider === "openrouter") {
       const result = await testOpenRouterConnection(apiKey);
-      return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+      return NextResponse.json(result, {
+        status: result.ok ? 200 : 400,
+        headers: NO_STORE_HEADERS,
+      });
     }
     const result = await testGeminiConnection(apiKey, model);
-    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+    return NextResponse.json(result, {
+      status: result.ok ? 200 : 400,
+      headers: NO_STORE_HEADERS,
+    });
   } catch {
     return NextResponse.json(
       { ok: false, message: "Connection check failed." },
-      { status: 502 }
+      { status: 502, headers: NO_STORE_HEADERS }
     );
   }
 }

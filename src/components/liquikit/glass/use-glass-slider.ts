@@ -5,7 +5,6 @@ import {
 	animate,
 	type MotionValue,
 	useMotionValue,
-	useReducedMotion,
 	useTransform,
 } from "motion/react";
 import {
@@ -24,6 +23,7 @@ import {
 	PRESS_SCALE,
 	rubberBand,
 	TRAVEL,
+	useSafeReducedMotion,
 } from "./motion";
 import { MAX_SPREAD, squashed, useSquish } from "./use-squish";
 
@@ -110,7 +110,7 @@ export function useGlassSlider({
 	interactive = true,
 	liquid = DEFAULT_LIQUID,
 }: UseGlassSliderOptions): UseGlassSliderResult {
-	const reduceMotion = useReducedMotion() ?? false;
+	const reduceMotion = useSafeReducedMotion();
 
 	const thumbWidth = thumbWidthProp ?? Math.round(2 * thumbHeight);
 	const travel = width - thumbWidth;

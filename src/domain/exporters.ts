@@ -53,7 +53,8 @@ export function formatWhatsAppQuestions(
 
 export function formatEmailQuestions(
   brief: CompiledBrief,
-  selectedIds?: Set<string>
+  selectedIds?: Set<string>,
+  emailSignature = "Best regards,"
 ): string {
   const chosen = selectedIds
     ? brief.questions.filter((q) => selectedIds.has(q.id))
@@ -87,7 +88,7 @@ export function formatEmailQuestions(
     lines.push("");
   }
 
-  lines.push("Best regards,");
+  lines.push(emailSignature.trim() || "Best regards,");
   return lines.join("\n");
 }
 

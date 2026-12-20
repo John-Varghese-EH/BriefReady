@@ -5,7 +5,6 @@ import {
 	animate,
 	type MotionValue,
 	useMotionValue,
-	useReducedMotion,
 	useTransform,
 } from "motion/react";
 import {
@@ -24,6 +23,7 @@ import {
 	OPEN,
 	rubberBand,
 	TRAVEL,
+	useSafeReducedMotion,
 } from "./motion";
 import { MAX_SPREAD, MAX_STRETCH, squashed, useSquish } from "./use-squish";
 
@@ -92,7 +92,7 @@ export function useGlassSwitch({
 	draggable = true,
 	liquid = DEFAULT_LIQUID,
 }: UseGlassSwitchOptions): UseGlassSwitchResult {
-	const reduceMotion = useReducedMotion() ?? false;
+	const reduceMotion = useSafeReducedMotion();
 
 	const inset = Math.round(height * INSET_RATIO);
 	const thumbHeight = height - inset * 2;

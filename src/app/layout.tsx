@@ -5,6 +5,7 @@ import {
   Plus_Jakarta_Sans,
 } from "next/font/google";
 import { headers } from "next/headers";
+import { getAppUrl } from "@/domain/app-url";
 import { GlassShell } from "@/components/GlassShell";
 import "./globals.css";
 
@@ -40,13 +41,7 @@ export const viewport: Viewport = {
   ],
 };
 
-const APP_URL =
-  process.env.NEXT_PUBLIC_APP_URL?.trim() ||
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : process.env.VERCEL_URL
-    ? `https://${process.env.VERCEL_URL}`
-    : "http://localhost:3099");
+const APP_URL = getAppUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),

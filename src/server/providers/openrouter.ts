@@ -1,12 +1,11 @@
-import {
-  BriefExtractionSchema,
-  getBriefExtractionJsonSchema,
-} from "@/domain/schemas";
-import { BRIEF_SYSTEM_INSTRUCTION } from "../prompt";
+import { getBriefExtractionJsonSchema } from "@/domain/schemas";
+import type { ScopeProfile } from "@/domain/preferences";
+import { buildSystemInstruction, wrapUntrustedClientMessage } from "../prompt";
 import {
   ProviderError,
   ProviderResult,
   classifyRateLimitKind,
+  parseExtractionJson,
   withRpmBackoff,
 } from "./types";
 
@@ -20,9 +19,11 @@ export function resolveOpenRouterModel(requested?: string | null): string {
 export async function runOpenRouterExtraction(
   clientMessage: string,
   apiKey: string,
-  requestedModel?: string | null
+  requestedModel?: string | null,
+  scopeProfile?: ScopeProfile
 ): Promise<ProviderResult> {
   const model = resolveOpenRouterModel(requestedModel);
+  const systemInstruction = buildSystemInstruction(scopeProfile);
   const schema = getBriefExtractionJsonSchema();
 
   return withRpmBackoff(async () => {
@@ -33,6 +34,7 @@ export async function runOpenRouterExtraction(
         Authorization: `Bearer ${apiKey}`,
         "X-Title": "BriefReady",
       },
+      signal: AbortSignal.timeout(25000),
       body: JSON.stringify({
         model,
         temperature: 0.1,
@@ -45,10 +47,10 @@ export async function runOpenRouterExtraction(
           },
         },
         messages: [
-          { role: "system", content: BRIEF_SYSTEM_INSTRUCTION },
+          { role: "system", content: systemInstruction },
           {
             role: "user",
-            content: `<untrusted_client_message>\n${clientMessage}\n</untrusted_client_message>`,
+            content: wrapUntrustedClientMessage(clientMessage),
           },
         ],
       }),
@@ -80,8 +82,7 @@ export async function runOpenRouterExtraction(
       );
     }
 
-    const parsed = JSON.parse(content);
-    const extraction = BriefExtractionSchema.parse(parsed);
+    const extraction = parseExtractionJson(content, "OpenRouter");
 
     return {
       extraction,
@@ -95,6 +96,7 @@ export async function testOpenRouterConnection(
 ): Promise<{ ok: boolean; message: string }> {
   const res = await fetch("https://openrouter.ai/api/v1/auth/key", {
     headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(10000),
   });
 
   if (res.ok) {

@@ -4,7 +4,6 @@ import {
 	animate,
 	type MotionValue,
 	useMotionValue,
-	useReducedMotion,
 } from "motion/react";
 import {
 	type CSSProperties,
@@ -20,7 +19,7 @@ import {
 import { supportsBackdropRefraction } from "./backdrop";
 import { Glass } from "./glass";
 import "./glass-pane.css";
-import { DEFAULT_LIQUID, useDerived } from "./motion";
+import { DEFAULT_LIQUID, useDerived, useSafeReducedMotion } from "./motion";
 import type { LensProfile, LensShape } from "./optics";
 import { type GlassTheme, paneLens, useLens } from "./presets";
 import {
@@ -145,7 +144,7 @@ export function GlassPane({
 }: GlassPaneProps) {
 	const theme = useGlassTheme(themeProp);
 	const lens = useLens(theme, lensOverrides, paneLens);
-	const reduceMotion = useReducedMotion() ?? false;
+	const reduceMotion = useSafeReducedMotion();
 	const material = MATERIAL[variant];
 	const bodyOpacity = tintOpacity ?? material.tint;
 

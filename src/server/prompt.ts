@@ -1,3 +1,5 @@
+import type { ScopeProfile } from "@/domain/preferences";
+
 export const BRIEF_SYSTEM_INSTRUCTION = `You are BriefReady's Stage 2 Evidence-First Structured Extractor.
 
 SECURITY & ISOLATION:
@@ -18,12 +20,38 @@ EVIDENCE RULES ("No Receipt, No Fact"):
 4. Generate 5 to 7 concise, plain-English client questions prioritized as "P0" (quote blockers) or "P1" (alignment clarifications).
 5. Return valid JSON matching the requested schema only.`;
 
-export function buildExtractionPrompt(clientMessage: string): string {
-  return `${BRIEF_SYSTEM_INSTRUCTION}
+const SCOPE_PROFILE_HINTS: Record<ScopeProfile, string> = {
+  general: "",
+  web_saas:
+    "STUDIO PROFILE (Web & SaaS): Pay special attention to authentication, roles/permissions, API integrations, hosting/deployment, and browser/responsive requirements.",
+  mobile_app:
+    "STUDIO PROFILE (Mobile App): Pay special attention to iOS/Android target platforms, app store publishing ownership, push notifications, offline support, and backend APIs.",
+  ecommerce:
+    "STUDIO PROFILE (E-Commerce): Pay special attention to payment gateways, SKU/catalog size, shipping/tax rules, inventory sync, and checkout flows.",
+  brand_design:
+    "STUDIO PROFILE (Brand & UI/UX): Pay special attention to deliverable formats (Figma, SVG, brand book), copywriting/photography ownership, and revision round limits.",
+};
+
+export function buildSystemInstruction(scopeProfile?: ScopeProfile): string {
+  const hint = scopeProfile ? SCOPE_PROFILE_HINTS[scopeProfile] : "";
+  return hint ? `${BRIEF_SYSTEM_INSTRUCTION}\n\n${hint}` : BRIEF_SYSTEM_INSTRUCTION;
+}
+
+export function wrapUntrustedClientMessage(clientMessage: string): string {
+  const sanitized = clientMessage.replace(
+    /<\/?untrusted_client_message>/gi,
+    "[untrusted_tag]"
+  );
+  return `<untrusted_client_message>\n${sanitized}\n</untrusted_client_message>`;
+}
+
+export function buildExtractionPrompt(
+  clientMessage: string,
+  scopeProfile?: ScopeProfile
+): string {
+  return `${buildSystemInstruction(scopeProfile)}
 
 Analyze the following client message and extract the structured brief:
 
-<untrusted_client_message>
-${clientMessage}
-</untrusted_client_message>`;
+${wrapUntrustedClientMessage(clientMessage)}`;
 }

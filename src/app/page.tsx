@@ -2,14 +2,14 @@ import { ArrowUpRight } from "lucide-react";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { FeatureShowcaseCards } from "@/components/FeatureShowcaseCards";
+import { getAppUrl } from "@/domain/app-url";
 import { GitHubStarPill } from "@/components/GitHubStarPill";
 import { LandingFaq } from "@/components/LandingFaq";
 import { LandingHeroPreview } from "@/components/LandingHeroPreview";
 import { LandingNavbar } from "@/components/LandingNavbar";
 import { SiteFooter } from "@/components/SiteFooter";
 
-const APP_URL =
-  process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3099";
+const APP_URL = getAppUrl();
 
 const STRUCTURED_DATA = {
   "@context": "https://schema.org",
