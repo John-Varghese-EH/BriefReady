@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type AppPreferences,
   type ByokSettings,
@@ -34,7 +34,7 @@ interface SettingsModalProps {
   byokSettings: ByokSettings;
   onSaveByok: (next: ByokSettings) => void;
   savedDraftsCount: number;
-  onClearDrafts: () => void;
+  onClearDrafts: () => Promise<void> | void;
 }
 
 const NAV_ITEMS: Array<{
@@ -70,9 +70,36 @@ export function SettingsModal({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [clearingDrafts, setClearingDrafts] = useState(false);
+  const [clearDraftsError, setClearDraftsError] = useState<string | null>(null);
+  const keyTestGenRef = useRef(0);
+  const keyTestAbortRef = useRef<AbortController | null>(null);
+
+  const invalidateKeyTest = () => {
+    keyTestGenRef.current += 1;
+    if (keyTestAbortRef.current) {
+      keyTestAbortRef.current.abort();
+      keyTestAbortRef.current = null;
+    }
+    setTestingKey(false);
+    setKeyTestResult(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      keyTestGenRef.current += 1;
+      keyTestAbortRef.current?.abort();
+      keyTestAbortRef.current = null;
+    };
+  }, []);
 
   const handleTestKey = async () => {
     if (draftByok.mode === "demo" || !draftByok.apiKey.trim()) return;
+    keyTestAbortRef.current?.abort();
+    const controller = new AbortController();
+    keyTestAbortRef.current = controller;
+    const generation = ++keyTestGenRef.current;
+
     setTestingKey(true);
     setKeyTestResult(null);
     const activeModel =
@@ -84,6 +111,7 @@ export function SettingsModal({
     try {
       const res = await fetch("/api/test-key", {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "x-byok-provider": draftByok.mode,
           "x-byok-key": draftByok.apiKey.trim(),
@@ -91,11 +119,31 @@ export function SettingsModal({
         },
       });
       const data = (await res.json()) as { ok: boolean; message: string };
+      if (generation !== keyTestGenRef.current) return;
       setKeyTestResult(data);
     } catch {
+      if (controller.signal.aborted || generation !== keyTestGenRef.current) {
+        return;
+      }
       setKeyTestResult({ ok: false, message: "Network error testing key." });
     } finally {
-      setTestingKey(false);
+      if (generation === keyTestGenRef.current) {
+        setTestingKey(false);
+      }
+    }
+  };
+
+  const handleClearDraftsClick = async () => {
+    setClearingDrafts(true);
+    setClearDraftsError(null);
+    try {
+      await onClearDrafts();
+    } catch {
+      setClearDraftsError(
+        "Could not clear browser drafts. Check your browser storage permissions."
+      );
+    } finally {
+      setClearingDrafts(false);
     }
   };
 
@@ -128,7 +176,15 @@ export function SettingsModal({
   ].filter((u) => u.trim().length > 0).length;
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          invalidateKeyTest();
+        }
+        onOpenChange(nextOpen);
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45 backdrop-blur-sm" />
         <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-hairline/90 bg-surface/95 text-ink shadow-[0_-16px_50px_-12px_rgba(0,0,0,0.28)] backdrop-blur-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[86vh] sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[24px] sm:shadow-[0_24px_70px_-16px_rgba(0,0,0,0.35)] squircle-card focus:outline-none">
@@ -374,7 +430,7 @@ export function SettingsModal({
                             key={item.id}
                             type="button"
                             onClick={() => {
-                              setKeyTestResult(null);
+                              invalidateKeyTest();
                               if (item.id === "demo") {
                                 setDraftByok({
                                   ...draftByok,
@@ -422,7 +478,7 @@ export function SettingsModal({
                             type="text"
                             value={draftByok.model}
                             onChange={(e) => {
-                              setKeyTestResult(null);
+                              invalidateKeyTest();
                               setDraftByok({ ...draftByok, model: e.target.value });
                             }}
                             className="mt-1.5 w-full rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
@@ -435,7 +491,7 @@ export function SettingsModal({
                                 : DEFAULT_MODELS[draftByok.mode][0]
                             }
                             onChange={(e) => {
-                              setKeyTestResult(null);
+                              invalidateKeyTest();
                               setDraftByok({ ...draftByok, model: e.target.value });
                             }}
                             className="mt-1.5 w-full rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
@@ -471,7 +527,7 @@ export function SettingsModal({
                             autoComplete="off"
                             value={draftByok.apiKey}
                             onChange={(e) => {
-                              setKeyTestResult(null);
+                              invalidateKeyTest();
                               setDraftByok({ ...draftByok, apiKey: e.target.value });
                             }}
                             placeholder="Paste provider API key"
@@ -603,24 +659,31 @@ export function SettingsModal({
                     <strong>Zero Server-Side Retention:</strong> Client messages, `.zip` archives, and BYOK API keys are never logged or stored in any database.
                   </div>
 
-                  <div className="flex items-center justify-between rounded-xl border border-hairline bg-subtle/40 p-4">
-                    <div>
-                      <div className="text-xs font-semibold text-ink">
-                        Saved Browser Drafts ({savedDraftsCount})
+                  <div className="rounded-xl border border-hairline bg-subtle/40 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-semibold text-ink">
+                          Saved Browser Drafts ({savedDraftsCount})
+                        </div>
+                        <div className="text-[11px] text-ink-secondary">
+                          Clear all locally cached briefs from this browser.
+                        </div>
                       </div>
-                      <div className="text-[11px] text-ink-secondary">
-                        Clear all locally cached briefs from this browser.
-                      </div>
+                      <button
+                        type="button"
+                        disabled={savedDraftsCount === 0 || clearingDrafts}
+                        onClick={handleClearDraftsClick}
+                        className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ev-missing-ink)] disabled:opacity-45"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        {clearingDrafts ? "Clearing..." : "Clear Drafts"}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      disabled={savedDraftsCount === 0}
-                      onClick={onClearDrafts}
-                      className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-3 py-1.5 text-xs font-medium text-[var(--ev-missing-ink)] disabled:opacity-45"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      Clear Drafts
-                    </button>
+                    {clearDraftsError && (
+                      <p className="mt-2 text-xs text-[var(--ev-missing-ink)]">
+                        {clearDraftsError}
+                      </p>
+                    )}
                   </div>
 
                   <div className="rounded-xl border border-hairline bg-subtle/40 p-4">
