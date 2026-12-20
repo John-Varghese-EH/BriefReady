@@ -90,9 +90,24 @@ interface SavedDraft {
   id: string;
   title: string;
   updatedAt: string;
+  updatedAtMs?: number;
   rawText: string;
   brief: CompiledBrief;
   selectedQuestionIds?: string[];
+}
+
+function withDraftStorageLock(fn: () => void): void {
+  if (
+    typeof navigator !== "undefined" &&
+    "locks" in navigator &&
+    typeof navigator.locks?.request === "function"
+  ) {
+    void navigator.locks.request("briefready:drafts:v1", () => {
+      fn();
+    });
+    return;
+  }
+  fn();
 }
 
 function deriveDefaultSelectedQuestionIds(brief: CompiledBrief): Set<string> {
@@ -118,13 +133,15 @@ function createSavedDraft(
   brief: CompiledBrief,
   selectedIds?: Set<string>
 ): SavedDraft {
+  const now = Date.now();
   return {
-    id: `${Date.now()}`,
+    id: `${now}`,
     title: brief.projectTitle,
-    updatedAt: new Date().toLocaleTimeString([], {
+    updatedAt: new Date(now).toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
     }),
+    updatedAtMs: now,
     rawText: text,
     brief,
     selectedQuestionIds: selectedIds ? Array.from(selectedIds) : undefined,
@@ -248,6 +265,8 @@ export function WorkspaceClient() {
   const [savedDrafts, setSavedDrafts] = useState<SavedDraft[]>([]);
   const draftsMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const auditGenerationRef = useRef(0);
+  const auditAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -363,40 +382,53 @@ export function WorkspaceClient() {
     explicitSelectedIds?: Set<string>
   ) => {
     if (!preferences.autoSaveDrafts) return;
-    try {
-      const latestRaw = localStorage.getItem(STORAGE_DRAFTS_KEY);
-      const latestStored: SavedDraft[] = latestRaw
-        ? (JSON.parse(latestRaw) as SavedDraft[])
-        : savedDrafts;
-      const entry = createSavedDraft(
-        text,
-        brief,
-        explicitSelectedIds ?? selectedQuestionIds
-      );
-      const next = [
-        entry,
-        ...latestStored.filter((d) => d.rawText !== text),
-      ].slice(0, 8);
-      setSavedDrafts(next);
-      localStorage.setItem(STORAGE_DRAFTS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
-    }
+    const entry = createSavedDraft(
+      text,
+      brief,
+      explicitSelectedIds ?? selectedQuestionIds
+    );
+    withDraftStorageLock(() => {
+      try {
+        const latestRaw = localStorage.getItem(STORAGE_DRAFTS_KEY);
+        const latestStored: SavedDraft[] = latestRaw
+          ? (JSON.parse(latestRaw) as SavedDraft[])
+          : [];
+        const mergedByText = new Map<string, SavedDraft>();
+        for (const item of latestStored) {
+          mergedByText.set(item.rawText, item);
+        }
+        const existing = mergedByText.get(text);
+        if (
+          !existing ||
+          (entry.updatedAtMs ?? 0) >= (existing.updatedAtMs ?? 0)
+        ) {
+          mergedByText.set(text, entry);
+        }
+        const next = Array.from(mergedByText.values())
+          .sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0))
+          .slice(0, 8);
+        setSavedDrafts(next);
+        localStorage.setItem(STORAGE_DRAFTS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+    });
   };
 
   const deleteSavedDraft = (draftId: string) => {
-    try {
-      const latestRaw = localStorage.getItem(STORAGE_DRAFTS_KEY);
-      const latestStored: SavedDraft[] = latestRaw
-        ? (JSON.parse(latestRaw) as SavedDraft[])
-        : savedDrafts;
-      const next = latestStored.filter((d) => d.id !== draftId);
-      setSavedDrafts(next);
-      localStorage.setItem(STORAGE_DRAFTS_KEY, JSON.stringify(next));
-    } catch {
-      const next = savedDrafts.filter((d) => d.id !== draftId);
-      setSavedDrafts(next);
-    }
+    withDraftStorageLock(() => {
+      try {
+        const latestRaw = localStorage.getItem(STORAGE_DRAFTS_KEY);
+        const latestStored: SavedDraft[] = latestRaw
+          ? (JSON.parse(latestRaw) as SavedDraft[])
+          : [];
+        const next = latestStored.filter((d) => d.id !== draftId);
+        setSavedDrafts(next);
+        localStorage.setItem(STORAGE_DRAFTS_KEY, JSON.stringify(next));
+      } catch {
+        setSavedDrafts((prev) => prev.filter((d) => d.id !== draftId));
+      }
+    });
   };
 
   const detectedDesignTokens = useMemo(
@@ -406,18 +438,29 @@ export function WorkspaceClient() {
   );
 
   const runAudit = async () => {
-    if (!rawText.trim()) return;
+    const submittedText = rawText;
+    if (!submittedText.trim()) return;
+
+    auditAbortRef.current?.abort();
+    const controller = new AbortController();
+    auditAbortRef.current = controller;
+    const generation = ++auditGenerationRef.current;
+
     setIsAnalyzing(true);
     setErrorMessage(null);
     setLoadingStep(1);
 
-    const stepTimer1 = setTimeout(() => setLoadingStep(2), 350);
-    const stepTimer2 = setTimeout(() => setLoadingStep(3), 900);
+    const stepTimer1 = setTimeout(() => {
+      if (generation === auditGenerationRef.current) setLoadingStep(2);
+    }, 350);
+    const stepTimer2 = setTimeout(() => {
+      if (generation === auditGenerationRef.current) setLoadingStep(3);
+    }, 900);
 
     try {
       const piiResult = piiEnabled
-        ? maskPii(rawText, allowedPiiValues)
-        : { maskedText: rawText, replacements: [], maskedCount: 0 };
+        ? maskPii(submittedText, allowedPiiValues)
+        : { maskedText: submittedText, replacements: [], maskedCount: 0 };
 
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -433,6 +476,7 @@ export function WorkspaceClient() {
         const res = await fetch("/api/analyze", {
           method: "POST",
           headers,
+          signal: controller.signal,
           body: JSON.stringify({
             text: piiResult.maskedText,
             scopeProfile: preferences.scopeProfile,
@@ -449,6 +493,12 @@ export function WorkspaceClient() {
 
         serverBrief = (await res.json()) as CompiledBrief;
       } catch (fetchErr) {
+        if (
+          controller.signal.aborted ||
+          generation !== auditGenerationRef.current
+        ) {
+          return;
+        }
         const isNetworkError =
           fetchErr instanceof TypeError ||
           (typeof navigator !== "undefined" && !navigator.onLine);
@@ -459,6 +509,8 @@ export function WorkspaceClient() {
           preferences.customRiskTerms
         );
       }
+
+      if (generation !== auditGenerationRef.current) return;
 
       // Merge custom studio red-flag terms into lexicalMatches cleanly
       const customMatches = scanAmbiguities(
@@ -484,7 +536,7 @@ export function WorkspaceClient() {
         piiResult.replacements.length > 0
           ? {
               ...enrichedServerBrief,
-              sourceText: rawText,
+              sourceText: submittedText,
               projectTitle: unmaskText(
                 enrichedServerBrief.projectTitle,
                 piiResult.replacements
@@ -551,11 +603,13 @@ export function WorkspaceClient() {
                   ...lex,
                   start: remapped.start,
                   end: remapped.end,
-                  term: rawText.slice(remapped.start, remapped.end),
+                  term: submittedText.slice(remapped.start, remapped.end),
                 };
               }),
             }
           : enrichedServerBrief;
+
+      if (generation !== auditGenerationRef.current) return;
 
       const defaultSelected = deriveDefaultSelectedQuestionIds(restoredBrief);
       setCompiledBrief(restoredBrief);
@@ -563,15 +617,23 @@ export function WorkspaceClient() {
       setIsEditingRaw(false);
       setActiveTab("audit");
       setMobilePane("audit");
-      persistDraft(rawText, restoredBrief, defaultSelected);
+      persistDraft(submittedText, restoredBrief, defaultSelected);
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        generation !== auditGenerationRef.current
+      ) {
+        return;
+      }
       setErrorMessage(
         err instanceof Error ? err.message : "Failed to audit brief."
       );
     } finally {
       clearTimeout(stepTimer1);
       clearTimeout(stepTimer2);
-      setIsAnalyzing(false);
+      if (generation === auditGenerationRef.current) {
+        setIsAnalyzing(false);
+      }
     }
   };
 
@@ -1924,11 +1986,13 @@ export function WorkspaceClient() {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() =>
-                              setSelectedQuestionIds(
-                                new Set(compiledBrief.questions.map((q) => q.id))
-                              )
-                            }
+                            onClick={() => {
+                              const next = new Set(
+                                compiledBrief.questions.map((q) => q.id)
+                              );
+                              setSelectedQuestionIds(next);
+                              persistDraft(rawText, compiledBrief, next);
+                            }}
                             className="font-medium text-ink hover:underline"
                           >
                             Select All
@@ -1938,7 +2002,11 @@ export function WorkspaceClient() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => setSelectedQuestionIds(new Set())}
+                            onClick={() => {
+                              const next = new Set<string>();
+                              setSelectedQuestionIds(next);
+                              persistDraft(rawText, compiledBrief, next);
+                            }}
                             className="font-medium text-ink-muted hover:text-ink hover:underline"
                           >
                             Deselect All
@@ -1981,13 +2049,11 @@ export function WorkspaceClient() {
                                   },
                                 ],
                               };
+                              const nextSelected = new Set(selectedQuestionIds);
+                              nextSelected.add(newQId);
                               setCompiledBrief(nextBrief);
-                              persistDraft(rawText, nextBrief);
-                              setSelectedQuestionIds((prev) => {
-                                const copy = new Set(prev);
-                                copy.add(newQId);
-                                return copy;
-                              });
+                              setSelectedQuestionIds(nextSelected);
+                              persistDraft(rawText, nextBrief, nextSelected);
                               setCustomQuestionText("");
                             }
                           }}
@@ -2012,13 +2078,11 @@ export function WorkspaceClient() {
                                 },
                               ],
                             };
+                            const nextSelected = new Set(selectedQuestionIds);
+                            nextSelected.add(newQId);
                             setCompiledBrief(nextBrief);
-                            persistDraft(rawText, nextBrief);
-                            setSelectedQuestionIds((prev) => {
-                              const copy = new Set(prev);
-                              copy.add(newQId);
-                              return copy;
-                            });
+                            setSelectedQuestionIds(nextSelected);
+                            persistDraft(rawText, nextBrief, nextSelected);
                             setCustomQuestionText("");
                           }}
                           className="tactile-btn rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90 disabled:opacity-45"
@@ -2058,6 +2122,7 @@ export function WorkspaceClient() {
                                         if (nextChecked) next.add(q.id);
                                         else next.delete(q.id);
                                         setSelectedQuestionIds(next);
+                                        persistDraft(rawText, compiledBrief, next);
                                       }}
                                     />
                                   </div>
@@ -2110,13 +2175,11 @@ export function WorkspaceClient() {
                                                     (item) => item.id !== q.id
                                                   ),
                                               };
+                                              const nextSelected = new Set(selectedQuestionIds);
+                                              nextSelected.delete(q.id);
                                               setCompiledBrief(nextBrief);
-                                              persistDraft(rawText, nextBrief);
-                                              setSelectedQuestionIds((prev) => {
-                                                const copy = new Set(prev);
-                                                copy.delete(q.id);
-                                                return copy;
-                                              });
+                                              setSelectedQuestionIds(nextSelected);
+                                              persistDraft(rawText, nextBrief, nextSelected);
                                             }}
                                             className="rounded p-1 text-ink-muted hover:bg-subtle hover:text-[var(--ev-missing-ink)]"
                                           >

@@ -3,6 +3,7 @@ import {
   formatEditableBriefAndChecklist,
   formatMarkdownBrief,
 } from "@/domain/exporters";
+import { PILLAR_KEYS } from "@/domain/schemas";
 import {
   buildShareHash,
   parseShareHash,
@@ -27,8 +28,11 @@ import {
 } from "@/server/media-safety";
 import { extractClientIp } from "@/server/rate-limit";
 
+const VALID_PILLARS = new Set<string>(PILLAR_KEYS);
+const VALID_CHECKLIST_STATUSES = new Set<string>(["confirmed", "blocked", "done"]);
+
 describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () => {
-  it("builds a synchronized deliverables checklist, blocks checking unresolved items, and preserves edited checklist titles", () => {
+  it("builds a synchronized deliverables checklist, blocks unresolved items, allows unchecking legacy done items, and preserves edited titles", () => {
     const brief = buildOfflineDeterministicBrief(
       "Build a modern bakery website quickly."
     );
@@ -43,6 +47,21 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
     const blockedToggleAttempt = toggleChecklistItemDone(brief, budgetChkBefore.id);
     expect(
       blockedToggleAttempt.checklist?.find((c) => c.id === budgetChkBefore.id)?.status
+    ).toBe("blocked");
+
+    // Legacy snapshot with a done item on an unresolved source CAN still be unchecked back to blocked
+    const legacyStuckBrief = {
+      ...brief,
+      checklist: checklist.map((c) =>
+        c.id === budgetChkBefore.id ? { ...c, status: "done" as const } : c
+      ),
+    };
+    const uncheckedLegacy = toggleChecklistItemDone(
+      legacyStuckBrief,
+      budgetChkBefore.id
+    );
+    expect(
+      uncheckedLegacy.checklist?.find((c) => c.id === budgetChkBefore.id)?.status
     ).toBe("blocked");
 
     // Explicitly edit checklist title, then save a manual override on the linked spec
@@ -62,6 +81,29 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
     expect(budgetChkAfter).toBeDefined();
     expect(budgetChkAfter?.status).toBe("confirmed");
     expect(budgetChkAfter?.title).toBe("Confirm signed budget ceiling");
+
+    // Legacy draft without isTitleEdited flag preserves its non-default edited title on override
+    const legacyEditedBrief = {
+      ...brief,
+      checklist: checklist.map((c) =>
+        c.id === budgetChkBefore.id
+          ? {
+              ...c,
+              title: "Legacy custom budget checklist title",
+              isTitleEdited: undefined,
+            }
+          : c
+      ),
+    };
+    const legacyOverridden = applyManualOverride(
+      legacyEditedBrief,
+      budgetItem.id,
+      "INR 50,000 fixed"
+    );
+    expect(
+      (legacyOverridden.checklist ?? []).find((c) => c.id === budgetChkBefore.id)
+        ?.title
+    ).toBe("Legacy custom budget checklist title");
 
     // Now that the item is confirmed, it can be toggled to done
     const markedDone = toggleChecklistItemDone(overridden, budgetChkAfter!.id);
@@ -129,11 +171,15 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
     expect(updatedQ.priority).toBe(nextPriority);
   });
 
-  it("includes actual checklist entries with statuses in exports and distinguishes overridden quotes", () => {
+  it("includes actual checklist entries with statuses in exports and distinguishes overridden vs unoverridden quotes", () => {
     let brief = buildOfflineDeterministicBrief(
       "Need a 5-page bakery website with Razorpay by 15/01/2027."
     );
     const deliverableItem = brief.items.find((i) => i.pillar === "deliverables")!;
+    const deadlineItem = brief.items.find((i) => i.pillar === "exact_deadline")!;
+    expect(deliverableItem.verbatimQuote).toBeTruthy();
+    expect(deadlineItem.verbatimQuote).toBe("15/01/2027");
+
     brief = applyManualOverride(
       brief,
       deliverableItem.id,
@@ -151,7 +197,12 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
     expect(md).toContain(
       `- [ ] ${firstBlockedChk.title} _(Blocked - To be confirmed)_`
     );
-    expect(md).toContain("Original source quote (before manual override)");
+    // Overridden deliverable quote gets the explicit original-source label
+    expect(md).toContain(
+      `  - Original source quote (before manual override): \`"${deliverableItem.verbatimQuote}"\``
+    );
+    // Unoverridden deadline item retains the ordinary Receipt label
+    expect(md).toContain(`  - Receipt: \`"${deadlineItem.verbatimQuote}"\``);
 
     const plain = formatEditableBriefAndChecklist(brief);
     expect(plain).toContain("PROJECT BRIEF:");
@@ -160,13 +211,16 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
     expect(plain).toContain(
       `[ ] ${firstBlockedChk.title} (Blocked: To be confirmed)`
     );
-    expect(plain).toContain("Original source quote (before manual override):");
+    expect(plain).toContain(
+      `  Original source quote (before manual override): "${deliverableItem.verbatimQuote}"`
+    );
+    expect(plain).toContain(`  Client quote: "${deadlineItem.verbatimQuote}"`);
     expect(plain).not.toContain(
-      `Client quote: "${deliverableItem.verbatimQuote}"`
+      `  Client quote: "${deliverableItem.verbatimQuote}"`
     );
   });
 
-  it("skips redundant questions for confirmed pillars and ignores unrelated page counts in other sentences", () => {
+  it("skips redundant questions for confirmed pillars and ignores unrelated page counts across sentences or semicolons", () => {
     const completePrompt =
       "Build a website with 5 pages. Client will provide all copy and photos. Launch on 15/01/2027. Fixed budget ₹80,000. Done after 2 revision rounds and sign-off.";
     const brief = buildOfflineDeterministicBrief(completePrompt);
@@ -188,15 +242,19 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
     expect(brief.questions.some((q) => q.pillar === "constraints")).toBe(false);
     expect(brief.questions.some((q) => q.pillar === "definition_of_done")).toBe(false);
 
-    // Unrelated page count in another sentence must NOT confirm the website deliverable
-    const unrelatedPrompt =
-      "Our printed brochure has 12 pages. We also need a bakery website.";
-    const unrelatedBrief = buildOfflineDeterministicBrief(unrelatedPrompt);
-    const unrelatedDeliv = unrelatedBrief.items.find(
-      (i) => i.pillar === "deliverables"
-    );
-    expect(unrelatedDeliv?.status).toBe("unclear");
-    expect(unrelatedDeliv?.claim).not.toContain("12 pages");
+    // Unrelated page count across a period or semicolon must NOT confirm the website deliverable
+    for (const unrelatedPrompt of [
+      "Our printed brochure has 12 pages. We also need a bakery website.",
+      "Brochure has 12 pages; need a bakery website",
+      "Brochure of 12 pages, and a bakery website",
+    ]) {
+      const unrelatedBrief = buildOfflineDeterministicBrief(unrelatedPrompt);
+      const unrelatedDeliv = unrelatedBrief.items.find(
+        (i) => i.pillar === "deliverables"
+      );
+      expect(unrelatedDeliv?.status).toBe("unclear");
+      expect(unrelatedDeliv?.claim).not.toContain("12 pages");
+    }
   });
 
   it("prepends P0 contradiction questions first in both offline and hybrid briefs", () => {
@@ -207,8 +265,6 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
     expect(offline.questions[0]?.priority).toBe("P0");
     expect(offline.questions[0]?.id.startsWith("q-contradiction-")).toBe(true);
 
-    // Even when AI marks constraints confirmed and supplies its own constraints question,
-    // compileHybridBrief must still prepend the contradiction-resolution P0 question first
     const hybrid = compileHybridBrief({
       sourceText,
       providerLabel: "Gemini Test",
@@ -243,44 +299,62 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
 });
 
 describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => {
-  it("scrubs PII across labels, contradiction details, and re-anchors contradiction spans in Share Proof Links", () => {
+  it("scrubs PII across IDs, labels, contradiction details, and maps spans accurately through decoded #brief= links", () => {
     const raw =
       "Contact founder@secretbakery.in or +91 98765 43210.\naddress: 14 MG Road, Bengaluru\nBuild a minimal 1-page site with a multi-vendor marketplace by Friday.";
     const brief = buildOfflineDeterministicBrief(raw);
+    brief.items[0].id = "item-founder@secretbakery.in";
     brief.items[0].label = "Brief for founder@secretbakery.in";
+    brief.checklist = buildDeliverablesChecklist(brief.items);
     brief.contradictions[0].title = "Conflict for +91 98765 43210";
     brief.contradictions[0].description =
       "See details at founder@secretbakery.in";
 
     const scrubbed = scrubBriefForSharing(brief);
-    expect(scrubbed.sourceText).not.toContain("founder@secretbakery.in");
-    expect(scrubbed.sourceText).not.toContain("98765");
-    expect(scrubbed.sourceText).not.toContain("14 MG Road");
-    expect(scrubbed.items[0].label).not.toContain("founder@secretbakery.in");
-    expect(scrubbed.contradictions[0].title).not.toContain("98765");
-    expect(scrubbed.contradictions[0].description).not.toContain(
+    expect(scrubbed.items[0].id).not.toContain("founder@secretbakery.in");
+    expect(scrubbed.checklist?.[0].id).not.toContain("founder@secretbakery.in");
+    expect(scrubbed.checklist?.[0].sourceItemId).not.toContain(
       "founder@secretbakery.in"
     );
-
-    // Re-anchored contradiction spans must point to exact substrings in scrubbed sourceText
-    const c = scrubbed.contradictions[0];
-    expect(
-      scrubbed.sourceText.slice(c.spanA.start, c.spanA.end).toLowerCase()
-    ).toBe(c.quoteA.toLowerCase());
-    expect(
-      scrubbed.sourceText.slice(c.spanB.start, c.spanB.end).toLowerCase()
-    ).toBe(c.quoteB.toLowerCase());
 
     const hash = buildShareHash(brief, { scrubPii: true });
     const decoded = parseShareHash(hash);
     expect(decoded).not.toBeNull();
-    expect(decoded?.sourceText).not.toContain("founder@secretbakery.in");
+
+    // Verify the decoded share-link snapshot itself contains ZERO leaked PII in any field
+    const decodedJson = JSON.stringify(decoded);
+    expect(decodedJson).not.toContain("founder@secretbakery.in");
+    expect(decodedJson).not.toContain("98765");
+    expect(decodedJson).not.toContain("14 MG Road");
     expect(decoded?.sourceText).toContain("[EMAIL_1]");
+    expect(decoded?.items[0].label).toContain("[EMAIL_1]");
+    expect(decoded?.contradictions[0].title).toContain("[PHONE_1]");
+    expect(decoded?.contradictions[0].description).toContain("[EMAIL_1]");
+
+    // Contradiction spans mapped directly through source-masking offsets point to exact substrings
+    const c = decoded!.contradictions[0];
+    expect(
+      decoded!.sourceText.slice(c.spanA.start, c.spanA.end).toLowerCase()
+    ).toBe(c.quoteA.toLowerCase());
+    expect(
+      decoded!.sourceText.slice(c.spanB.start, c.spanB.end).toLowerCase()
+    ).toBe(c.quoteB.toLowerCase());
   });
 
-  it("sanitizes malformed checklist entries in #brief= share links without crashing", () => {
+  it("sanitizes malformed checklist entries, resets done on unresolved items, and rejects crafted links with invalid items", () => {
     const base = buildOfflineDeterministicBrief("Need a 5-page bakery website.");
-    const corruptedSnapshot = {
+    const unresolvedItem = base.items.find((i) => i.status === "missing")!;
+    const encodeSnapshot = (snap: unknown) => {
+      const encoded = Buffer.from(JSON.stringify(snap), "utf8")
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+      return `#brief=${encoded}`;
+    };
+
+    // 1. Malformed checklist entries + forged done status on unresolved item
+    const corruptedChecklistHash = encodeSnapshot({
       version: 1,
       projectTitle: base.projectTitle,
       summary: base.summary,
@@ -293,23 +367,65 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
         { id: 123, title: "Bad id" },
         { id: "bad-pillar", pillar: "unknown", title: "Bad pillar", status: "done" },
         { id: "bad-status", pillar: "deliverables", title: "Bad status", status: "invalid" },
+        {
+          id: "forged-done",
+          pillar: unresolvedItem.pillar,
+          title: "Forged completed item",
+          status: "done",
+          blockerNote: null,
+          sourceItemId: unresolvedItem.id,
+        },
       ],
       contradictions: [],
       questions: base.questions,
       pillars: base.pillars,
       lexicalMatches: [],
       downgradedHallucinations: 0,
-    };
-    const encoded = Buffer.from(JSON.stringify(corruptedSnapshot), "utf8")
-      .toString("base64")
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
+    });
 
-    const parsed = parseShareHash(`#brief=${encoded}`);
+    const parsed = parseShareHash(corruptedChecklistHash);
     expect(parsed).not.toBeNull();
-    expect(parsed?.checklist?.length).toBe(base.items.length);
-    expect(parsed?.checklist?.every((c) => typeof c.id === "string" && typeof c.title === "string")).toBe(true);
+    expect(parsed?.checklist?.some((c) => c.id === "bad-status")).toBe(false);
+    expect(parsed?.checklist?.some((c) => c.id === "bad-pillar")).toBe(false);
+    expect(
+      parsed?.checklist?.every(
+        (c) =>
+          VALID_PILLARS.has(c.pillar) && VALID_CHECKLIST_STATUSES.has(c.status)
+      )
+    ).toBe(true);
+    // Forged done status linked to an unresolved source item must be forced back to blocked
+    expect(
+      parsed?.checklist?.find((c) => c.id === "forged-done")?.status
+    ).toBe("blocked");
+
+    // 2. Crafted link with invalid item pillar must be rejected completely (null)
+    const craftedInvalidItemHash = encodeSnapshot({
+      version: 1,
+      projectTitle: base.projectTitle,
+      summary: base.summary,
+      readinessScore: 50,
+      providerLabel: "Shared",
+      sourceText: base.sourceText,
+      items: [
+        {
+          id: "evil-1",
+          pillar: "nonexistent_pillar",
+          label: "Bad",
+          claim: "Bad",
+          status: "confirmed",
+          verbatimQuote: null,
+          quoteSpan: null,
+          riskNote: null,
+          downgradedFromAi: false,
+        },
+      ],
+      contradictions: [],
+      questions: base.questions,
+      pillars: base.pillars,
+      lexicalMatches: [],
+      downgradedHallucinations: 0,
+    });
+    expect(parseShareHash(craftedInvalidItemHash)).toBeNull();
   });
 
   it("validates PNG, JPEG, GIF, and WebP magic bytes and rejects spoofed image uploads", () => {
@@ -331,7 +447,7 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
     expect(isValidImageMagicBytes(validPng, "image/jpeg")).toBe(false);
   });
 
-  it("validates audio magic bytes and rejects spoofed non-audio payloads labeled as audio/mpeg", () => {
+  it("requires extension, MIME type, and audio magic bytes to match the exact same format", () => {
     const id3Mp3 = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00]);
     const wavHeader = new Uint8Array([
       0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45,
@@ -340,28 +456,43 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
     const spoofedScript = new TextEncoder().encode("console.log('not audio')");
 
     expect(isAllowedAudioUpload("voice.mp3", "audio/mpeg")).toBe(true);
+    expect(isAllowedAudioUpload("voice.wav", "audio/mpeg")).toBe(false);
     expect(isAllowedAudioUpload("payload.html", "audio/mpeg")).toBe(false);
     expect(isAllowedAudioUpload("payload.exe", "application/octet-stream")).toBe(false);
 
     expect(isValidAudioMagicBytes(id3Mp3, "voice.mp3", "audio/mpeg")).toBe(true);
     expect(isValidAudioMagicBytes(wavHeader, "note.wav", "audio/wav")).toBe(true);
     expect(isValidAudioMagicBytes(oggHeader, "note.ogg", "application/octet-stream")).toBe(true);
+    // Reject mismatched audio formats (WAV bytes with .mp3 extension or audio/mpeg MIME)
+    expect(isValidAudioMagicBytes(wavHeader, "voice.mp3", "audio/mpeg")).toBe(false);
+    expect(isValidAudioMagicBytes(wavHeader, "voice.mp3", "audio/wav")).toBe(false);
+    expect(isValidAudioMagicBytes(id3Mp3, "note.wav", "audio/mpeg")).toBe(false);
     expect(isValidAudioMagicBytes(spoofedScript, "voice.mp3", "audio/mpeg")).toBe(false);
     expect(isValidAudioMagicBytes(id3Mp3, "evil.exe", "audio/mpeg")).toBe(false);
   });
 
-  it("extracts client IP preferring trusted platform ingress headers over spoofable x-real-ip", () => {
-    const headers = new Headers({
+  it("only trusts ingress headers explicitly guaranteed by the deployment and ignores spoofed x-real-ip", () => {
+    const vercelHeaders = new Headers({
       "x-real-ip": "1.2.3.4",
       "x-forwarded-for": "5.6.7.8, 203.0.113.10",
       "x-vercel-forwarded-for": "198.51.100.42",
     });
-    expect(extractClientIp(headers)).toBe("198.51.100.42");
+    expect(extractClientIp(vercelHeaders, { vercel: true })).toBe("198.51.100.42");
 
+    // With valid spoofed x-real-ip and trusted reverse proxy, rightmost x-forwarded-for wins
     const proxyHeaders = new Headers({
-      "x-real-ip": "spoofed-value",
+      "x-real-ip": "1.2.3.4",
       "x-forwarded-for": "9.9.9.9, 203.0.113.25",
     });
-    expect(extractClientIp(proxyHeaders)).toBe("203.0.113.25");
+    expect(extractClientIp(proxyHeaders, { trustProxy: true })).toBe("203.0.113.25");
+
+    // Without trusted ingress or proxy configured, spoofed platform & x-real-ip headers are ignored
+    const directHeaders = new Headers({
+      "x-real-ip": "1.2.3.4",
+      "x-vercel-forwarded-for": "198.51.100.42",
+      "cf-connecting-ip": "198.51.100.99",
+      "x-forwarded-for": "9.9.9.9, 203.0.113.25",
+    });
+    expect(extractClientIp(directHeaders, {})).toBe("anonymous");
   });
 });

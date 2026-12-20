@@ -79,27 +79,43 @@ export function isValidImageMagicBytes(
   }
 }
 
-export function isValidAudioMagicBytes(
-  bytes: Uint8Array,
-  fileName: string,
-  mimeType: string
-): boolean {
-  if (bytes.length < 4) return false;
-  const normalizedMime = mimeType.split(";")[0].trim().toLowerCase();
-  const ext = fileName.includes(".")
-    ? fileName.split(".").pop()?.trim().toLowerCase() ?? ""
-    : "";
+export type AudioFormat = "mp3" | "wav" | "ogg" | "flac" | "webm" | "mp4";
 
-  // If a filename extension is present, it must match the audio allowlist
-  if (ext && !ALLOWED_AUDIO_EXTENSIONS.has(ext)) {
-    return false;
-  }
+const EXT_TO_AUDIO_FORMAT: Record<string, AudioFormat> = {
+  mp3: "mp3",
+  wav: "wav",
+  ogg: "ogg",
+  flac: "flac",
+  webm: "webm",
+  m4a: "mp4",
+  mp4: "mp4",
+};
+
+const MIME_TO_AUDIO_FORMAT: Record<string, AudioFormat> = {
+  "audio/mpeg": "mp3",
+  "audio/mp3": "mp3",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/wave": "wav",
+  "audio/ogg": "ogg",
+  "audio/flac": "flac",
+  "audio/webm": "webm",
+  "video/webm": "webm",
+  "audio/mp4": "mp4",
+  "audio/x-m4a": "mp4",
+  "audio/m4a": "mp4",
+};
+
+export function detectAudioFormatFromBytes(bytes: Uint8Array): AudioFormat | null {
+  if (bytes.length < 4) return null;
 
   const isId3Mp3 =
     bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
   const isMpegFrameSync =
     bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
-  const isWav =
+  if (isId3Mp3 || isMpegFrameSync) return "mp3";
+
+  if (
     bytes.length >= 12 &&
     bytes[0] === 0x52 &&
     bytes[1] === 0x49 &&
@@ -108,61 +124,92 @@ export function isValidAudioMagicBytes(
     bytes[8] === 0x57 &&
     bytes[9] === 0x41 &&
     bytes[10] === 0x56 &&
-    bytes[11] === 0x45;
-  const isOgg =
+    bytes[11] === 0x45
+  ) {
+    return "wav";
+  }
+
+  if (
     bytes[0] === 0x4f &&
     bytes[1] === 0x67 &&
     bytes[2] === 0x67 &&
-    bytes[3] === 0x53;
-  const isFlac =
+    bytes[3] === 0x53
+  ) {
+    return "ogg";
+  }
+
+  if (
     bytes[0] === 0x66 &&
     bytes[1] === 0x4c &&
     bytes[2] === 0x61 &&
-    bytes[3] === 0x43;
-  const isWebm =
+    bytes[3] === 0x43
+  ) {
+    return "flac";
+  }
+
+  if (
     bytes[0] === 0x1a &&
     bytes[1] === 0x45 &&
     bytes[2] === 0xdf &&
-    bytes[3] === 0xa3;
-  const isMp4OrM4a =
+    bytes[3] === 0xa3
+  ) {
+    return "webm";
+  }
+
+  if (
     bytes.length >= 8 &&
     bytes[4] === 0x66 &&
     bytes[5] === 0x74 &&
     bytes[6] === 0x79 &&
-    bytes[7] === 0x70;
-
-  if (normalizedMime === "audio/mpeg" || normalizedMime === "audio/mp3") {
-    return isId3Mp3 || isMpegFrameSync;
-  }
-  if (
-    normalizedMime === "audio/wav" ||
-    normalizedMime === "audio/x-wav" ||
-    normalizedMime === "audio/wave"
+    bytes[7] === 0x70
   ) {
-    return isWav;
-  }
-  if (normalizedMime === "audio/ogg") {
-    return isOgg;
-  }
-  if (normalizedMime === "audio/flac") {
-    return isFlac;
-  }
-  if (normalizedMime === "audio/webm" || normalizedMime === "video/webm") {
-    return isWebm;
-  }
-  if (
-    normalizedMime === "audio/mp4" ||
-    normalizedMime === "audio/x-m4a" ||
-    normalizedMime === "audio/m4a"
-  ) {
-    return isMp4OrM4a;
+    return "mp4";
   }
 
-  // Fallback for application/octet-stream or missing MIME: require both allowed extension and valid audio header
-  return (
-    ALLOWED_AUDIO_EXTENSIONS.has(ext) &&
-    (isId3Mp3 || isMpegFrameSync || isWav || isOgg || isFlac || isWebm || isMp4OrM4a)
-  );
+  return null;
+}
+
+/**
+ * Requires filename extension (when present), MIME type (when present and non-generic),
+ * and detected file magic bytes to all identify the exact same audio format.
+ */
+export function isValidAudioMagicBytes(
+  bytes: Uint8Array,
+  fileName: string,
+  mimeType: string
+): boolean {
+  const detected = detectAudioFormatFromBytes(bytes);
+  if (!detected) return false;
+
+  const normalizedMime = mimeType.split(";")[0].trim().toLowerCase();
+  const ext = fileName.includes(".")
+    ? fileName.split(".").pop()?.trim().toLowerCase() ?? ""
+    : "";
+
+  const extFormat = ext ? EXT_TO_AUDIO_FORMAT[ext] ?? null : null;
+  if (ext && !extFormat) {
+    return false;
+  }
+
+  const isGenericMime =
+    !normalizedMime || normalizedMime === "application/octet-stream";
+  const mimeFormat = isGenericMime
+    ? null
+    : MIME_TO_AUDIO_FORMAT[normalizedMime] ?? null;
+
+  if (!isGenericMime && !mimeFormat) {
+    return false;
+  }
+
+  if (extFormat && extFormat !== detected) {
+    return false;
+  }
+  if (mimeFormat && mimeFormat !== detected) {
+    return false;
+  }
+
+  // Require at least one explicit valid format indicator (MIME or extension) matching bytes
+  return Boolean(extFormat || mimeFormat);
 }
 
 export function isAllowedAudioUpload(
@@ -174,16 +221,25 @@ export function isAllowedAudioUpload(
     ? fileName.split(".").pop()?.trim().toLowerCase() ?? ""
     : "";
 
-  // Reject inconsistent non-audio extensions even if MIME claims audio/*
-  if (ext && !ALLOWED_AUDIO_EXTENSIONS.has(ext)) {
+  const extFormat = ext ? EXT_TO_AUDIO_FORMAT[ext] ?? null : null;
+  if (ext && !extFormat) {
     return false;
   }
 
-  if (normalizedMime && ALLOWED_AUDIO_MIMES.has(normalizedMime)) {
-    return true;
+  const isGenericMime =
+    !normalizedMime || normalizedMime === "application/octet-stream";
+  if (isGenericMime) {
+    return Boolean(extFormat);
   }
-  if (!normalizedMime || normalizedMime === "application/octet-stream") {
-    return ALLOWED_AUDIO_EXTENSIONS.has(ext);
+
+  const mimeFormat = MIME_TO_AUDIO_FORMAT[normalizedMime] ?? null;
+  if (!mimeFormat) {
+    return false;
   }
-  return false;
+
+  // When both extension and specific MIME are present, they must agree
+  if (extFormat && extFormat !== mimeFormat) {
+    return false;
+  }
+  return true;
 }
