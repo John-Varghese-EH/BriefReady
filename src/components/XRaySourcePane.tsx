@@ -14,7 +14,7 @@ interface HighlightSpan {
   id: string;
   start: number;
   end: number;
-  kind: "confirmed" | "unclear";
+  kind: "confirmed" | "unclear" | "pii";
   tooltip: string;
   linkedItemId?: string;
 }
@@ -86,8 +86,23 @@ export function XRaySourcePane({
       });
     }
 
+    if (piiEnabled) {
+      const sourcePii = maskPii(compiledBrief.sourceText);
+      for (const rep of sourcePii.replacements) {
+        candidates.push({
+          id: `pii-${rep.originalStart}-${rep.originalEnd}`,
+          start: rep.originalStart,
+          end: rep.originalEnd,
+          kind: "pii",
+          tooltip: `Protected locally as ${rep.token} before API calls`,
+        });
+      }
+    }
+
     candidates.sort((a, b) => {
       if (a.start !== b.start) return a.start - b.start;
+      if (a.kind === "pii" && b.kind !== "pii") return -1;
+      if (a.kind !== "pii" && b.kind === "pii") return 1;
       if (a.linkedItemId && !b.linkedItemId) return -1;
       if (!a.linkedItemId && b.linkedItemId) return 1;
       return b.end - b.start - (a.end - a.start);
@@ -102,7 +117,7 @@ export function XRaySourcePane({
       }
     }
     return nonOverlapping;
-  }, [compiledBrief]);
+  }, [compiledBrief, piiEnabled]);
 
   useEffect(() => {
     if (!activeHighlightId) return;
@@ -252,9 +267,11 @@ export function XRaySourcePane({
                       activeHighlightId === `item-${span.linkedItemId}`);
 
                   const baseClass =
-                    span.kind === "confirmed"
-                      ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border-b-2 border-[#10B981]"
-                      : "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border-b-2 border-[#F59E0B]";
+                    span.kind === "pii"
+                      ? "bg-[var(--ev-override-bg)] text-[var(--ev-override-ink)] border border-dashed border-[var(--ev-override-border)] rounded-md px-1"
+                      : span.kind === "confirmed"
+                        ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border-b-2 border-[#10B981]"
+                        : "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border-b-2 border-[#F59E0B]";
 
                   nodes.push(
                     <Tooltip.Root key={span.id}>
@@ -326,7 +343,7 @@ export function XRaySourcePane({
       </div>
 
       <div className="hidden shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-hairline px-3.5 py-2.5 sm:px-4 lg:flex lg:py-3">
-        <div className="flex items-center gap-3 text-[11px] text-ink-secondary">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-secondary">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-xs border border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)]" />
             Confirmed quote
@@ -335,6 +352,12 @@ export function XRaySourcePane({
             <span className="h-2.5 w-2.5 rounded-xs border border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)]" />
             Unclear risk
           </span>
+          {piiEnabled && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-[var(--ev-override-border)] bg-[var(--ev-override-bg)]" />
+              PII protected
+            </span>
+          )}
         </div>
 
         <div className="hidden lg:block">

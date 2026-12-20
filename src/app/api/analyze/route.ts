@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
   const customRiskTerms = parsedBody.data.customRiskTerms ?? [];
   const lexicalMatches = scanAmbiguities(clientMessage, customRiskTerms);
 
-  // Ephemeral BYOK headers — never logged or persisted
+  // Ephemeral BYOK headers, never logged or persisted
   const byokKey = request.headers.get("x-byok-key")?.trim().slice(0, 512) || "";
   const rawProvider = parseProviderId(request.headers.get("x-byok-provider"));
   const byokModel = request.headers.get("x-byok-model")?.trim().slice(0, 128) || null;
@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
     if (!serverKey) {
       const offline = buildOfflineDeterministicBrief(
         clientMessage,
-        "Server demo key not configured. Running Offline Deterministic Scanner — add your own Gemini, Groq, or OpenRouter key in BYOK Settings for AI extraction.",
+        "Server demo key not configured. Running Offline Deterministic Scanner. Add your own Gemini, Groq, or OpenRouter key in BYOK Settings for AI extraction.",
         customRiskTerms
       );
       return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });

@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
         ? data.p0Questions.map((q, i) => `${i + 1}. ${q}`).join("\n")
         : "None";
     outboundBody = {
-      text: `*${data.projectTitle}* — Readiness: ${data.readinessScore}% (${data.providerLabel})\n${data.summary}\n\n*P0 Quote Blockers:*\n${blockers}`,
+      text: `*${data.projectTitle}* | Readiness: ${data.readinessScore}% (${data.providerLabel})\n${data.summary}\n\n*P0 Quote Blockers:*\n${blockers}`,
     };
   } else if (data.provider === "discord") {
     outboundBody = {
