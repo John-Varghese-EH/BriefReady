@@ -190,7 +190,7 @@ export default async function HomePage() {
           </h1>
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-ink-secondary sm:text-lg [[data-theme=dark]_&]:[text-shadow:0_1px_16px_rgba(0,0,0,0.9)]">
             Every confirmed specification is anchored to a verbatim client quote. Anything unstated stays locked as{" "}
-            <code className="rounded-md border border-hairline bg-surface px-1.5 py-0.5 font-mono text-sm text-ink">
+            <code className="whitespace-nowrap rounded-md border border-hairline bg-surface px-1.5 py-0.5 font-mono text-sm text-ink">
               To be confirmed
             </code>{" "}
             instead of being guessed.

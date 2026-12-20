@@ -655,7 +655,7 @@ export function XRaySourcePane({
             <div
               onClick={handleAnnotatedClick}
               onDoubleClick={handleAnnotatedDoubleClick}
-              className="min-h-0 flex-1 cursor-text overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline/60 bg-subtle/25 p-3.5 pb-28 text-sm leading-7 text-ink lg:pb-3.5"
+              className="min-h-0 flex-1 cursor-text overflow-y-auto overscroll-contain whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline/60 bg-subtle/25 p-3.5 text-sm leading-[2] text-ink"
             >
               {(() => {
                 const text = compiledBrief.sourceText;
@@ -683,18 +683,18 @@ export function XRaySourcePane({
 
                   const baseClass =
                     span.kind === "color" || span.kind === "font"
-                      ? "bg-subtle/95 text-ink border border-strong/70 rounded-md px-1 font-mono text-[12px]"
+                      ? "bg-subtle/95 text-ink border border-strong/70 rounded-md [box-decoration-break:clone] px-1.5 py-[2px] mx-[1px] font-mono text-[12px]"
                       : span.kind === "budget"
-                        ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border border-[var(--ev-confirmed-border)] rounded-md px-1 font-mono text-[12px]"
+                        ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border border-[var(--ev-confirmed-border)] rounded-md [box-decoration-break:clone] px-1.5 py-[2px] mx-[1px] font-mono text-[12px]"
                         : span.kind === "budget_unclear"
-                          ? "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border border-[var(--ev-unclear-border)] rounded-md px-1 font-mono text-[12px]"
+                          ? "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border border-[var(--ev-unclear-border)] rounded-md [box-decoration-break:clone] px-1.5 py-[2px] mx-[1px] font-mono text-[12px]"
                           : span.kind === "pii"
                             ? isPiiAllowedForApi
-                              ? "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border border-dashed border-[var(--ev-unclear-border)] rounded-md px-1"
-                              : "bg-[var(--ev-override-bg)] text-[var(--ev-override-ink)] border border-dashed border-[var(--ev-override-border)] rounded-md px-1"
+                              ? "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border border-dashed border-[var(--ev-unclear-border)] rounded-md [box-decoration-break:clone] px-1.5 py-[2px] mx-[1px]"
+                              : "bg-[var(--ev-override-bg)] text-[var(--ev-override-ink)] border border-dashed border-[var(--ev-override-border)] rounded-md [box-decoration-break:clone] px-1.5 py-[2px] mx-[1px]"
                             : span.kind === "confirmed"
-                              ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border-b-2 border-[#10B981]"
-                              : "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border-b-2 border-[#F59E0B]";
+                              ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] ring-1 ring-inset ring-[var(--ev-confirmed-border)] rounded-md [box-decoration-break:clone] px-1.5 py-[2px] mx-[1px]"
+                              : "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] ring-1 ring-inset ring-[var(--ev-unclear-border)] rounded-md [box-decoration-break:clone] px-1.5 py-[2px] mx-[1px]";
 
                   nodes.push(
                     <Tooltip.Root key={span.id}>
@@ -715,7 +715,7 @@ export function XRaySourcePane({
                             }
                             onSelectSpan(span.linkedItemId ?? null, span.id);
                           }}
-                          className={`inline cursor-pointer rounded-xs px-0.5 text-left transition ${baseClass} ${
+                          className={`inline cursor-pointer text-left transition ${baseClass} ${
                             isActive ? "animate-quote-pulse ring-2 ring-ink" : ""
                           } focus-visible:ring-2 focus-visible:ring-accent`}
                         >

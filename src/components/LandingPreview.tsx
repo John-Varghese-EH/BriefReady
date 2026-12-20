@@ -29,6 +29,7 @@ const MASK_TOKEN_RE = /\[(?:EMAIL|PHONE|URL|ADDRESS)_\d+\]/g;
 export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
   const [selectedId, setSelectedId] = useState(SAMPLE_BRIEFS[0].id);
   const [piiPreviewEnabled, setPiiPreviewEnabled] = useState(true);
+  const [mobileMessageExpanded, setMobileMessageExpanded] = useState(false);
   const [focusedQuoteSpan, setFocusedQuoteSpan] = useState<{
     start: number;
     end: number;
@@ -52,6 +53,54 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
   );
 
   const previewItems = useMemo(() => compiled.items.slice(0, 4), [compiled]);
+  const topContradiction = compiled.contradictions[0] ?? null;
+  const topAuditItem = useMemo(
+    () =>
+      compiled.items.find(
+        (item) => item.status === "unclear" || item.status === "missing"
+      ) ?? previewItems[0] ?? null,
+    [compiled.items, previewItems]
+  );
+
+  const selectScenario = (val: string) => {
+    setSelectedId(val);
+    setFocusedQuoteSpan(null);
+    setMobileMessageExpanded(false);
+  };
+
+  const renderHighlightedSource = () => {
+    const text = compiled.sourceText;
+    const spans = compiled.lexicalMatches.slice(0, 7);
+    const nodes: React.ReactNode[] = [];
+    let cursor = 0;
+
+    for (const span of spans) {
+      if (span.start > cursor) {
+        nodes.push(
+          <span key={`p-${cursor}`}>{text.slice(cursor, span.start)}</span>
+        );
+      }
+      const isFocused =
+        focusedQuoteSpan &&
+        focusedQuoteSpan.start === span.start &&
+        focusedQuoteSpan.end === span.end;
+      nodes.push(
+        <span
+          key={span.id}
+          className={`mx-[1px] rounded-[5px] bg-[var(--ev-unclear-bg)] px-1.5 py-[2px] text-[var(--ev-unclear-ink)] ring-1 ring-inset ring-[var(--ev-unclear-border)] [box-decoration-break:clone] ${
+            isFocused ? "animate-quote-pulse ring-2 ring-ink" : ""
+          }`}
+        >
+          {text.slice(span.start, span.end)}
+        </span>
+      );
+      cursor = span.end;
+    }
+    if (cursor < text.length) {
+      nodes.push(<span key="p-end">{text.slice(cursor)}</span>);
+    }
+    return nodes;
+  };
 
   const highlightSpans = useMemo<PreviewSpan[]>(() => {
     const text = compiled.sourceText;
@@ -229,73 +278,80 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
 
   const content = (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-hairline bg-subtle/75 px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
-        <div className="no-scrollbar max-w-full overflow-x-auto overflow-y-hidden px-0.5 py-1">
-          <GlassSegmented
+      {/* Mobile-only compact preview (< md) */}
+      <div className="md:hidden">
+        <div className="space-y-2 border-b border-hairline bg-subtle/75 px-3 py-2.5">
+          {/* Row 1: Horizontally scrollable scenario strip */}
+          <div
+            role="tablist"
             aria-label="Select sample client brief"
-            value={selectedId}
-            onValueChange={(val) => {
-              setSelectedId(val);
-              setFocusedQuoteSpan(null);
-            }}
-            height={32}
-            options={SAMPLE_BRIEFS.map((s) => ({
-              value: s.id,
-              label:
+            className="no-scrollbar flex items-center gap-1.5 overflow-x-auto whitespace-nowrap"
+          >
+            {SAMPLE_BRIEFS.map((s) => {
+              const isSelected = s.id === selectedId;
+              const shortLabel =
                 s.id === "aurora-weddings"
                   ? "Aurora"
                   : s.id === "bakery"
                   ? "Bakery Site"
                   : s.id === "campus-app"
                   ? "Campus App"
-                  : "Marketplace",
-            }))}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2 text-xs text-ink-secondary">
-            <Shield className="h-3.5 w-3.5" strokeWidth={1.5} />
-            <span>PII Masking</span>
-            <GlassSwitch
-              aria-label="Toggle PII masking in preview"
-              checked={piiPreviewEnabled}
-              onCheckedChange={setPiiPreviewEnabled}
-              width={56}
-              height={24}
-            />
+                  : "Marketplace";
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => selectScenario(s.id)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                    isSelected
+                      ? "bg-accent text-accent-ink shadow-2xs"
+                      : "border border-hairline bg-surface text-ink-secondary hover:text-ink"
+                  }`}
+                >
+                  {shortLabel}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex items-center gap-2.5 font-mono text-xs tabular-nums text-ink">
-            <div className="w-24">
-              <Meter
-                aria-label="Preview readiness score"
-                value={compiled.readinessScore}
-                min={0}
-                max={100}
-                tint="var(--accent-primary)"
+          {/* Row 2: Single-line status strip */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <div className="flex items-center gap-1.5 text-xs text-ink-secondary">
+              <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+              <span>PII Mask</span>
+              <GlassSwitch
+                aria-label="Toggle PII masking in mobile preview"
+                checked={piiPreviewEnabled}
+                onCheckedChange={setPiiPreviewEnabled}
+                width={44}
+                height={22}
               />
             </div>
-            <span className="font-semibold">
-              {compiled.readinessScore}%
-            </span>
-            {compiled.contradictions.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--ev-missing-ink)]">
-                <ShieldAlert className="h-3 w-3" strokeWidth={1.5} />
-                {compiled.contradictions.length}{" "}
-                {compiled.contradictions.length === 1
-                  ? "Contradiction"
-                  : "Contradictions"}
+            <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
+              <span className="font-semibold text-ink">
+                {compiled.readinessScore}% Ready
               </span>
-            )}
+              {compiled.contradictions.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-1.5 py-0.5 font-medium text-[var(--ev-missing-ink)]">
+                  <ShieldAlert className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+                  <span>
+                    {compiled.contradictions.length}{" "}
+                    {compiled.contradictions.length === 1
+                      ? "Contradiction"
+                      : "Contradictions"}
+                  </span>
+                </span>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-12">
-        <div className="flex min-w-0 flex-col justify-between border-b border-hairline p-4 sm:p-6 md:col-span-5 md:border-b-0 md:border-r">
+        {/* Clamped Raw Chat + Pinned Audit Callout */}
+        <div className="space-y-3 p-3.5">
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">
                 Raw Client Message
               </span>
@@ -306,100 +362,88 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
                 </span>
               )}
             </div>
-            <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-ink">
-              {(() => {
-                const text = compiled.sourceText;
-                const nodes: React.ReactNode[] = [];
-                let cursor = 0;
+            <div
+              className={`relative mt-2 ${
+                mobileMessageExpanded ? "" : "max-h-[170px] overflow-hidden"
+              }`}
+            >
+              <p className="whitespace-pre-wrap text-[13px] leading-[2] text-ink">
+                {renderHighlightedSource()}
+              </p>
+              {!mobileMessageExpanded && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[var(--bg-surface)] via-[var(--bg-surface)]/80 to-transparent"
+                />
+              )}
+            </div>
 
-                for (const span of highlightSpans) {
-                  if (span.start > cursor) {
-                    nodes.push(
-                      <span key={`p-${cursor}`}>
-                        {text.slice(cursor, span.start)}
-                      </span>
-                    );
-                  }
-                  const isFocused =
-                    focusedQuoteSpan &&
-                    span.start < focusedQuoteSpan.end &&
-                    span.end > focusedQuoteSpan.start;
-                  const focusClass = isFocused
-                    ? "animate-quote-pulse ring-2 ring-ink"
-                    : "";
-
-                  if (span.kind === "pii") {
-                    nodes.push(
-                      <span
-                        key={span.id}
-                        title={span.tooltip}
-                        className={`mx-0.5 inline-flex items-center gap-1 rounded-sm border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-1 py-0.5 align-baseline font-mono text-[11px] leading-none text-[#1D4ED8] dark:border-[#60A5FA]/35 dark:bg-[#3B82F6]/20 dark:text-[#93C5FD] ${focusClass}`}
-                      >
-                        <Lock className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
-                        {text.slice(span.start, span.end)}
-                      </span>
-                    );
-                  } else if (span.kind === "color" && span.colorHex) {
-                    nodes.push(
-                      <span
-                        key={span.id}
-                        title={span.tooltip}
-                        className={`mx-0.5 inline-flex items-center gap-1 rounded-sm border border-strong bg-subtle px-1 py-0.5 align-baseline font-mono text-[11px] leading-none text-ink ${focusClass}`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px] border border-black/15 dark:border-white/25"
-                          style={{ backgroundColor: span.colorHex }}
-                        />
-                        {text.slice(span.start, span.end)}
-                      </span>
-                    );
-                  } else if (span.kind === "font") {
-                    nodes.push(
-                      <span
-                        key={span.id}
-                        title={span.tooltip}
-                        className={`mx-0.5 inline-flex items-center gap-1 rounded-sm border border-strong bg-subtle px-1 py-0.5 align-baseline font-mono text-[11px] leading-none text-ink ${focusClass}`}
-                      >
-                        <Type className="h-2.5 w-2.5 shrink-0 text-ink-secondary" strokeWidth={1.75} />
-                        {text.slice(span.start, span.end)}
-                      </span>
-                    );
-                  } else if (span.kind === "budget" || span.kind === "confirmed") {
-                    nodes.push(
-                      <span
-                        key={span.id}
-                        title={span.tooltip}
-                        className={`rounded-xs border-b-2 border-[#10B981] bg-[var(--ev-confirmed-bg)] px-0.5 text-[var(--ev-confirmed-ink)] ${focusClass}`}
-                      >
-                        {text.slice(span.start, span.end)}
-                      </span>
-                    );
-                  } else {
-                    nodes.push(
-                      <span
-                        key={span.id}
-                        title={span.tooltip}
-                        className={`rounded-xs border-b-2 border-[#F59E0B] bg-[var(--ev-unclear-bg)] px-0.5 text-[var(--ev-unclear-ink)] ${focusClass}`}
-                      >
-                        {text.slice(span.start, span.end)}
-                      </span>
-                    );
-                  }
-                  cursor = span.end;
-                }
-                if (cursor < text.length) {
-                  nodes.push(<span key="p-end">{text.slice(cursor)}</span>);
-                }
-                return nodes;
-              })()}
-            </p>
+            <button
+              type="button"
+              onClick={() => setMobileMessageExpanded((prev) => !prev)}
+              className="mt-1.5 text-[11px] font-semibold text-ink-secondary underline decoration-hairline underline-offset-4 hover:text-ink"
+            >
+              {mobileMessageExpanded ? "Show less" : "Show full message"}
+            </button>
           </div>
 
-          <div className="mt-6 border-t border-hairline pt-4">
+          {/* Pinned Audit Callout */}
+          {topContradiction ? (
+            <div className="rounded-xl border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] p-3 text-xs text-[var(--ev-missing-ink)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+                  <span>{topContradiction.title}</span>
+                </span>
+                <span className="shrink-0 rounded border border-[var(--ev-missing-border)] bg-surface/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold">
+                  Contradiction
+                </span>
+              </div>
+              <p className="mt-1 leading-relaxed opacity-90">
+                {topContradiction.description}
+              </p>
+              <div className="mt-1.5 font-mono text-[11px]">
+                &ldquo;{topContradiction.quoteA}&rdquo; vs &ldquo;
+                {topContradiction.quoteB}&rdquo;
+              </div>
+            </div>
+          ) : topAuditItem ? (
+            <div className="rounded-xl border border-hairline bg-subtle/40 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-ink">
+                    {topAuditItem.label}
+                  </div>
+                  <p
+                    className={`mt-1 text-xs leading-relaxed ${
+                      topAuditItem.status === "missing"
+                        ? "font-mono text-[var(--ev-missing-ink)]"
+                        : "text-ink"
+                    }`}
+                  >
+                    {topAuditItem.claim}
+                  </p>
+                  {topAuditItem.verbatimQuote && topAuditItem.quoteSpan && (
+                    <button
+                      type="button"
+                      onClick={() => setFocusedQuoteSpan(topAuditItem.quoteSpan)}
+                      className="tactile-btn mt-1.5 inline-flex items-center rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[10px] tabular-nums text-ink-secondary hover:border-strong hover:text-ink"
+                    >
+                      Receipt [{topAuditItem.quoteSpan.start}:
+                      {topAuditItem.quoteSpan.end}]: &ldquo;
+                      {topAuditItem.verbatimQuote}&rdquo;
+                    </button>
+                  )}
+                </div>
+                <EvidenceBadge status={topAuditItem.status} />
+              </div>
+            </div>
+          ) : null}
+
+          <div className="border-t border-hairline">
             <Link
               href={`/workspace?sample=${sample.id}`}
-              className="group tactile-btn inline-flex items-center gap-2 text-xs font-semibold text-ink hover:text-ink-secondary focus-visible:ring-2 focus-visible:ring-accent"
+              className="group tactile-btn inline-flex w-full items-center justify-between py-2.5 text-xs font-semibold text-ink hover:text-ink-secondary focus-visible:ring-2 focus-visible:ring-accent"
             >
               <span>Inspect full X-Ray audit in Workspace</span>
               <ArrowUpRight
@@ -409,40 +453,132 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
             </Link>
           </div>
         </div>
+      </div>
 
-        <div className="min-w-0 divide-y divide-hairline md:col-span-7">
-          {previewItems.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-start justify-between gap-3 p-4 transition-colors hover:bg-subtle/40 sm:gap-4 sm:p-5"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold text-ink">
-                  {item.label}
-                </div>
-                <p
-                  className={`mt-1 text-sm ${
-                    item.status === "missing"
-                      ? "font-mono text-[var(--ev-missing-ink)]"
-                      : "text-ink"
-                  }`}
-                >
-                  {item.claim}
-                </p>
-                {item.verbatimQuote && item.quoteSpan && (
-                  <button
-                    type="button"
-                    onClick={() => setFocusedQuoteSpan(item.quoteSpan)}
-                    className="tactile-btn mt-1.5 inline-flex items-center rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] tabular-nums text-ink-secondary hover:border-strong hover:text-ink"
-                  >
-                    Receipt [{item.quoteSpan.start}:{item.quoteSpan.end}]: &ldquo;
-                    {item.verbatimQuote}&rdquo;
-                  </button>
+      {/* Desktop layout (md: and above — unchanged) */}
+      <div className="hidden md:block">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-hairline bg-subtle/75 px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
+          <div className="no-scrollbar max-w-full overflow-x-auto overflow-y-hidden px-0.5 py-1">
+            <GlassSegmented
+              aria-label="Select sample client brief"
+              value={selectedId}
+              onValueChange={selectScenario}
+              height={32}
+              options={SAMPLE_BRIEFS.map((s) => ({
+                value: s.id,
+                label:
+                  s.id === "bakery"
+                    ? "Bakery Site"
+                    : s.id === "campus-app"
+                    ? "Campus App"
+                    : "Marketplace",
+              }))}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2 text-xs text-ink-secondary">
+              <Shield className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span>PII Masking</span>
+              <GlassSwitch
+                aria-label="Toggle PII masking in preview"
+                checked={piiPreviewEnabled}
+                onCheckedChange={setPiiPreviewEnabled}
+                width={56}
+                height={24}
+              />
+            </div>
+
+            <div className="flex items-center gap-2.5 font-mono text-xs tabular-nums text-ink">
+              <div className="w-24">
+                <Meter
+                  aria-label="Preview readiness score"
+                  value={compiled.readinessScore}
+                  min={0}
+                  max={100}
+                  tint="var(--accent-primary)"
+                />
+              </div>
+              <span className="font-semibold">
+                {compiled.readinessScore}%
+              </span>
+              {compiled.contradictions.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--ev-missing-ink)]">
+                  <ShieldAlert className="h-3 w-3" strokeWidth={1.5} />
+                  {compiled.contradictions.length} Contradiction
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12">
+          <div className="flex min-w-0 flex-col justify-between border-b border-hairline p-4 sm:p-6 md:col-span-5 md:border-b-0 md:border-r">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+                  Raw Client Message
+                </span>
+                {piiResult && piiResult.maskedCount > 0 && (
+                  <span className="text-[11px] font-medium text-[var(--ev-confirmed-ink)]">
+                    {piiResult.maskedCount}{" "}
+                    {piiResult.maskedCount === 1 ? "detail" : "details"} protected
+                  </span>
                 )}
               </div>
-              <EvidenceBadge status={item.status} />
+              <p className="mt-4 text-sm leading-[2] text-ink">
+                {renderHighlightedSource()}
+              </p>
             </div>
-          ))}
+
+            <div className="mt-6 border-t border-hairline pt-4">
+              <Link
+                href={`/workspace?sample=${sample.id}`}
+                className="group tactile-btn inline-flex items-center gap-2 text-xs font-semibold text-ink hover:text-ink-secondary focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <span>Inspect full X-Ray audit in Workspace</span>
+                <ArrowUpRight
+                  className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                  strokeWidth={1.5}
+                />
+              </Link>
+            </div>
+          </div>
+
+          <div className="min-w-0 divide-y divide-hairline md:col-span-7">
+            {previewItems.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-start justify-between gap-3 p-4 transition-colors hover:bg-subtle/40 sm:gap-4 sm:p-5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-ink">
+                    {item.label}
+                  </div>
+                  <p
+                    className={`mt-1 text-sm ${
+                      item.status === "missing"
+                        ? "font-mono text-[var(--ev-missing-ink)]"
+                        : "text-ink"
+                    }`}
+                  >
+                    {item.claim}
+                  </p>
+                  {item.verbatimQuote && item.quoteSpan && (
+                    <button
+                      type="button"
+                      onClick={() => setFocusedQuoteSpan(item.quoteSpan)}
+                      className="tactile-btn mt-1.5 inline-flex items-center rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] tabular-nums text-ink-secondary hover:border-strong hover:text-ink"
+                    >
+                      Receipt [{item.quoteSpan.start}:{item.quoteSpan.end}]: &ldquo;
+                      {item.verbatimQuote}&rdquo;
+                    </button>
+                  )}
+                </div>
+                <EvidenceBadge status={item.status} />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </>

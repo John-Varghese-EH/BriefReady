@@ -778,7 +778,7 @@ export function WorkspaceClient() {
   };
 
   return (
-    <div className="relative flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
+    <div className="relative flex h-dvh flex-col overflow-hidden overscroll-none bg-canvas text-ink">
       <div className="no-print sticky top-2 z-30 mx-auto w-full max-w-[1440px] shrink-0 px-3 sm:top-3 sm:px-6">
         <div className="w-full rounded-2xl border border-hairline/90 bg-surface/80 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.12)] [[data-theme=dark]_&]:shadow-[0_16px_40px_-10px_rgba(0,0,0,0.55)] backdrop-blur-xl squircle-card">
           <header className="flex w-full items-center justify-between gap-2 p-2">
@@ -1032,7 +1032,7 @@ export function WorkspaceClient() {
         </div>
       </div>
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col px-2.5 pb-2.5 pt-2 sm:px-6 sm:pt-4 lg:pb-5">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col overflow-hidden px-2.5 pb-2.5 pt-2 sm:px-6 sm:pt-4 lg:pb-5">
         <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
           <div
             className={`no-print min-h-0 lg:col-span-5 lg:flex lg:flex-col ${
@@ -1178,6 +1178,7 @@ export function WorkspaceClient() {
               ) : (
                 <motion.div
                   ref={rightPaneScrollRef}
+                  key={compiledBrief.projectTitle + compiledBrief.sourceText.length}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
@@ -1470,7 +1471,7 @@ export function WorkspaceClient() {
 
                     <Tabs.Content
                       value="audit"
-                      className="flex-1 space-y-2.5 p-3.5 pb-28 sm:space-y-3 sm:p-5 lg:pb-6"
+                      className="space-y-2.5 p-3.5 pb-4 sm:space-y-3 sm:p-5 lg:pb-5"
                     >
                       {(() => {
                         const filteredAuditItems = compiledBrief.items.filter(
@@ -1592,7 +1593,7 @@ export function WorkspaceClient() {
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="brief" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
+                    <Tabs.Content value="brief" className="space-y-4 p-3.5 pb-4 sm:space-y-5 sm:p-5 lg:pb-5">
                       <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
                         <p className="max-w-lg text-xs text-ink-secondary">
                           Unresolved items stay locked as{" "}
@@ -2015,7 +2016,7 @@ export function WorkspaceClient() {
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="export" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
+                    <Tabs.Content value="export" className="space-y-4 p-3.5 pb-4 sm:space-y-5 sm:p-5 lg:pb-5">
                       {(() => {
                         const exportOptions = getExportOptions(
                           compiledBrief,
@@ -2463,10 +2464,10 @@ export function WorkspaceClient() {
         projectTitle={compiledBrief?.projectTitle ?? "Client Brief"}
       />
 
-      {/* Mobile Transparent Floating Split-Pill Dock */}
-      <div className="no-print pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/80 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-8 lg:hidden">
+      {/* Mobile Docked Bottom Action Bar */}
+      <div className="no-print z-30 flex w-full shrink-0 items-center justify-between gap-2 border-t border-hairline bg-surface/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-md lg:hidden">
         <div className="mx-auto flex w-full max-w-md items-center justify-between gap-2">
-          <div className="pointer-events-auto min-w-0 shrink">
+          <div className="min-w-0 shrink">
           <GlassSegmented
             aria-label="Mobile workspace view"
             value={mobilePane}
@@ -2479,7 +2480,7 @@ export function WorkspaceClient() {
           />
         </div>
 
-        <div className="pointer-events-auto shrink-0">
+        <div className="shrink-0">
           {mobilePane === "audit" && compiledBrief ? (
             (() => {
               const exportOptions = getExportOptions(
