@@ -64,7 +64,7 @@ export function formatEmailQuestions(
   const p1 = chosen.filter((q) => q.priority === "P1");
 
   const lines: string[] = [
-    `Subject: Quick clarifications before quoting — ${brief.projectTitle}`,
+    `Subject: Quick clarifications before quoting: ${brief.projectTitle}`,
     "",
     "Hi,",
     "",
@@ -106,7 +106,7 @@ export function formatMarkdownBrief(brief: CompiledBrief): string {
 
   for (const item of brief.items) {
     const pillarLabel = PILLAR_META[item.pillar].label;
-    lines.push(`- **[${statusTag(item.status)}] ${pillarLabel} — ${item.label}:** ${item.claim}`);
+    lines.push(`- **[${statusTag(item.status)}] ${pillarLabel} (${item.label}):** ${item.claim}`);
     if (item.verbatimQuote) {
       lines.push(`  - Receipt: \`"${item.verbatimQuote}"\``);
     }

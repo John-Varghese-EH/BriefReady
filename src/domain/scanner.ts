@@ -51,6 +51,11 @@ const LEXICAL_RULES: LexicalRule[] = [
       "fresh",
       "slick",
       "beautiful",
+      "attractive",
+      "really good",
+      "good looking",
+      "looks good",
+      "eye catching",
       "nice",
       "pop",
     ],
@@ -99,7 +104,11 @@ const LEXICAL_RULES: LexicalRule[] = [
       "around",
       "something like",
       "whatever",
+      "full flexibility",
+      "complete flexibility",
       "flexible",
+      "and stuff",
+      "and things",
       "standard",
       "regular",
     ],
@@ -132,16 +141,29 @@ const LEXICAL_RULES: LexicalRule[] = [
       "mobile friendly",
       "mobile-friendly",
       "responsive",
+      "dynamic website",
+      "dynamic site",
+      "dynamic web app",
+      "ios and android",
+      "android and ios",
+      "cross-platform",
       "online ordering",
+      "booking alerts",
+      "booking system",
+      "booking",
       "multi-vendor",
       "marketplace",
+      "e-commerce",
+      "ecommerce",
       "admin panel",
+      "admin dashboard",
       "real-time",
       "realtime",
       "authentication",
       "integrations",
       "notifications",
       "dashboard",
+      "payment gateway",
       "checkout",
       "payments",
       "payment",
@@ -154,6 +176,9 @@ const LEXICAL_RULES: LexicalRule[] = [
       "sync",
       "erp",
       "crm",
+      "multilingual",
+      "multi-language",
+      "user roles",
     ],
     riskReason:
       "High-effort technical capability mentioned casually without specifying providers, roles, or acceptance scope.",
@@ -162,9 +187,13 @@ const LEXICAL_RULES: LexicalRule[] = [
     category: "ownership",
     terms: [
       "you handle",
+      "you manage",
+      "you figure out",
       "you decide",
       "up to you",
       "take care of",
+      "dont know how",
+      "don't know how",
       "we will see",
       "not sure",
       "someone will",
@@ -227,6 +256,44 @@ export function scanAmbiguities(
         if (match.index === pattern.lastIndex) {
           pattern.lastIndex++;
         }
+      }
+    }
+  }
+
+  const regexRules: Array<{
+    pattern: RegExp;
+    category: VagueCategory;
+    riskReason: string;
+  }> = [
+    {
+      pattern:
+        /\b(?:next|within|in)\s+\d+\s+(?:hour|hours|day|days|week|weeks)\b/gi,
+      category: "urgency",
+      riskReason:
+        "Relative or compressed timeline without a confirmed calendar date, milestone plan, or dependency sign-off.",
+    },
+    {
+      pattern:
+        /\bby\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi,
+      category: "urgency",
+      riskReason:
+        "Relative weekday deadline without a confirmed calendar date and dependency sign-off.",
+    },
+  ];
+
+  for (const rule of regexRules) {
+    let match: RegExpExecArray | null;
+    while ((match = rule.pattern.exec(text)) !== null) {
+      candidates.push({
+        id: `lex-${match.index}-${match.index + match[0].length}`,
+        start: match.index,
+        end: match.index + match[0].length,
+        term: match[0],
+        category: rule.category,
+        riskReason: rule.riskReason,
+      });
+      if (match.index === rule.pattern.lastIndex) {
+        rule.pattern.lastIndex++;
       }
     }
   }
