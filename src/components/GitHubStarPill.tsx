@@ -35,7 +35,7 @@ export async function GitHubStarPill() {
           ? `Star ${DEFAULT_REPO} on GitHub (${stars} stars)`
           : `Star ${DEFAULT_REPO} on GitHub`
       }
-      className="group tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-2.5 py-1.5 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+      className="group tactile-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-2.5 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
     >
       <svg
         width="14"

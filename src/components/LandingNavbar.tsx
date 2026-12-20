@@ -26,7 +26,7 @@ export function LandingNavbar({ githubPill }: { githubPill: ReactNode }) {
       <header
         className={`flex w-full items-center justify-between gap-2 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           scrolled
-            ? "rounded-2xl border border-hairline/90 bg-surface/80 px-3.5 py-2 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.14)] backdrop-blur-xl sm:px-5 squircle-card"
+            ? "rounded-2xl border border-hairline/90 bg-surface/80 p-2 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.14)] backdrop-blur-xl squircle-card"
             : "border border-transparent bg-transparent px-1 py-4 sm:px-2"
         }`}
       >
@@ -43,7 +43,7 @@ export function LandingNavbar({ githubPill }: { githubPill: ReactNode }) {
           <ThemeSwitcher />
           <Link
             href="/workspace"
-            className="tactile-btn shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90 sm:px-3.5 focus-visible:ring-2 focus-visible:ring-accent"
+            className="tactile-btn inline-flex h-8 shrink-0 items-center rounded-lg bg-accent px-3 text-xs font-medium text-accent-ink hover:opacity-90 sm:px-3.5 focus-visible:ring-2 focus-visible:ring-accent"
           >
             <span className="sm:hidden">Open</span>
             <span className="hidden sm:inline">Open Workspace</span>

@@ -20,7 +20,7 @@ export function ThemeSwitcher() {
     <div
       role="radiogroup"
       aria-label="Theme preference"
-      className="inline-flex items-center rounded-lg border border-hairline bg-subtle p-0.5"
+      className="inline-flex h-8 items-center rounded-lg border border-hairline bg-subtle p-0.5"
     >
       {OPTIONS.map(({ id, label, Icon }) => {
         const active = preference === id;
@@ -33,7 +33,7 @@ export function ThemeSwitcher() {
             aria-label={`${label} theme`}
             title={`${label} theme`}
             onClick={() => setPreference(id)}
-            className={`tactile-btn inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium focus-visible:ring-2 focus-visible:ring-accent ${
+            className={`tactile-btn inline-flex h-full items-center gap-1 rounded-md px-2 text-[11px] font-medium focus-visible:ring-2 focus-visible:ring-accent ${
               active
                 ? "bg-surface text-ink shadow-xs"
                 : "text-ink-muted hover:text-ink"
