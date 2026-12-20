@@ -177,32 +177,6 @@ Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **
 
 ---
 
-## Hackathon Round 2 Progress & Three Named Improvements
-
-| Named Improvement (from Round 1 Plan) | Status | Implementation & Verification |
-| --- | --- | --- |
-| **1. Deterministic Quote-Grounding Verifier & Contradiction Engine** | **Delivered** | `src/domain/verifier.ts` (`verifyAndCompileBrief`, `compileHybridBrief`, `detectContradictions`) + `tests/golden-briefs.test.ts` & `tests/hybrid-engine.test.ts`. Programmatically verifies verbatim offsets and auto-downgrades ungrounded AI claims to `To be confirmed`. |
-| **2. Interactive Bidirectional Quote Sync, Editable Brief & Deliverables Checklist** | **Delivered** | `src/components/XRaySourcePane.tsx` & `src/components/WorkspaceClient.tsx`. Click any audit card or contradiction quote to jump to exact spans; edit brief title, summary, specifications, deliverables checklist, and client questions/priorities inline with live Readiness Score updates. |
-| **3. Privacy-First PII Scrubber, Multi-Format Handoff & Security Hardening** | **Delivered** | `src/domain/pii.ts`, `src/domain/exporters.ts`, `src/domain/share-link.ts`, `src/server/media-safety.ts`, `src/server/url-safety.ts`. Per-item PII review tray, PII-safe `#brief=` Proof Links, WhatsApp/Email/Markdown/Jira/PDF handoff, Manifest V3 Side Panel extension, and full rate-limiting + magic-byte validation. |
-
-### External Services, AI Models & Open-Source Disclosure
-- **Frameworks & UI**: Next.js 16, React 19, TypeScript, Tailwind CSS v4, Radix UI, Base UI, Lucide Icons, Motion, JSZip, Zod v4.
-- **AI Providers (Optional / BYOK + Demo Tier)**: Google Gemini (`@google/genai`), Groq API (LLM + `whisper-large-v3-turbo`), OpenRouter. Full core functionality runs offline via our pure TypeScript Deterministic Engine with zero required external integrations.
-- **Infrastructure**: Upstash Redis rate limiting (with in-memory fallback), Vercel hosting.
-
----
-
-## Quick Verification for Judges (Under 2 Minutes)
-
-1. Open the workspace (`/workspace`) - no sign-up or login required.
-2. Click any built-in sample brief (or paste `"Build a modern website quickly"`), then click **Audit Brief**.
-3. Click any **Receipt** pill or **Contradiction** quote on the right to jump straight to the highlighted phrase in the original message on the left.
-4. Open **Editable Brief** -> edit any `To be confirmed` field or **Deliverables Checklist** item -> watch the Readiness Score update live -> click **Copy Brief & Checklist**.
-5. Open **Questions** -> edit any question or toggle `P0`/`P1` -> click **Copy for WhatsApp** or **Share Proof Link**.
-6. Run `npm test && npm run typecheck && npm run build` locally to verify all 57 automated tests and strict TypeScript build pass with zero errors.
-
----
-
 ## Repository Structure
 
 ```text
