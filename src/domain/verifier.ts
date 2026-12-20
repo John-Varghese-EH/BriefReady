@@ -6,6 +6,7 @@ import {
   PILLAR_META,
   PillarKey,
 } from "./schemas";
+import { extractDesignTokens } from "./design-tokens";
 import { LexicalMatch, scanAmbiguities } from "./scanner";
 
 export interface TextSpan {
@@ -472,6 +473,67 @@ export function buildOfflineDeterministicBrief(
     });
   }
 
+  // 1b. Design System, Color Palette & Typography Specifications
+  const designTokens = extractDesignTokens(sourceText);
+  if (
+    designTokens.uniqueColors.length > 0 ||
+    designTokens.uniqueFonts.length > 0 ||
+    designTokens.uiComponents.length > 0
+  ) {
+    const firstColor = designTokens.colors[0];
+    const firstFont = designTokens.fonts[0];
+    const anchor = firstColor
+      ? { text: firstColor.raw, start: firstColor.start, end: firstColor.end }
+      : firstFont
+        ? { text: firstFont.name, start: firstFont.start, end: firstFont.end }
+        : (() => {
+            const m = new RegExp(
+              designTokens.uiComponents[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+              "i"
+            ).exec(sourceText);
+            return m
+              ? { text: m[0], start: m.index, end: m.index + m[0].length }
+              : null;
+          })();
+
+    if (anchor) {
+      const parts: string[] = [];
+      if (designTokens.uniqueColors.length > 0) {
+        const preview = designTokens.uniqueColors.slice(0, 20).join(", ");
+        parts.push(
+          `${designTokens.uniqueColors.length} ${designTokens.uniqueColors.length === 1 ? "color" : "colors"} (${preview}${designTokens.uniqueColors.length > 20 ? ", ..." : ""})`
+        );
+      }
+      if (designTokens.uniqueFonts.length > 0) {
+        parts.push(`fonts (${designTokens.uniqueFonts.slice(0, 6).join(", ")})`);
+      }
+      if (designTokens.uiComponents.length > 0) {
+        parts.push(
+          `UI patterns (${designTokens.uiComponents.slice(0, 6).join(", ")})`
+        );
+      }
+      const isCompleteSpec =
+        designTokens.uniqueColors.length >= 2 &&
+        designTokens.uniqueFonts.length >= 1;
+      items.push({
+        id: "det-design-specs",
+        pillar: "deliverables",
+        label: "Design System & Brand Specs",
+        claim: `Client supplied explicit visual tokens: ${parts.join("; ")}.`,
+        status: isCompleteSpec ? "confirmed" : "unclear",
+        verbatimQuote: anchor.text,
+        quoteSpan: {
+          start: anchor.start,
+          end: anchor.end,
+        },
+        riskNote: isCompleteSpec
+          ? null
+          : "Partial color, font, or UI component hints provided. Confirm complete design tokens and responsive breakpoints.",
+        downgradedFromAi: false,
+      });
+    }
+  }
+
   // 2. Features & Integrations (keep both distinct capabilities and named third-party tools)
   const seenTerms = new Set<string>();
   const featureMatches = lexicalMatches.filter((m) => {
@@ -582,7 +644,8 @@ export function buildOfflineDeterministicBrief(
     });
   }
 
-  // 4. Constraints (Budget: prefix/suffix currencies, ranges, shorthand k/lakh/crore, rates, and contextual budgets)
+  // 4. Constraints (Budget: scored multi-candidate extraction so UI example prices like
+  //    "nightly rate (₹3,499 / night)" never override an actual "my budget is around 25000 rupees")
   const UNIT = "(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)";
   const CUR_PREFIX = "(?:₹|\\$|€|£|rs\\.?|inr|usd|eur|gbp)";
   const CUR_SUFFIX =
@@ -591,59 +654,104 @@ export function buildOfflineDeterministicBrief(
   const RATE = "(?:\\s?(?:\\/\\s*(?:hr|hour|mo|month|wk|week|project)|per\\s+(?:hour|month|week)))?";
 
   const budgetPatterns = [
-    // Ranges with currency/unit (e.g. "25k to 40k", "₹25,000 - ₹50,000", "2-3 lakhs", "$1,000-$2,500")
     new RegExp(
       `(?:${CUR_PREFIX}\\s?)?${NUM}\\s?${UNIT}?\\s*(?:-|to)\\s*(?:${CUR_PREFIX}\\s?)?${NUM}\\s?(?:${UNIT}\\s*)?(?:${CUR_SUFFIX})?${RATE}`,
-      "i"
+      "gi"
     ),
-    // Prefix currency (e.g. "₹45,000", "Rs. 25,000", "$1.5k/month", "INR 2 lakhs")
-    new RegExp(`${CUR_PREFIX}\\s?${NUM}(?:\\s?${UNIT})?${RATE}`, "i"),
-    // Suffix currency or shorthand unit (e.g. "25000 rupees", "25k rs", "2 lakhs", "45,000/-", "50k")
-    new RegExp(`\\b${NUM}\\s?(?:${UNIT}\\s*)?${CUR_SUFFIX}${RATE}`, "i"),
-    new RegExp(`\\b${NUM}\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand)\\b${RATE}`, "i"),
-    // Contextual bare budget (e.g. "budget is 25000", "budget: 50k", "max budget 30,000")
+    new RegExp(`${CUR_PREFIX}\\s?${NUM}(?:\\s?${UNIT})?${RATE}`, "gi"),
+    new RegExp(`\\b${NUM}\\s?(?:${UNIT}\\s*)?${CUR_SUFFIX}${RATE}`, "gi"),
+    new RegExp(`\\b${NUM}\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand)\\b${RATE}`, "gi"),
     new RegExp(
-      `\\b(?:budget|price|cost|spend|cap)(?:\\s+(?:is|around|roughly|approx(?:imately)?|of|under|max|up to))?\\s*[:=]?\\s*${NUM}(?:\\s?${UNIT})?${RATE}`,
-      "i"
+      `\\b(?:budget|price|cost|spend|cap|rate|fee|fees|charges?|retainer|pricing)(?:\\s+(?:is|around|roughly|approx(?:imately)?|of|under|max|up to))?\\s*[:=]?\\s*(?:${CUR_PREFIX}\\s?)?${NUM}(?:\\s?${UNIT})?(?:\\s?${CUR_SUFFIX})?${RATE}`,
+      "gi"
     ),
   ];
 
-  // Ensure the range regex only matches when a currency or unit is actually present
   const rangeHasCurrencyOrUnit = (s: string) =>
-    new RegExp(`${CUR_PREFIX}|${CUR_SUFFIX}|\\b${UNIT}\\b`, "i").test(s);
+    new RegExp(`${CUR_PREFIX}|${CUR_SUFFIX}|\\d\\s?${UNIT}\\b`, "i").test(s);
 
-  let budgetMatch: RegExpExecArray | null = null;
+  interface BudgetCandidate {
+    raw: string;
+    index: number;
+    length: number;
+    score: number;
+  }
+
+  const budgetCandidates: BudgetCandidate[] = [];
   for (let i = 0; i < budgetPatterns.length; i++) {
-    const m = budgetPatterns[i].exec(sourceText);
-    if (m) {
-      if (i === 0 && !rangeHasCurrencyOrUnit(m[0])) continue;
-      budgetMatch = m;
-      break;
+    for (const m of sourceText.matchAll(budgetPatterns[i])) {
+      if (m.index === undefined) continue;
+      const raw = m[0].trim();
+      if (i === 0 && !rangeHasCurrencyOrUnit(raw)) continue;
+
+      const before = sourceText.slice(Math.max(0, m.index - 28), m.index);
+      const after = sourceText.slice(
+        m.index + m[0].length,
+        Math.min(sourceText.length, m.index + m[0].length + 24)
+      );
+
+      let score = 1;
+      if (i === 0) score += 2; // range
+      if (/\b(?:budget|cost|spend|cap|quote|estimate|total\s+fee|rate|fee|fees|charges?|retainer|pricing)\b/i.test(before)) {
+        score += 10;
+      }
+      if (/\b(?:budget|cost|spend|cap|quote|estimate|rate|fee|fees|charges?|retainer|pricing)\b/i.test(raw)) {
+        score += 10;
+      }
+      if (/\b(?:nightly\s+rate|daily\s+rate|example|sample|listing|placeholder|unit\s+price)\b/i.test(before)) {
+        score -= 12;
+      }
+      if (/^\s*\/\s*(?:night|day|item|unit|ticket|seat)\b/i.test(after)) {
+        score -= 12;
+      }
+      budgetCandidates.push({
+        raw,
+        index: m.index,
+        length: m[0].length,
+        score,
+      });
     }
   }
 
-  if (budgetMatch) {
-    const rawBudget = budgetMatch[0].trim();
-    const prefixStart = Math.max(0, budgetMatch.index - 20);
-    const prefix = sourceText.slice(prefixStart, budgetMatch.index);
+  budgetCandidates.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.index - b.index;
+  });
+
+  const bestBudget = budgetCandidates[0];
+  const budgetMatch = bestBudget
+    ? ({ 0: bestBudget.raw, index: bestBudget.index } as unknown as RegExpExecArray)
+    : null;
+
+  if (budgetMatch && bestBudget) {
+    const rawBudget = bestBudget.raw;
+    const isLikelyUiExample = bestBudget.score <= 0;
+    const prefixStart = Math.max(0, bestBudget.index - 20);
+    const prefix = sourceText.slice(prefixStart, bestBudget.index);
     const isApprox =
+      isLikelyUiExample ||
       /\b(?:around|roughly|approx(?:imately)?|maybe|about|up to|under|max)\s*$/i.test(
         prefix
-      ) || /\b(?:to|-)\b/i.test(rawBudget);
+      ) ||
+      /\b(?:to|-)\b/i.test(rawBudget);
     items.push({
       id: "det-constraints",
       pillar: "constraints",
-      label: "Stated Budget",
-      claim: `Budget reference: ${rawBudget}`,
+      label: isLikelyUiExample ? "Rate / Currency Mention" : "Stated Budget",
+      claim: isLikelyUiExample
+        ? `Rate/currency figure found: ${rawBudget} (may be an example or UI value)`
+        : `Budget reference: ${rawBudget}`,
       status: isApprox ? "unclear" : "confirmed",
       verbatimQuote: rawBudget,
       quoteSpan: {
-        start: budgetMatch.index,
-        end: budgetMatch.index + budgetMatch[0].length,
+        start: bestBudget.index,
+        end: bestBudget.index + bestBudget.length,
       },
-      riskNote: isApprox
-        ? "Budget is stated as an approximate figure or range without confirming tax, hosting, or hard cap."
-        : null,
+      riskNote: isLikelyUiExample
+        ? "Detected a currency/rate mention that appears inside UI or sample copy. Confirm the actual project budget before quoting."
+        : isApprox
+          ? "Budget is stated as an approximate figure or range without confirming tax, hosting, or hard cap."
+          : null,
       downgradedFromAi: false,
     });
   }
@@ -785,6 +893,110 @@ export function buildOfflineDeterministicBrief(
     providerLabel: "Deterministic Engine",
     fallbackReason,
   });
+}
+
+export function compileHybridBrief(params: {
+  sourceText: string;
+  extraction: BriefExtraction;
+  lexicalMatches?: LexicalMatch[];
+  providerLabel: string;
+  customRiskTerms?: string[];
+}): CompiledBrief {
+  const {
+    sourceText,
+    extraction,
+    customRiskTerms = [],
+    lexicalMatches = scanAmbiguities(sourceText, customRiskTerms),
+    providerLabel,
+  } = params;
+
+  const aiCompiled = verifyAndCompileBrief({
+    sourceText,
+    extraction,
+    lexicalMatches,
+    mode: "ai_verified",
+    providerLabel: `${providerLabel} + Deterministic Verifier`,
+  });
+
+  const detBaseline = buildOfflineDeterministicBrief(
+    sourceText,
+    undefined,
+    customRiskTerms
+  );
+
+  const mergedItems: VerifiedBriefItem[] = [...aiCompiled.items];
+  let recoveredByDeterministic = 0;
+
+  // Cross-check each pillar: if AI omitted a pillar or left it missing (and did not
+  // fabricate a quote that was intentionally downgraded), recover grounded deterministic evidence.
+  for (const detItem of detBaseline.items) {
+    if (detItem.status !== "confirmed" && detItem.status !== "unclear") {
+      continue;
+    }
+
+    const aiIdx = mergedItems.findIndex((i) => i.pillar === detItem.pillar);
+    if (aiIdx === -1) {
+      mergedItems.push(detItem);
+      recoveredByDeterministic += 1;
+      continue;
+    }
+
+    const aiItem = mergedItems[aiIdx];
+    if (aiItem.status === "missing" && !aiItem.downgradedFromAi) {
+      mergedItems[aiIdx] = detItem;
+      recoveredByDeterministic += 1;
+      continue;
+    }
+
+    // Never drop named third-party integrations even if AI summarized capabilities generally
+    if (
+      detItem.id === "det-features-int" &&
+      detItem.verbatimQuote &&
+      !mergedItems.some(
+        (i) =>
+          i.pillar === "features" &&
+          (i.claim.toLowerCase().includes(detItem.verbatimQuote!.toLowerCase()) ||
+            (i.verbatimQuote ?? "")
+              .toLowerCase()
+              .includes(detItem.verbatimQuote!.toLowerCase()))
+      )
+    ) {
+      mergedItems.push(detItem);
+      recoveredByDeterministic += 1;
+    }
+  }
+
+  const { score, pillars } = computeReadinessScore(mergedItems);
+
+  const questions: ClientQuestion[] = [...aiCompiled.questions];
+  for (const dq of detBaseline.questions) {
+    if (questions.length >= 7) break;
+    const item = mergedItems.find((i) => i.pillar === dq.pillar);
+    if (
+      item &&
+      (item.status === "missing" || item.status === "unclear") &&
+      !questions.some((q) => q.pillar === dq.pillar)
+    ) {
+      questions.push(dq);
+    }
+  }
+
+  const summarySuffix =
+    recoveredByDeterministic > 0
+      ? ` Cross-checked with ${recoveredByDeterministic} additional deterministic ${
+          recoveredByDeterministic === 1 ? "receipt" : "receipts"
+        }.`
+      : "";
+
+  return {
+    ...aiCompiled,
+    summary: `${aiCompiled.summary}${summarySuffix}`,
+    items: mergedItems,
+    lexicalMatches,
+    questions: questions.slice(0, 7),
+    readinessScore: score,
+    pillars,
+  };
 }
 
 export function applyManualOverride(

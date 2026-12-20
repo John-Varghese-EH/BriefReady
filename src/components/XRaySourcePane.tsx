@@ -1,8 +1,20 @@
 "use client";
 
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { Archive, Edit3, Eye, Shield, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import {
+  Archive,
+  ChevronDown,
+  ChevronUp,
+  Edit3,
+  Eye,
+  Lock,
+  Send,
+  Shield,
+  Sparkles,
+  Type,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { extractDesignTokens } from "@/domain/design-tokens";
 import { maskPii } from "@/domain/pii";
 import { SAMPLE_BRIEFS } from "@/domain/samples";
 import { CATEGORY_LABELS } from "@/domain/scanner";
@@ -14,8 +26,10 @@ interface HighlightSpan {
   id: string;
   start: number;
   end: number;
-  kind: "confirmed" | "unclear" | "pii";
+  kind: "confirmed" | "unclear" | "pii" | "color" | "font" | "budget";
   tooltip: string;
+  piiToken?: string;
+  colorHex?: string;
   linkedItemId?: string;
 }
 
@@ -24,6 +38,8 @@ interface XRaySourcePaneProps {
   onChangeText: (text: string) => void;
   piiEnabled: boolean;
   onTogglePii: (enabled: boolean) => void;
+  allowedPiiValues?: ReadonlySet<string>;
+  onToggleAllowPiiValue?: (value: string) => void;
   compiledBrief: CompiledBrief | null;
   isEditingRaw: boolean;
   onToggleEditRaw: (editing: boolean) => void;
@@ -39,6 +55,8 @@ export function XRaySourcePane({
   onChangeText,
   piiEnabled,
   onTogglePii,
+  allowedPiiValues,
+  onToggleAllowPiiValue,
   compiledBrief,
   isEditingRaw,
   onToggleEditRaw,
@@ -49,8 +67,15 @@ export function XRaySourcePane({
   isAnalyzing,
 }: XRaySourcePaneProps) {
   const spanRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [piiReviewOpen, setPiiReviewOpen] = useState(false);
 
-  const piiPreview = useMemo(() => maskPii(rawText), [rawText]);
+  const allPii = useMemo(() => maskPii(rawText), [rawText]);
+  const piiPreview = useMemo(
+    () => maskPii(rawText, allowedPiiValues),
+    [rawText, allowedPiiValues]
+  );
+  const allowedPiiCount = allPii.maskedCount - piiPreview.maskedCount;
 
   const highlightSpans = useMemo<HighlightSpan[]>(() => {
     if (!compiledBrief) return [];
@@ -86,14 +111,16 @@ export function XRaySourcePane({
       });
     }
 
+    const piiSpans: HighlightSpan[] = [];
     if (piiEnabled) {
       const sourcePii = maskPii(compiledBrief.sourceText);
       for (const rep of sourcePii.replacements) {
-        candidates.push({
+        piiSpans.push({
           id: `pii-${rep.originalStart}-${rep.originalEnd}`,
           start: rep.originalStart,
           end: rep.originalEnd,
           kind: "pii",
+          piiToken: rep.token,
           tooltip: `Protected locally as ${rep.token} before API calls`,
         });
       }
@@ -101,22 +128,108 @@ export function XRaySourcePane({
 
     candidates.sort((a, b) => {
       if (a.start !== b.start) return a.start - b.start;
-      if (a.kind === "pii" && b.kind !== "pii") return -1;
-      if (a.kind !== "pii" && b.kind === "pii") return 1;
       if (a.linkedItemId && !b.linkedItemId) return -1;
       if (!a.linkedItemId && b.linkedItemId) return 1;
       return b.end - b.start - (a.end - a.start);
     });
 
-    const nonOverlapping: HighlightSpan[] = [];
+    const tokens = extractDesignTokens(compiledBrief.sourceText);
+    const colorSpans: HighlightSpan[] = tokens.colors.map((c) => ({
+      id: `color-${c.start}-${c.end}`,
+      start: c.start,
+      end: c.end,
+      kind: "color",
+      colorHex: c.previewCss,
+      tooltip: `Design color token: ${c.raw}`,
+    }));
+
+    const fontSpans: HighlightSpan[] = tokens.fonts.map((f) => ({
+      id: `font-${f.start}-${f.end}`,
+      start: f.start,
+      end: f.end,
+      kind: "font",
+      tooltip: `Typography font requested: ${f.name}`,
+    }));
+
+    const currencySpans: HighlightSpan[] = [];
+    const currencyRe =
+      /(?:(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|lakh|lakhs|cr|crore))?|\b\d[\d,]*(?:\.\d+)?\s?(?:k|lakh|lakhs|cr|crore)?\s*(?:rupees|rupee|rs\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp|\/-))/gi;
+    for (const m of compiledBrief.sourceText.matchAll(currencyRe)) {
+      if (m.index !== undefined) {
+        currencySpans.push({
+          id: `cur-${m.index}-${m.index + m[0].length}`,
+          start: m.index,
+          end: m.index + m[0].length,
+          kind: "budget",
+          tooltip: `Currency / rate figure: ${m[0].trim()}`,
+        });
+      }
+    }
+
+    const baseNonOverlapping: HighlightSpan[] = [];
     let cursor = 0;
     for (const span of candidates) {
       if (span.start >= cursor && span.end > span.start) {
-        nonOverlapping.push(span);
+        baseNonOverlapping.push(span);
         cursor = span.end;
       }
     }
-    return nonOverlapping;
+
+    // Deduplicate priority spans (PII > color > font > budget) so characters never render twice
+    const rawPriority = [...piiSpans, ...colorSpans, ...fontSpans, ...currencySpans].sort(
+      (a, b) => {
+        if (a.start !== b.start) return a.start - b.start;
+        const rank = (k: HighlightSpan["kind"]) =>
+          k === "pii" ? 0 : k === "color" ? 1 : k === "font" ? 2 : 3;
+        return rank(a.kind) - rank(b.kind);
+      }
+    );
+    const prioritySpans: HighlightSpan[] = [];
+    let pCursor = 0;
+    for (const p of rawPriority) {
+      if (p.start >= pCursor && p.end > p.start) {
+        prioritySpans.push(p);
+        pCursor = p.end;
+      }
+    }
+    if (prioritySpans.length === 0) {
+      return baseNonOverlapping;
+    }
+
+    const result: HighlightSpan[] = [];
+    for (const span of baseNonOverlapping) {
+      const overlapping = prioritySpans.filter(
+        (p) => p.start < span.end && p.end > span.start
+      );
+      if (overlapping.length === 0) {
+        result.push(span);
+        continue;
+      }
+      let segStart = span.start;
+      for (const p of overlapping) {
+        if (p.start > segStart) {
+          result.push({
+            ...span,
+            id: `${span.id}-p${segStart}`,
+            start: segStart,
+            end: Math.min(p.start, span.end),
+          });
+        }
+        segStart = Math.max(segStart, p.end);
+      }
+      if (segStart < span.end) {
+        result.push({
+          ...span,
+          id: `${span.id}-p${segStart}`,
+          start: segStart,
+          end: span.end,
+        });
+      }
+    }
+
+    result.push(...prioritySpans);
+    result.sort((a, b) => a.start - b.start);
+    return result;
   }, [compiledBrief, piiEnabled]);
 
   useEffect(() => {
@@ -130,6 +243,28 @@ export function XRaySourcePane({
   }, [activeHighlightId]);
 
   const showAnnotated = Boolean(compiledBrief && !isEditingRaw);
+
+  useEffect(() => {
+    if (!showAnnotated) return;
+    const handlePaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const pasted = e.clipboardData?.getData("text/plain");
+      if (!pasted) return;
+      onChangeText(pasted.slice(0, 8000));
+      onToggleEditRaw(true);
+      requestAnimationFrame(() => textareaRef.current?.focus());
+    };
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  }, [showAnnotated, onChangeText, onToggleEditRaw]);
 
   return (
     <section
@@ -221,25 +356,114 @@ export function XRaySourcePane({
         )}
       </div>
 
-      {piiEnabled && piiPreview.maskedCount > 0 && (
-        <div className="flex items-center justify-between border-b border-hairline bg-[var(--ev-confirmed-bg)] px-4 py-2 text-xs text-[var(--ev-confirmed-ink)]">
-          <span>
-            <strong>{piiPreview.maskedCount}</strong> private{" "}
-            {piiPreview.maskedCount === 1 ? "detail" : "details"} protected locally
-          </span>
-          <span className="text-[11px] font-medium">
-            {Array.from(
-              new Set(
-                piiPreview.replacements.map((r) =>
-                  r.token.startsWith("[EMAIL")
+      {piiEnabled && allPii.maskedCount > 0 && (
+        <div className="shrink-0 border-b border-hairline bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs">
+            <span className="flex items-center gap-1.5">
+              <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              <span>
+                <strong>{piiPreview.maskedCount}</strong> masked locally
+                {allowedPiiCount > 0 && (
+                  <>
+                    {" · "}
+                    <strong className="text-[var(--ev-unclear-ink)]">
+                      {allowedPiiCount} allowed for AI
+                    </strong>
+                  </>
+                )}
+              </span>
+            </span>
+
+            {onToggleAllowPiiValue ? (
+              <button
+                type="button"
+                aria-expanded={piiReviewOpen}
+                onClick={() => setPiiReviewOpen((v) => !v)}
+                className="tactile-btn inline-flex items-center gap-1 rounded-md border border-[var(--ev-confirmed-border)] bg-surface/85 px-2 py-0.5 text-[11px] font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <span>{piiReviewOpen ? "Hide" : "Review API access"}</span>
+                {piiReviewOpen ? (
+                  <ChevronUp className="h-3 w-3" strokeWidth={1.75} />
+                ) : (
+                  <ChevronDown className="h-3 w-3" strokeWidth={1.75} />
+                )}
+              </button>
+            ) : (
+              <span className="text-[11px] font-medium">
+                {Array.from(
+                  new Set(
+                    allPii.replacements.map((r) =>
+                      r.token.startsWith("[EMAIL")
+                        ? "Email"
+                        : r.token.startsWith("[PHONE")
+                        ? "Phone"
+                        : r.token.startsWith("[ADDRESS")
+                        ? "Address"
+                        : "Link"
+                    )
+                  )
+                ).join(" · ")}
+              </span>
+            )}
+          </div>
+
+          {piiReviewOpen && onToggleAllowPiiValue && (
+            <div className="space-y-1.5 border-t border-[var(--ev-confirmed-border)]/70 bg-surface/95 px-4 py-2.5 text-ink">
+              <p className="text-[11px] text-ink-secondary">
+                Choose which detected items stay masked locally or may be sent to the AI API for analysis.
+              </p>
+              <div className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
+                {allPii.replacements.map((rep) => {
+                  const isAllowed = Boolean(
+                    allowedPiiValues?.has(rep.original)
+                  );
+                  const kindLabel = rep.token.startsWith("[EMAIL")
                     ? "Email"
-                    : r.token.startsWith("[PHONE")
+                    : rep.token.startsWith("[PHONE")
                     ? "Phone"
-                    : "Link"
-                )
-              )
-            ).join(" · ")}
-          </span>
+                    : rep.token.startsWith("[ADDRESS")
+                    ? "Address"
+                    : "Link";
+                  return (
+                    <div
+                      key={`${rep.token}-${rep.originalStart}`}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-subtle/40 px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="mr-1.5 font-mono text-[10px] font-medium text-ink-muted">
+                          {kindLabel}
+                        </span>
+                        <span className="truncate font-mono text-ink">
+                          {rep.original}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onToggleAllowPiiValue(rep.original)}
+                        className={`tactile-btn inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition ${
+                          isAllowed
+                            ? "border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)]"
+                            : "border-[var(--ev-override-border)] bg-[var(--ev-override-bg)] text-[var(--ev-override-ink)]"
+                        }`}
+                      >
+                        {isAllowed ? (
+                          <>
+                            <Send className="h-2.5 w-2.5" strokeWidth={1.75} />
+                            <span>Sent to AI</span>
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="h-2.5 w-2.5" strokeWidth={1.75} />
+                            <span>Masked</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -266,12 +490,23 @@ export function XRaySourcePane({
                     (span.linkedItemId &&
                       activeHighlightId === `item-${span.linkedItemId}`);
 
+                  const originalSlice = text.slice(span.start, span.end);
+                  const isPiiAllowedForApi =
+                    span.kind === "pii" &&
+                    Boolean(allowedPiiValues?.has(originalSlice));
+
                   const baseClass =
-                    span.kind === "pii"
-                      ? "bg-[var(--ev-override-bg)] text-[var(--ev-override-ink)] border border-dashed border-[var(--ev-override-border)] rounded-md px-1"
-                      : span.kind === "confirmed"
-                        ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border-b-2 border-[#10B981]"
-                        : "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border-b-2 border-[#F59E0B]";
+                    span.kind === "color" || span.kind === "font"
+                      ? "bg-subtle/90 text-ink border border-hairline rounded-md px-1 font-mono text-[12px]"
+                      : span.kind === "budget"
+                        ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border border-[var(--ev-confirmed-border)] rounded-md px-1 font-mono text-[12px]"
+                        : span.kind === "pii"
+                          ? isPiiAllowedForApi
+                            ? "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border border-dashed border-[var(--ev-unclear-border)] rounded-md px-1"
+                            : "bg-[var(--ev-override-bg)] text-[var(--ev-override-ink)] border border-dashed border-[var(--ev-override-border)] rounded-md px-1"
+                          : span.kind === "confirmed"
+                            ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border-b-2 border-[#10B981]"
+                            : "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border-b-2 border-[#F59E0B]";
 
                   nodes.push(
                     <Tooltip.Root key={span.id}>
@@ -285,14 +520,39 @@ export function XRaySourcePane({
                                 el;
                             }
                           }}
-                          onClick={() =>
-                            onSelectSpan(span.linkedItemId ?? null, span.id)
-                          }
+                          onClick={() => {
+                            if (span.kind === "pii" && onToggleAllowPiiValue) {
+                              onToggleAllowPiiValue(originalSlice);
+                              return;
+                            }
+                            onSelectSpan(span.linkedItemId ?? null, span.id);
+                          }}
                           className={`inline cursor-pointer rounded-xs px-0.5 text-left transition ${baseClass} ${
                             isActive ? "animate-quote-pulse ring-2 ring-ink" : ""
                           } focus-visible:ring-2 focus-visible:ring-accent`}
                         >
-                          {text.slice(span.start, span.end)}
+                          {span.kind === "color" && span.colorHex && (
+                            <span
+                              aria-hidden="true"
+                              className="mr-1 inline-block h-2.5 w-2.5 rounded-[3px] border border-black/15 align-middle"
+                              style={{ backgroundColor: span.colorHex }}
+                            />
+                          )}
+                          {span.kind === "font" && (
+                            <span className="mr-1 inline-flex align-middle opacity-70">
+                              <Type className="h-2.5 w-2.5" strokeWidth={1.75} />
+                            </span>
+                          )}
+                          {span.kind === "pii" && (
+                            <span className="mr-1 inline-flex align-middle opacity-80">
+                              {isPiiAllowedForApi ? (
+                                <Send className="h-2.5 w-2.5" strokeWidth={1.75} />
+                              ) : (
+                                <Lock className="h-2.5 w-2.5" strokeWidth={1.75} />
+                              )}
+                            </span>
+                          )}
+                          {originalSlice}
                         </button>
                       </Tooltip.Trigger>
                       <Tooltip.Portal>
@@ -300,7 +560,24 @@ export function XRaySourcePane({
                           sideOffset={6}
                           className="z-50 max-w-xs rounded-lg border border-hairline bg-ink px-2.5 py-1.5 text-xs leading-snug text-accent-ink"
                         >
-                          {span.tooltip}
+                          {span.kind === "pii" ? (
+                            <div className="space-y-1">
+                              <div>
+                                {isPiiAllowedForApi
+                                  ? `Sent to AI API on audit (${originalSlice}).`
+                                  : `Masked locally as ${span.piiToken}. Not sent to AI.`}
+                              </div>
+                              {onToggleAllowPiiValue && (
+                                <div className="font-mono text-[10px] opacity-80">
+                                  {isPiiAllowedForApi
+                                    ? "Click to mask locally again"
+                                    : "Click to allow sending to AI API"}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            span.tooltip
+                          )}
                           <Tooltip.Arrow className="fill-ink" />
                         </Tooltip.Content>
                       </Tooltip.Portal>
@@ -322,6 +599,7 @@ export function XRaySourcePane({
           </Tooltip.Provider>
         ) : (
           <textarea
+            ref={textareaRef}
             value={rawText}
             onChange={(e) => onChangeText(e.target.value.slice(0, 8000))}
             onKeyDown={(e) => {
@@ -355,8 +633,22 @@ export function XRaySourcePane({
           {piiEnabled && (
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-[var(--ev-override-border)] bg-[var(--ev-override-bg)]" />
-              PII protected
+              Masked (local)
             </span>
+          )}
+          {piiEnabled && allowedPiiCount > 0 && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)]" />
+              Sent to AI
+            </span>
+          )}
+          {compiledBrief && (
+            <>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-[3px] border border-hairline bg-subtle" />
+                Color / Font
+              </span>
+            </>
           )}
         </div>
 

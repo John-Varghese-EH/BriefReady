@@ -14,7 +14,7 @@ export interface PiiMaskResult {
 }
 
 interface RawPiiMatch {
-  kind: "EMAIL" | "URL" | "PHONE";
+  kind: "EMAIL" | "URL" | "PHONE" | "ADDRESS";
   original: string;
   start: number;
   end: number;
@@ -24,6 +24,8 @@ const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>()]+/gi;
 const PHONE_RE =
   /(?<!\d)(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?)?\d{4,5}[\s.-]?\d{4,5}(?!\d)/g;
+const ADDRESS_RE =
+  /(?:^|\n)[ \t]*(?:(?:shipping|billing|office|postal|mailing|home)[ \t]+)?address[ \t]*[:=-][ \t]*([^\n]{6,140})/gi;
 
 function isLikelyPhone(candidate: string): boolean {
   const digits = candidate.replace(/\D/g, "");
@@ -33,10 +35,20 @@ function isLikelyPhone(candidate: string): boolean {
   return true;
 }
 
-export function maskPii(originalText: string): PiiMaskResult {
+export function maskPii(
+  originalText: string,
+  allowlist?: ReadonlySet<string> | string[]
+): PiiMaskResult {
   if (!originalText) {
     return { maskedText: "", replacements: [], maskedCount: 0 };
   }
+
+  const allowedSet =
+    allowlist instanceof Set
+      ? allowlist
+      : allowlist
+        ? new Set(allowlist)
+        : null;
 
   const rawMatches: RawPiiMatch[] = [];
 
@@ -73,6 +85,22 @@ export function maskPii(originalText: string): PiiMaskResult {
     }
   }
 
+  for (const match of originalText.matchAll(ADDRESS_RE)) {
+    const value = match[1]?.trim();
+    if (match.index !== undefined && value) {
+      const valueOffset = match[0].lastIndexOf(value);
+      if (valueOffset >= 0) {
+        const start = match.index + valueOffset;
+        rawMatches.push({
+          kind: "ADDRESS",
+          original: value,
+          start,
+          end: start + value.length,
+        });
+      }
+    }
+  }
+
   rawMatches.sort((a, b) => {
     if (a.start !== b.start) return a.start - b.start;
     return b.end - a.end;
@@ -87,12 +115,15 @@ export function maskPii(originalText: string): PiiMaskResult {
     }
   }
 
-  const counters = { EMAIL: 0, URL: 0, PHONE: 0 };
+  const counters = { EMAIL: 0, URL: 0, PHONE: 0, ADDRESS: 0 };
   const replacements: PiiReplacement[] = [];
   let maskedText = "";
   let origCursor = 0;
 
   for (const m of nonOverlapping) {
+    if (allowedSet && allowedSet.has(m.original)) {
+      continue;
+    }
     counters[m.kind] += 1;
     const token = `[${m.kind}_${counters[m.kind]}]`;
     maskedText += originalText.slice(origCursor, m.start);

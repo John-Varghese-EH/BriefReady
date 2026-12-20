@@ -21,7 +21,8 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { extractDesignTokens } from "@/domain/design-tokens";
 import { assessCommercialRisk } from "@/domain/estimator";
 import {
   formatEmailQuestions,
@@ -140,6 +141,21 @@ function getExportOptions(
 export function WorkspaceClient() {
   const [rawText, setRawText] = useState("");
   const [piiEnabled, setPiiEnabled] = useState(true);
+  const [allowedPiiValues, setAllowedPiiValues] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  const toggleAllowPiiValue = (value: string) => {
+    setAllowedPiiValues((prev) => {
+      const next = new Set(prev);
+      if (next.has(value)) {
+        next.delete(value);
+      } else {
+        next.add(value);
+      }
+      return next;
+    });
+  };
   const [compiledBrief, setCompiledBrief] = useState<CompiledBrief | null>(
     null
   );
@@ -284,6 +300,12 @@ export function WorkspaceClient() {
     }
   };
 
+  const detectedDesignTokens = useMemo(
+    () =>
+      compiledBrief ? extractDesignTokens(compiledBrief.sourceText) : null,
+    [compiledBrief]
+  );
+
   const runAudit = async () => {
     if (!rawText.trim()) return;
     setIsAnalyzing(true);
@@ -295,7 +317,7 @@ export function WorkspaceClient() {
 
     try {
       const piiResult = piiEnabled
-        ? maskPii(rawText)
+        ? maskPii(rawText, allowedPiiValues)
         : { maskedText: rawText, replacements: [], maskedCount: 0 };
 
       const headers: Record<string, string> = {
@@ -705,6 +727,8 @@ export function WorkspaceClient() {
               }}
               piiEnabled={piiEnabled}
               onTogglePii={setPiiEnabled}
+              allowedPiiValues={allowedPiiValues}
+              onToggleAllowPiiValue={toggleAllowPiiValue}
               compiledBrief={compiledBrief}
               isEditingRaw={isEditingRaw}
               onToggleEditRaw={setIsEditingRaw}
@@ -1044,6 +1068,50 @@ export function WorkspaceClient() {
                           <p className="mt-2 text-sm text-ink">
                             {item.claim}
                           </p>
+
+                          {item.id === "det-design-specs" &&
+                            detectedDesignTokens &&
+                            (detectedDesignTokens.uniqueColors.length > 0 ||
+                              detectedDesignTokens.uniqueFonts.length > 0) && (
+                              <div className="mt-3 space-y-2 rounded-xl border border-hairline/80 bg-subtle/40 p-2.5">
+                                {detectedDesignTokens.uniqueColors.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {detectedDesignTokens.uniqueColors.map(
+                                      (hex) => (
+                                        <span
+                                          key={hex}
+                                          className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[10px] text-ink"
+                                        >
+                                          <span
+                                            aria-hidden="true"
+                                            className="h-2.5 w-2.5 rounded-[3px] border border-black/15"
+                                            style={{ backgroundColor: hex }}
+                                          />
+                                          {hex}
+                                        </span>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+                                {detectedDesignTokens.uniqueFonts.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {detectedDesignTokens.uniqueFonts.map(
+                                      (font) => (
+                                        <span
+                                          key={font}
+                                          className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[10px] text-ink-secondary"
+                                        >
+                                          <span className="font-sans text-[10px] font-semibold text-ink">
+                                            Aa
+                                          </span>
+                                          {font}
+                                        </span>
+                                      )
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
 
                           {item.verbatimQuote && item.quoteSpan && (
                             <button

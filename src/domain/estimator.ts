@@ -25,7 +25,7 @@ export function assessCommercialRisk(
       recommendedBufferPct: buffer,
       summary:
         contradictionCount > 0
-          ? `Contradictory requirements detected alongside ${missingCount} unconfirmed pillars. Resolve P0 blockers before issuing a fixed price.`
+          ? `Contradictory requirements detected alongside ${missingCount} unconfirmed ${missingCount === 1 ? "pillar" : "pillars"}. Resolve P0 blockers before issuing a fixed price.`
           : `${missingCount} missing and ${unclearCount} unclear scope pillars create high change-order risk.`,
     };
   }

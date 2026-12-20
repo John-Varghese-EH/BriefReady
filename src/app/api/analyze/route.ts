@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   buildOfflineDeterministicBrief,
-  verifyAndCompileBrief,
+  compileHybridBrief,
 } from "@/domain/verifier";
 import { scanAmbiguities } from "@/domain/scanner";
 import { checkFreeTierRateLimit } from "@/server/rate-limit";
@@ -84,12 +84,12 @@ export async function POST(request: NextRequest) {
         "gemini-3.5-flash-lite",
         scopeProfile
       );
-      const compiled = verifyAndCompileBrief({
+      const compiled = compileHybridBrief({
         sourceText: clientMessage,
         extraction: result.extraction,
         lexicalMatches,
-        mode: "ai_verified",
         providerLabel: result.providerLabel,
+        customRiskTerms,
       });
       return NextResponse.json(compiled, { status: 200, headers: NO_STORE_HEADERS });
     } catch (err) {
@@ -131,12 +131,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const compiled = verifyAndCompileBrief({
+    const compiled = compileHybridBrief({
       sourceText: clientMessage,
       extraction: result.extraction,
       lexicalMatches,
-      mode: "ai_verified",
       providerLabel: `${result.providerLabel} (BYOK)`,
+      customRiskTerms,
     });
     return NextResponse.json(compiled, { status: 200, headers: NO_STORE_HEADERS });
   } catch (err) {
