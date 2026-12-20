@@ -2,6 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import {
+  AlertTriangle,
   Check,
   KeyRound,
   Plug,
@@ -33,6 +34,8 @@ interface SettingsModalProps {
   onSavePreferences: (next: AppPreferences) => void;
   byokSettings: ByokSettings;
   onSaveByok: (next: ByokSettings) => void;
+  byokWarning?: string | null;
+  onDismissByokWarning?: () => void;
   savedDraftsCount: number;
   onClearDrafts: () => Promise<void> | void;
 }
@@ -56,6 +59,8 @@ export function SettingsModal({
   onSavePreferences,
   byokSettings,
   onSaveByok,
+  byokWarning,
+  onDismissByokWarning,
   savedDraftsCount,
   onClearDrafts,
 }: SettingsModalProps) {
@@ -240,6 +245,12 @@ export function SettingsModal({
                       <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
                       <span className="truncate">{label}</span>
                     </span>
+                    {id === "ai" && byokWarning && (
+                      <span
+                        aria-label="BYOK warning"
+                        className="h-2 w-2 shrink-0 rounded-full bg-red-500"
+                      />
+                    )}
                     {id === "connectors" && connectedCount > 0 && (
                       <span className="rounded-full bg-surface/25 px-1.5 py-0.5 font-mono text-[10px]">
                         {connectedCount}
@@ -419,6 +430,36 @@ export function SettingsModal({
 
               {tab === "ai" && (
                 <div className="space-y-4">
+                  {byokWarning && (
+                    <div
+                      role="alert"
+                      className="flex items-start justify-between gap-3 rounded-xl border border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] p-3 text-xs text-[var(--ev-unclear-ink)]"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle
+                          className="mt-0.5 h-4 w-4 shrink-0"
+                          strokeWidth={1.5}
+                        />
+                        <div className="space-y-0.5">
+                          <div className="font-semibold">
+                            BYOK Fallback Active
+                          </div>
+                          <p className="leading-relaxed opacity-90">
+                            {byokWarning}
+                          </p>
+                        </div>
+                      </div>
+                      {onDismissByokWarning && (
+                        <button
+                          type="button"
+                          onClick={onDismissByokWarning}
+                          className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                        >
+                          Dismiss
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div>
                     <label className="block text-xs font-medium text-ink-secondary">
                       Execution Provider

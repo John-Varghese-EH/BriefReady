@@ -26,14 +26,15 @@ export async function POST(request: NextRequest) {
     );
   }
   const byokKey = sanitizeHeaderApiKey(rawByokHeader);
+  const byokConfigured = Boolean(byokProvider || byokKey);
   const usingByok = byokProvider === "groq" && Boolean(byokKey);
 
   const rate = await checkEndpointRateLimit(
     request.headers,
-    usingByok ? "transcribe-byok" : "transcribe",
-    usingByok ? 30 : 10,
+    byokConfigured ? "transcribe-byok" : "transcribe",
+    byokConfigured ? 30 : 10,
     60_000,
-    { failClosedOnRedisError: !usingByok }
+    { failClosedOnRedisError: !byokConfigured }
   );
   if (!rate.allowed) {
     return NextResponse.json(
@@ -53,15 +54,18 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const groqKey = sanitizeHeaderApiKey(
-    usingByok ? byokKey : process.env.GROQ_API_KEY
-  );
+  const groqKey = byokConfigured
+    ? usingByok
+      ? byokKey
+      : ""
+    : sanitizeHeaderApiKey(process.env.GROQ_API_KEY);
 
   if (!groqKey) {
     return NextResponse.json(
       {
-        error:
-          "Audio transcription requires a Groq API key. Add your free Groq key in Settings -> AI & Keys, or use Live Dictation right inside your browser.",
+        error: byokConfigured
+          ? "BYOK mode is active, so the demo server key is not used. Add a Groq API key in Settings -> AI & Keys for audio transcription, or use Live Dictation."
+          : "Audio transcription requires a Groq API key. Add your free Groq key in Settings -> AI & Keys, or use Live Dictation right inside your browser.",
       },
       { status: 400, headers: NO_STORE_HEADERS }
     );

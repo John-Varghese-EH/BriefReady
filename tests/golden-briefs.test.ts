@@ -24,7 +24,7 @@ import {
 
 describe("BriefReady 20-Case Golden Benchmark", () => {
   it("01: scans bakery sample for aesthetics, urgency, elastic scope, hidden complexity, and ownership", () => {
-    const bakery = SAMPLE_BRIEFS[0].text;
+    const bakery = SAMPLE_BRIEFS.find((s) => s.id === "bakery")!.text;
     const matches = scanAmbiguities(bakery);
     const categories = new Set(matches.map((m) => m.category));
     expect(categories.has("aesthetics")).toBe(true);
@@ -35,7 +35,7 @@ describe("BriefReady 20-Case Golden Benchmark", () => {
   });
 
   it("02: scans campus app sample for comparisons and hidden complexity", () => {
-    const campus = SAMPLE_BRIEFS[1].text;
+    const campus = SAMPLE_BRIEFS.find((s) => s.id === "campus-app")!.text;
     const matches = scanAmbiguities(campus);
     const categories = new Set(matches.map((m) => m.category));
     expect(categories.has("comparisons")).toBe(true);
@@ -43,7 +43,7 @@ describe("BriefReady 20-Case Golden Benchmark", () => {
   });
 
   it("03: flags contradictory marketplace trap across minimal vs complex, rush vs heavy, and budget vs enterprise", () => {
-    const trap = SAMPLE_BRIEFS[2].text;
+    const trap = SAMPLE_BRIEFS.find((s) => s.id === "marketplace-trap")!.text;
     const alerts = detectContradictions(trap);
     expect(alerts.length).toBeGreaterThanOrEqual(2);
     expect(alerts.some((a) => a.id === "contradiction-minimal-vs-complex")).toBe(true);
@@ -308,7 +308,9 @@ describe("BriefReady 20-Case Golden Benchmark", () => {
   });
 
   it("18: WhatsApp exporter groups P0/P1 questions and respects selectedIds", () => {
-    const brief = buildOfflineDeterministicBrief(SAMPLE_BRIEFS[0].text);
+    const brief = buildOfflineDeterministicBrief(
+      SAMPLE_BRIEFS.find((s) => s.id === "bakery")!.text
+    );
     const firstId = brief.questions[0].id;
     const output = formatWhatsAppQuestions(brief, new Set([firstId]));
     expect(output).toContain(brief.questions[0].question);
@@ -316,7 +318,9 @@ describe("BriefReady 20-Case Golden Benchmark", () => {
   });
 
   it("19: Email, Markdown, and Jira exporters produce non-empty formatted outputs", () => {
-    const brief = buildOfflineDeterministicBrief(SAMPLE_BRIEFS[1].text);
+    const brief = buildOfflineDeterministicBrief(
+      SAMPLE_BRIEFS.find((s) => s.id === "campus-app")!.text
+    );
     expect(formatEmailQuestions(brief)).toContain("Subject:");
     expect(formatMarkdownBrief(brief)).toContain("## Scope & Evidence Breakdown");
     expect(formatJiraTasks(brief)).toContain("### Epic:");

@@ -68,6 +68,7 @@ export interface CompiledBrief {
   mode: "ai_verified" | "offline_deterministic";
   providerLabel: string;
   fallbackReason?: string;
+  byokFallbackWarning?: string;
   sourceText: string;
   items: VerifiedBriefItem[];
   checklist?: DeliverableChecklistItem[];

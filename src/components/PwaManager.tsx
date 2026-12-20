@@ -45,8 +45,8 @@ export function PwaManager() {
   return (
     <div className="no-print flex items-center gap-2">
       {isOffline && (
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ev-unclear-ink)]">
-          <WifiOff className="h-3 w-3" strokeWidth={1.5} />
+        <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] px-2.5 text-[11px] font-medium text-[var(--ev-unclear-ink)]">
+          <WifiOff className="h-3.5 w-3.5" strokeWidth={1.5} />
           <span>Offline Engine</span>
         </span>
       )}
@@ -66,9 +66,9 @@ export function PwaManager() {
               setInstallPrompt(null);
             }
           }}
-          className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-strong bg-surface/90 px-2.5 py-1 text-xs font-medium text-ink hover:border-ink-muted"
+          className="tactile-btn inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-surface/90 text-xs font-medium text-ink hover:border-strong sm:w-auto sm:px-3 focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
+          <Download className="h-3.5 w-3.5 text-ink-secondary" strokeWidth={1.5} />
           <span className="hidden sm:inline">Install App</span>
         </button>
       )}

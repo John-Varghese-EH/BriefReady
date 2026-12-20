@@ -84,6 +84,54 @@ export function XRaySourcePane({
     rawTextRef.current = rawText;
   }, [rawText]);
   const [piiReviewOpen, setPiiReviewOpen] = useState(false);
+  const [editNudge, setEditNudge] = useState(false);
+  const plainClickCountRef = useRef(0);
+  const clickResetTimerRef = useRef<number | null>(null);
+  const nudgeTimerRef = useRef<number | null>(null);
+
+  const triggerEditNudge = () => {
+    setEditNudge(true);
+    if (nudgeTimerRef.current) window.clearTimeout(nudgeTimerRef.current);
+    nudgeTimerRef.current = window.setTimeout(() => {
+      setEditNudge(false);
+      nudgeTimerRef.current = null;
+    }, 3000);
+  };
+
+  const handleAnnotatedClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, a")) return;
+    plainClickCountRef.current += 1;
+    if (clickResetTimerRef.current) {
+      window.clearTimeout(clickResetTimerRef.current);
+    }
+    clickResetTimerRef.current = window.setTimeout(() => {
+      plainClickCountRef.current = 0;
+      clickResetTimerRef.current = null;
+    }, 2200);
+    if (plainClickCountRef.current >= 2) {
+      plainClickCountRef.current = 0;
+      triggerEditNudge();
+    }
+  };
+
+  const handleAnnotatedDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, a")) return;
+    plainClickCountRef.current = 0;
+    triggerEditNudge();
+  };
+
+  useEffect(() => {
+    return () => {
+      if (clickResetTimerRef.current) {
+        window.clearTimeout(clickResetTimerRef.current);
+      }
+      if (nudgeTimerRef.current) {
+        window.clearTimeout(nudgeTimerRef.current);
+      }
+    };
+  }, []);
 
   const allPii = useMemo(() => maskPii(rawText), [rawText]);
   const piiPreview = useMemo(
@@ -404,24 +452,49 @@ export function XRaySourcePane({
           </div>
 
           {compiledBrief && (
-            <Button
-              type="button"
-              variant="glass"
-              size="small"
-              onClick={() => onToggleEditRaw(!isEditingRaw)}
-            >
-              {isEditingRaw ? (
-                <>
-                  <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  <span>Highlights</span>
-                </>
-              ) : (
-                <>
-                  <Edit3 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  <span>Edit</span>
-                </>
+            <div className="relative">
+              <div
+                className={`rounded-full transition-shadow duration-200 ${
+                  editNudge && !isEditingRaw
+                    ? "animate-pulse ring-2 ring-[var(--accent-primary)] ring-offset-2 ring-offset-surface"
+                    : ""
+                }`}
+              >
+                <Button
+                  type="button"
+                  variant="glass"
+                  size="small"
+                  onClick={() => {
+                    setEditNudge(false);
+                    onToggleEditRaw(!isEditingRaw);
+                  }}
+                >
+                  {isEditingRaw ? (
+                    <>
+                      <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      <span>Highlights</span>
+                    </>
+                  ) : (
+                    <>
+                      <Edit3 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      <span>Edit</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+              {editNudge && !isEditingRaw && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditNudge(false);
+                    onToggleEditRaw(true);
+                  }}
+                  className="absolute right-0 top-full z-30 mt-2 whitespace-nowrap rounded-lg border border-strong bg-accent px-2.5 py-1.5 text-[11px] font-medium text-accent-ink shadow-lg transition hover:opacity-90"
+                >
+                  Click Edit to modify text
+                </button>
               )}
-            </Button>
+            </div>
           )}
         </div>
       </div>
@@ -579,7 +652,11 @@ export function XRaySourcePane({
       <div className="relative flex min-h-0 flex-1 flex-col p-3.5 sm:p-4">
         {showAnnotated && compiledBrief ? (
           <Tooltip.Provider delayDuration={150}>
-            <div className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline/60 bg-subtle/25 p-3.5 pb-28 text-sm leading-7 text-ink lg:pb-3.5">
+            <div
+              onClick={handleAnnotatedClick}
+              onDoubleClick={handleAnnotatedDoubleClick}
+              className="min-h-0 flex-1 cursor-text overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline/60 bg-subtle/25 p-3.5 pb-28 text-sm leading-7 text-ink lg:pb-3.5"
+            >
               {(() => {
                 const text = compiledBrief.sourceText;
                 const nodes: React.ReactNode[] = [];

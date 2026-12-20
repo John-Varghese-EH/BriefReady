@@ -4,8 +4,18 @@ const URL_KEY = "briefready_ext_app_url";
 const BASELINE_KEY = "briefready_ext_baseline_text";
 const THEME_KEY = "briefready_ext_theme";
 
-const SAMPLE_BRIEF =
-  "Hi! Need a dynamic website for our bakery with online ordering, Razorpay checkout, and mobile friendly UI by next month. You handle text and photos. Primary #D95D39, font-family: Plus Jakarta Sans. Budget around 45000 rupees. Contact: hello@crumb.in or +91 98450 12345.";
+const SAMPLE_BRIEF = `Hi, we run Aurora Weddings and want a clean, sleek, dynamic website showcasing our planning and decor work with full creative flexibility to win clients. Need it in the next 3 days (by December 23) plus iOS and Android apps. Budget is around ₹25,000.
+
+UI: Hero Payout Card, Upcoming Activity Feed, Edge-to-Edge Photo Carousel.
+Colors: Primary #D95D39, Pressed #B84726, Accent #1E4D3B, Surface #F8F7F4, Success #16A34A.
+Fonts: Plus Jakarta Sans (Bold 700), Inter (Regular 400).
+Features: fast login, real-time booking alerts, earnings dashboard, Razorpay checkout.
+Assets draft at https://figma.com/file/aurora-v1, logos coming this week.
+
+Contact: Aarav Mehta
+Phone: +91 98765 43210
+Email: aarav@auroraweddings.in
+Address: 42 MG Road, Indiranagar, Bengaluru 560038`;
 
 const VAGUE_RULES = [
   { term: "modern", reason: "Subjective visual term without reference links." },
