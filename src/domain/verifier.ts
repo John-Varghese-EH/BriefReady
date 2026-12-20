@@ -479,7 +479,7 @@ export function buildOfflineDeterministicBrief(
   const lexicalMatches = scanAmbiguities(sourceText, customRiskTerms);
   const items: VerifiedBriefItem[] = [];
 
-  // 1. Deliverables (artifact, platform, explicit page/screen count in same clause)
+  // 1. Deliverables (artifact, platform, explicit page/screen count directly modifying this deliverable)
   const deliverableMatch =
     /\b(?:\d+-page\s+)?(?:website|web app|mobile app|android app|ios app|landing page|e-?commerce store|marketplace|dashboard|portal|redesign|site)\b/i.exec(
       sourceText
@@ -488,12 +488,32 @@ export function buildOfflineDeterministicBrief(
     if (!deliverableMatch) return null;
     const matchStart = deliverableMatch.index;
     const matchEnd = matchStart + deliverableMatch[0].length;
-    const clauseBeforeRaw = sourceText.slice(Math.max(0, matchStart - 40), matchStart);
-    const clauseAfterRaw = sourceText.slice(matchEnd, Math.min(sourceText.length, matchEnd + 40));
-    const clauseBefore = clauseBeforeRaw.split(/[.!?\n]/).pop() ?? "";
-    const clauseAfter = clauseAfterRaw.split(/[.!?\n]/)[0] ?? "";
+    const clauseBeforeRaw = sourceText.slice(Math.max(0, matchStart - 32), matchStart);
+    const clauseAfterRaw = sourceText.slice(matchEnd, Math.min(sourceText.length, matchEnd + 36));
+    const clauseBefore = clauseBeforeRaw.split(/[.!?\n;:,]/).pop() ?? "";
+    const clauseAfter = clauseAfterRaw.split(/[.!?\n;:,]/)[0] ?? "";
+    const escapedDeliverable = deliverableMatch[0].replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&"
+    );
     const localClause = `${clauseBefore}${deliverableMatch[0]}${clauseAfter}`;
-    return /\b(\d+)\s+(?:pages?|screens?|views?)\b/i.exec(localClause);
+    const afterRe = new RegExp(
+      `${escapedDeliverable}\\s+(?:with|of|having|including|featuring|containing)?\\s*(?:about|around|roughly)?\\s*(\\d+\\s+(?:pages?|screens?|views?))\\b`,
+      "i"
+    );
+    const afterMatch = afterRe.exec(localClause);
+    if (afterMatch) {
+      return [afterMatch[1]] as unknown as RegExpExecArray;
+    }
+    const beforeRe = new RegExp(
+      `\\b(\\d+\\s+(?:pages?|screens?|views?))\\s+${escapedDeliverable}`,
+      "i"
+    );
+    const beforeMatch = beforeRe.exec(localClause);
+    if (beforeMatch) {
+      return [beforeMatch[1]] as unknown as RegExpExecArray;
+    }
+    return null;
   })();
   const platformMatch = /\b(?:ios and android|android and ios|web and mobile|ios|android)\b/i.exec(
     sourceText
@@ -1129,6 +1149,7 @@ export function applyManualOverride(
   const { score, pillars } = computeReadinessScore(updatedItems);
   const existingChecklist =
     brief.checklist ?? buildDeliverablesChecklist(brief.items);
+  const previousItem = brief.items.find((i) => i.id === itemId);
   const updatedItem = updatedItems.find((i) => i.id === itemId);
   const updatedChecklist: DeliverableChecklistItem[] = existingChecklist.map(
     (chk) => {
@@ -1136,13 +1157,28 @@ export function applyManualOverride(
       const isResolved =
         updatedItem.status === "confirmed" ||
         updatedItem.status === "user_confirmed";
+
+      // Detect legacy user-edited titles when isTitleEdited flag is absent (undefined)
+      const prevGeneratedTitles = previousItem
+        ? new Set([
+            `${previousItem.label}: ${previousItem.claim}`,
+            `${previousItem.label}: To be confirmed`,
+          ])
+        : new Set<string>();
+      const wasEditedTitle =
+        chk.isTitleEdited === true ||
+        (chk.isTitleEdited === undefined &&
+          previousItem !== undefined &&
+          !prevGeneratedTitles.has(chk.title));
+
       return {
         ...chk,
-        title: chk.isTitleEdited
+        title: wasEditedTitle
           ? chk.title
           : isResolved
             ? `${updatedItem.label}: ${updatedItem.claim}`
             : `${updatedItem.label}: To be confirmed`,
+        isTitleEdited: wasEditedTitle ? true : chk.isTitleEdited,
         status:
           chk.status === "done" && isResolved
             ? "done"
@@ -1220,15 +1256,18 @@ export function toggleChecklistItemDone(
       source.status === "confirmed" ||
       source.status === "user_confirmed";
 
-    // Prevent blocked / unresolved items from being marked as completed
+    // Always allow unchecking an existing done item (resetting to blocked if source is unresolved)
+    if (chk.status === "done") {
+      changed = true;
+      return { ...chk, status: isResolved ? "confirmed" : "blocked" };
+    }
+
+    // Prevent blocked / unresolved items from transitioning to done
     if (chk.status === "blocked" || !isResolved) {
       return chk;
     }
 
     changed = true;
-    if (chk.status === "done") {
-      return { ...chk, status: "confirmed" };
-    }
     return { ...chk, status: "done" };
   });
   return changed ? { ...brief, checklist: nextChecklist } : brief;

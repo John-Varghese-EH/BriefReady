@@ -199,3 +199,37 @@ export function remapSpanToOriginal(
     end: mapMaskedPosToOriginal(maskedEnd, replacements, true),
   };
 }
+
+function mapOriginalPosToMasked(
+  pos: number,
+  replacements: PiiReplacement[],
+  isEnd: boolean
+): number {
+  let delta = 0;
+  for (const rep of replacements) {
+    if (pos < rep.originalStart) {
+      return pos + delta;
+    }
+    if (pos >= rep.originalStart && pos <= rep.originalEnd) {
+      if (pos === rep.originalStart) return rep.maskedStart;
+      if (pos === rep.originalEnd) return rep.maskedEnd;
+      return isEnd ? rep.maskedEnd : rep.maskedStart;
+    }
+    delta += rep.token.length - rep.original.length;
+  }
+  return pos + delta;
+}
+
+export function remapSpanToMasked(
+  originalStart: number,
+  originalEnd: number,
+  replacements: PiiReplacement[]
+): { start: number; end: number } {
+  if (replacements.length === 0) {
+    return { start: originalStart, end: originalEnd };
+  }
+  return {
+    start: mapOriginalPosToMasked(originalStart, replacements, false),
+    end: mapOriginalPosToMasked(originalEnd, replacements, true),
+  };
+}

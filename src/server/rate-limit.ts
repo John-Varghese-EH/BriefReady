@@ -91,37 +91,72 @@ function parseValidIp(candidate: string | null | undefined): string | null {
   return isIP(cleaned) !== 0 ? cleaned : null;
 }
 
-/**
- * Extracts client IP preferring trusted platform ingress headers
- * (Vercel, Cloudflare, Fly.io) over client-spoofable forwarding headers.
- */
-export function extractClientIp(headers: Headers): string {
-  // 1. Trusted platform ingress headers injected at the edge (cannot be forged by clients behind the edge)
-  const trustedHeaders = [
-    "x-vercel-forwarded-for",
-    "cf-connecting-ip",
-    "fly-client-ip",
-  ];
-  for (const name of trustedHeaders) {
-    const raw = headers.get(name);
-    if (!raw) continue;
-    const first = parseValidIp(raw.split(",")[0]);
-    if (first) return first;
-  }
+export interface ClientIpTrustConfig {
+  vercel?: boolean;
+  cloudflare?: boolean;
+  fly?: boolean;
+  trustProxy?: boolean;
+  trustedHeader?: string | null;
+}
 
-  // 2. Fallback for reverse proxies: prefer the rightmost proxy-appended entry in x-forwarded-for
-  const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) {
-    const parts = forwarded.split(",").map((p) => p.trim()).filter(Boolean);
-    for (let i = parts.length - 1; i >= 0; i--) {
-      const valid = parseValidIp(parts[i]);
-      if (valid) return valid;
+function getRuntimeTrustConfig(): ClientIpTrustConfig {
+  return {
+    vercel: process.env.VERCEL === "1",
+    cloudflare: process.env.CF_PAGES === "1" || process.env.TRUST_CLOUDFLARE === "true",
+    fly: Boolean(process.env.FLY_APP_NAME),
+    trustProxy: process.env.TRUST_PROXY === "true" || process.env.VERCEL === "1",
+    trustedHeader: process.env.TRUSTED_PROXY_HEADER?.trim().toLowerCase() || null,
+  };
+}
+
+/**
+ * Extracts client IP ONLY from headers guaranteed to be overwritten by the active
+ * deployment ingress or explicitly configured trusted proxy. Unverified forwarding
+ * headers and unconfigured x-real-ip are ignored to prevent rate-limit evasion.
+ */
+export function extractClientIp(
+  headers: Headers,
+  config: ClientIpTrustConfig = getRuntimeTrustConfig()
+): string {
+  // 1. Explicitly configured single trusted header (e.g. Nginx x-real-ip)
+  if (config.trustedHeader) {
+    const raw = headers.get(config.trustedHeader);
+    if (raw) {
+      const candidate = parseValidIp(raw.split(",")[0]);
+      if (candidate) return candidate;
     }
   }
 
-  const realIp = parseValidIp(headers.get("x-real-ip"));
-  if (realIp) return realIp;
+  // 2. Platform-verified ingress headers (only trusted when actually running on that platform)
+  if (config.vercel) {
+    const raw = headers.get("x-vercel-forwarded-for");
+    if (raw) {
+      const first = parseValidIp(raw.split(",")[0]);
+      if (first) return first;
+    }
+  }
+  if (config.cloudflare) {
+    const cf = parseValidIp(headers.get("cf-connecting-ip"));
+    if (cf) return cf;
+  }
+  if (config.fly) {
+    const fly = parseValidIp(headers.get("fly-client-ip"));
+    if (fly) return fly;
+  }
 
+  // 3. Trusted reverse proxy fallback: use rightmost proxy-appended x-forwarded-for entry
+  if (config.trustProxy) {
+    const forwarded = headers.get("x-forwarded-for");
+    if (forwarded) {
+      const parts = forwarded.split(",").map((p) => p.trim()).filter(Boolean);
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const valid = parseValidIp(parts[i]);
+        if (valid) return valid;
+      }
+    }
+  }
+
+  // Never trust arbitrary client-supplied x-real-ip or platform headers on direct paths
   return "anonymous";
 }
 
