@@ -84,7 +84,30 @@ export function XRaySourcePane({
     rawTextRef.current = rawText;
   }, [rawText]);
   const [piiReviewOpen, setPiiReviewOpen] = useState(false);
+  const [samplesOpen, setSamplesOpen] = useState(false);
+  const samplesMenuRef = useRef<HTMLDivElement>(null);
   const [editNudge, setEditNudge] = useState(false);
+
+  useEffect(() => {
+    if (!samplesOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        samplesMenuRef.current &&
+        !samplesMenuRef.current.contains(e.target as Node)
+      ) {
+        setSamplesOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSamplesOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [samplesOpen]);
   const plainClickCountRef = useRef(0);
   const clickResetTimerRef = useRef<number | null>(null);
   const nudgeTimerRef = useRef<number | null>(null);
@@ -499,31 +522,74 @@ export function XRaySourcePane({
         </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-hairline bg-subtle/60 px-3 py-2 sm:px-4 sm:py-2.5">
-        <span className="mr-0.5 text-[10px] font-medium uppercase tracking-wider text-ink-muted sm:mr-1 sm:text-[11px]">
-          Samples:
-        </span>
-        {SAMPLE_BRIEFS.map((sample) => (
+      <div className="flex shrink-0 items-center gap-2 border-b border-hairline bg-subtle/60 px-3 py-2 sm:px-4 sm:py-2.5">
+        <div ref={samplesMenuRef} className="relative min-w-0">
           <button
-            key={sample.id}
             type="button"
-            onClick={() => {
-              onChangeText(sample.text);
-              onToggleEditRaw(true);
-            }}
-            className="tactile-btn rounded-md border border-hairline bg-surface px-2 py-1 text-[11px] text-ink hover:border-strong sm:px-2.5 sm:text-xs focus-visible:ring-2 focus-visible:ring-accent"
+            aria-expanded={samplesOpen}
+            aria-haspopup="menu"
+            onClick={() => setSamplesOpen((prev) => !prev)}
+            className="tactile-btn inline-flex max-w-full items-center gap-1.5 rounded-md border border-hairline bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:border-strong sm:text-xs focus-visible:ring-2 focus-visible:ring-accent"
           >
-            {sample.label}
+            <span className="text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+              Samples:
+            </span>
+            <span className="truncate">
+              {SAMPLE_BRIEFS.find((s) => s.text === rawText)?.label ??
+                "Choose sample"}
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-ink-secondary transition-transform duration-150 ${
+                samplesOpen ? "rotate-180" : ""
+              }`}
+              strokeWidth={1.6}
+            />
           </button>
-        ))}
+
+          {samplesOpen && (
+            <div
+              role="menu"
+              aria-label="Sample client briefs"
+              className="absolute left-0 z-30 mt-1.5 w-60 rounded-xl border border-hairline bg-surface p-1.5 shadow-lg squircle-card"
+            >
+              {SAMPLE_BRIEFS.map((sample) => {
+                const isSelected = sample.text === rawText;
+                return (
+                  <button
+                    key={sample.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onChangeText(sample.text);
+                      onToggleEditRaw(true);
+                      setSamplesOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                      isSelected
+                        ? "bg-subtle font-medium text-ink"
+                        : "text-ink-secondary hover:bg-subtle/70 hover:text-ink"
+                    }`}
+                  >
+                    <span className="truncate">{sample.label}</span>
+                    {isSelected && (
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#10B981]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           onClick={onOpenImport}
-          className="tactile-btn inline-flex items-center gap-1.5 rounded-md border border-strong bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:border-ink-muted sm:px-2.5 sm:text-xs focus-visible:ring-2 focus-visible:ring-accent"
+          className="tactile-btn inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-strong bg-surface px-2 py-1 text-[11px] font-medium text-ink hover:border-ink-muted sm:px-2.5 sm:text-xs focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <Archive className="h-3 w-3 text-ink-secondary" strokeWidth={1.5} />
-          Import .zip / .txt
+          <Archive className="h-3 w-3 shrink-0 text-ink-secondary" strokeWidth={1.5} />
+          <span>Import .zip / .txt</span>
         </button>
+
         {rawText.length > 0 && (
           <button
             type="button"
@@ -531,7 +597,7 @@ export function XRaySourcePane({
               onChangeText("");
               onToggleEditRaw(true);
             }}
-            className="ml-auto text-xs text-ink-muted transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+            className="ml-auto shrink-0 whitespace-nowrap text-xs text-ink-muted transition hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
           >
             Clear
           </button>
