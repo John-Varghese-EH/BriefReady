@@ -472,34 +472,19 @@ export function buildOfflineDeterministicBrief(
     });
   }
 
-  // 2. Features & Integrations (keep both distinct capabilities and named third-party tools)
-  const seenTerms = new Set<string>();
-  const featureMatches = lexicalMatches.filter((m) => {
-    if (m.category !== "hidden_complexity") return false;
-    const key = m.term.toLowerCase();
-    if (seenTerms.has(key)) return false;
-    seenTerms.add(key);
-    return true;
-  });
-  const integrationMatches = Array.from(
-    sourceText.matchAll(
-      /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp)\b/gi
-    )
+  // 2. Features & Integrations (collect up to 2 distinct capabilities)
+  const featureMatches = lexicalMatches.filter(
+    (m) => m.category === "hidden_complexity"
   );
-  const uniqueIntegrations: Array<{ name: string; index: number }> = [];
-  const seenIntegrations = new Set<string>();
-  for (const m of integrationMatches) {
-    const key = m[0].toLowerCase();
-    if (!seenIntegrations.has(key) && m.index !== undefined) {
-      seenIntegrations.add(key);
-      uniqueIntegrations.push({ name: m[0], index: m.index });
-    }
-  }
+  const integrationMatch =
+    /\b(?:razorpay|stripe|whatsapp|figma|erp|crm|shopify|wordpress)\b/i.exec(
+      sourceText
+    );
 
   if (featureMatches.length > 0) {
     const first = featureMatches[0];
     const extraTerms = featureMatches
-      .slice(1, 5)
+      .slice(1, 4)
       .map((m) => m.term)
       .join(", ");
     items.push({
@@ -515,39 +500,31 @@ export function buildOfflineDeterministicBrief(
       riskNote: first.riskReason,
       downgradedFromAi: false,
     });
-  }
-
-  if (uniqueIntegrations.length > 0) {
-    const primary = uniqueIntegrations[0];
-    const allNames = uniqueIntegrations.map((i) => i.name).join(", ");
+  } else if (integrationMatch) {
     items.push({
       id: "det-features-int",
       pillar: "features",
-      label: "Third-Party Integrations",
-      claim:
-        uniqueIntegrations.length > 1
-          ? `References integrations: ${allNames} (API keys, webhooks, and sandbox scope unconfirmed).`
-          : `Mentions ${primary.name} integration (API scope and account ownership unconfirmed).`,
+      label: "Referenced Integration",
+      claim: `Mentions ${integrationMatch[0]} integration (API scope unconfirmed).`,
       status: "unclear",
-      verbatimQuote: primary.name,
+      verbatimQuote: integrationMatch[0],
       quoteSpan: {
-        start: primary.index,
-        end: primary.index + primary.name.length,
+        start: integrationMatch.index,
+        end: integrationMatch.index + integrationMatch[0].length,
       },
-      riskNote:
-        "Third-party tools named without confirming sandbox credentials, billing account owner, or webhook error handling.",
+      riskNote: "Third-party tool named without sandbox credentials or flow rules.",
       downgradedFromAi: false,
     });
   }
 
   // 3. Content & Asset Ownership
   const ownershipPhraseMatch =
-    /\b(?:you handle [^.!?\n]+|we have (?:a |an )?(?:figma|assets?|design|brand) [^.!?\n]+|can share logos[^.!?\n]*|client provides [^.!?\n]+)\b/i.exec(
+    /\b(?:you handle [^.!?\n]+|we have a figma [^.!?\n]+|can share logos[^.!?\n]*|client provides [^.!?\n]+)\b/i.exec(
       sourceText
     );
   const ownershipLex = lexicalMatches.find((m) => m.category === "ownership");
   if (ownershipPhraseMatch) {
-    const isClientProvided = /figma|assets?|design|brand|logos|client provides/i.test(
+    const isClientProvided = /figma|logos|client provides/i.test(
       ownershipPhraseMatch[0]
     );
     items.push({
@@ -582,78 +559,32 @@ export function buildOfflineDeterministicBrief(
     });
   }
 
-  // 4. Constraints (Budget: prefix/suffix currencies, ranges, shorthand k/lakh/crore, rates, and contextual budgets)
-  const UNIT = "(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)";
-  const CUR_PREFIX = "(?:₹|\\$|€|£|rs\\.?|inr|usd|eur|gbp)";
-  const CUR_SUFFIX =
-    "(?:rupees|rupee|rs\\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp|\\/-)";
-  const NUM = "\\d[\\d,]*(?:\\.\\d+)?";
-  const RATE = "(?:\\s?(?:\\/\\s*(?:hr|hour|mo|month|wk|week|project)|per\\s+(?:hour|month|week)))?";
-
-  const budgetPatterns = [
-    // Ranges with currency/unit (e.g. "25k to 40k", "₹25,000 - ₹50,000", "2-3 lakhs", "$1,000-$2,500")
-    new RegExp(
-      `(?:${CUR_PREFIX}\\s?)?${NUM}\\s?${UNIT}?\\s*(?:-|to)\\s*(?:${CUR_PREFIX}\\s?)?${NUM}\\s?(?:${UNIT}\\s*)?(?:${CUR_SUFFIX})?${RATE}`,
-      "i"
-    ),
-    // Prefix currency (e.g. "₹45,000", "Rs. 25,000", "$1.5k/month", "INR 2 lakhs")
-    new RegExp(`${CUR_PREFIX}\\s?${NUM}(?:\\s?${UNIT})?${RATE}`, "i"),
-    // Suffix currency or shorthand unit (e.g. "25000 rupees", "25k rs", "2 lakhs", "45,000/-", "50k")
-    new RegExp(`\\b${NUM}\\s?(?:${UNIT}\\s*)?${CUR_SUFFIX}${RATE}`, "i"),
-    new RegExp(`\\b${NUM}\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand)\\b${RATE}`, "i"),
-    // Contextual bare budget (e.g. "budget is 25000", "budget: 50k", "max budget 30,000")
-    new RegExp(
-      `\\b(?:budget|price|cost|spend|cap)(?:\\s+(?:is|around|roughly|approx(?:imately)?|of|under|max|up to))?\\s*[:=]?\\s*${NUM}(?:\\s?${UNIT})?${RATE}`,
-      "i"
-    ),
-  ];
-
-  // Ensure the range regex only matches when a currency or unit is actually present
-  const rangeHasCurrencyOrUnit = (s: string) =>
-    new RegExp(`${CUR_PREFIX}|${CUR_SUFFIX}|\\b${UNIT}\\b`, "i").test(s);
-
-  let budgetMatch: RegExpExecArray | null = null;
-  for (let i = 0; i < budgetPatterns.length; i++) {
-    const m = budgetPatterns[i].exec(sourceText);
-    if (m) {
-      if (i === 0 && !rangeHasCurrencyOrUnit(m[0])) continue;
-      budgetMatch = m;
-      break;
-    }
-  }
-
+  // 4. Constraints (Budget)
+  const budgetMatch = /(?:₹|\$|€|INR|USD)\s?[\d,]+(?:\s?(?:k|K|lakh|lakhs))?/i.exec(
+    sourceText
+  );
   if (budgetMatch) {
-    const rawBudget = budgetMatch[0].trim();
-    const prefixStart = Math.max(0, budgetMatch.index - 20);
-    const prefix = sourceText.slice(prefixStart, budgetMatch.index);
-    const isApprox =
-      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up to|under|max)\s*$/i.test(
-        prefix
-      ) || /\b(?:to|-)\b/i.test(rawBudget);
     items.push({
       id: "det-constraints",
       pillar: "constraints",
       label: "Stated Budget",
-      claim: `Budget reference: ${rawBudget}`,
-      status: isApprox ? "unclear" : "confirmed",
-      verbatimQuote: rawBudget,
+      claim: `Budget reference: ${budgetMatch[0]}`,
+      status: "confirmed",
+      verbatimQuote: budgetMatch[0],
       quoteSpan: {
         start: budgetMatch.index,
         end: budgetMatch.index + budgetMatch[0].length,
       },
-      riskNote: isApprox
-        ? "Budget is stated as an approximate figure or range without confirming tax, hosting, or hard cap."
-        : null,
+      riskNote: null,
       downgradedFromAi: false,
     });
   }
 
-  // 5. Exact Deadline & Relative Urgency (flag conflicting urgency even if a date is given)
+  // 5. Exact Deadline
   const exactDateMatch =
     /\b(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s+\d{4})?|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2})\b/i.exec(
       sourceText
     );
-  const urgencyMatch = lexicalMatches.find((m) => m.category === "urgency");
   if (exactDateMatch) {
     items.push({
       id: "det-deadline",
@@ -669,25 +600,27 @@ export function buildOfflineDeterministicBrief(
       riskNote: null,
       downgradedFromAi: false,
     });
-  } else if (urgencyMatch) {
-    items.push({
-      id: "det-deadline-vague",
-      pillar: "exact_deadline",
-      label: "Target Launch Date",
-      claim: `Relative timeline: "${urgencyMatch.term}" (no calendar date).`,
-      status: "unclear",
-      verbatimQuote: urgencyMatch.term,
-      quoteSpan: { start: urgencyMatch.start, end: urgencyMatch.end },
-      riskNote: urgencyMatch.riskReason,
-      downgradedFromAi: false,
-    });
+  } else {
+    const urgencyMatch = lexicalMatches.find((m) => m.category === "urgency");
+    if (urgencyMatch) {
+      items.push({
+        id: "det-deadline-vague",
+        pillar: "exact_deadline",
+        label: "Target Launch Date",
+        claim: `Relative timeline: "${urgencyMatch.term}" (no calendar date).`,
+        status: "unclear",
+        verbatimQuote: urgencyMatch.term,
+        quoteSpan: { start: urgencyMatch.start, end: urgencyMatch.end },
+        riskNote: urgencyMatch.riskReason,
+        downgradedFromAi: false,
+      });
+    }
   }
 
-  // 6. Definition of Done (revisions / QA / sign-off / maintenance)
-  const dodMatch =
-    /\b(?:\d+\s+revisions?|revision rounds?|pass qa|sign-?off|acceptance|warranty|post-launch support|maintenance)\b/i.exec(
-      sourceText
-    );
+  // 6. Definition of Done (revisions / QA / sign-off)
+  const dodMatch = /\b(?:\d+\s+revisions?|revision rounds?|pass qa|sign-?off|acceptance)\b/i.exec(
+    sourceText
+  );
   if (dodMatch) {
     items.push({
       id: "det-dod",
@@ -705,66 +638,12 @@ export function buildOfflineDeterministicBrief(
     });
   }
 
-  // Smarter title derived from company/domain context or primary deliverable
-  const companyMatch =
-    /\b(?:company is called|brand is|project is called|called)\s+([a-z0-9 &]{3,36}?)(?:\s+(?:we|and|that|,|\.|$))/i.exec(
-      sourceText
-    );
-  const cleanCompany = companyMatch?.[1]?.trim();
-  const baseDeliverable = deliverableMatch
-    ? deliverableMatch[0].replace(/\b\w/g, (c) => c.toUpperCase())
-    : "Scope Audit";
-  const projectTitle = cleanCompany
-    ? `${cleanCompany.replace(/\b\w/g, (c) => c.toUpperCase())} ${baseDeliverable} Brief`
-    : deliverableMatch
-      ? `${baseDeliverable} Brief`
-      : "Client Scope Audit";
-
-  // Context-aware questions referencing extracted verbatim receipts
-  const tailoredQuestions = PILLAR_KEYS.map((pillar) => {
-    const base = DEFAULT_PILLAR_QUESTIONS[pillar];
-    if (pillar === "features" && uniqueIntegrations.length > 0) {
-      const names = uniqueIntegrations.map((i) => i.name).join(" and ");
-      return {
-        id: `q-${pillar}`,
-        pillar,
-        priority: "P0" as const,
-        question: `For ${names}, will you provide sandbox/live API credentials and cover any third-party transaction or messaging fees?`,
-        rationale: `Named integration (${names}) lacks account ownership and scope boundaries.`,
-      };
-    }
-    if (pillar === "exact_deadline" && exactDateMatch && urgencyMatch) {
-      return {
-        id: `q-${pillar}`,
-        pillar,
-        priority: "P0" as const,
-        question: `You mentioned both "${urgencyMatch.term}" and "${exactDateMatch[0]}". Which single calendar date is the hard launch deadline, and is it dependent on asset delivery?`,
-        rationale: "Multiple timeline phrases appear in the message.",
-      };
-    }
-    if (pillar === "constraints" && budgetMatch) {
-      return {
-        id: `q-${pillar}`,
-        pillar,
-        priority: "P0" as const,
-        question: `Does your stated budget of "${budgetMatch[0].trim()}" include taxes, hosting/domain costs, and third-party API fees?`,
-        rationale: "Stated budget needs clear inclusions and cap confirmation before quoting.",
-      };
-    }
-    return {
-      id: `q-${pillar}`,
-      pillar,
-      ...base,
-    };
-  });
-
-  const confirmedCount = items.filter((i) => i.status === "confirmed").length;
-  const unclearCount = items.filter((i) => i.status === "unclear").length;
-  const summary = `Parsed ${items.length} grounded scope items (${confirmedCount} confirmed, ${unclearCount} unclear) and flagged ${lexicalMatches.length} risk phrases across 6 pillars.`;
-
   const extraction: BriefExtraction = {
-    projectTitle,
-    summary,
+    projectTitle: deliverableMatch
+      ? `${deliverableMatch[0].replace(/\b\w/g, (c) => c.toUpperCase())} Brief`
+      : "Client Scope Audit",
+    summary:
+      "Quote-grounded scope audit completed. Unconfirmed fields remain locked as To be confirmed.",
     items: items.map((item) => ({
       id: item.id,
       pillar: item.pillar,
@@ -774,7 +653,11 @@ export function buildOfflineDeterministicBrief(
       verbatimQuote: item.verbatimQuote,
       riskNote: item.riskNote,
     })),
-    questions: tailoredQuestions,
+    questions: PILLAR_KEYS.map((pillar) => ({
+      id: `q-${pillar}`,
+      pillar,
+      ...DEFAULT_PILLAR_QUESTIONS[pillar],
+    })),
   };
 
   return verifyAndCompileBrief({

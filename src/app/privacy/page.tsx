@@ -53,19 +53,19 @@ export default function PrivacyPage() {
         </p>
         <ul className="mt-2">
           <li>
-            <code>briefready:prefs:v1</code>: Workspace preferences, scope
+            <code>briefready:prefs:v1</code> — Workspace preferences, scope
             profile, custom red-flag terms, and webhook URLs you save.
           </li>
           <li>
-            <code>briefready:drafts:v1</code>: Up to 8 recent audited briefs
+            <code>briefready:drafts:v1</code> — Up to 8 recent audited briefs
             when Auto-Save Drafts is enabled.
           </li>
           <li>
-            <code>briefready:byok:v1</code>: Stored only if you explicitly
+            <code>briefready:byok:v1</code> — Stored only if you explicitly
             check &ldquo;Remember key in browser localStorage&rdquo;.
           </li>
           <li>
-            <code>briefready:theme:v1</code>: Your Light / Dark / System theme
+            <code>briefready:theme:v1</code> — Your Light / Dark / System theme
             selection.
           </li>
         </ul>

@@ -32,7 +32,7 @@ export default function DisclaimerPage() {
       <section>
         <h2>2. Readiness Scores &amp; Commercial Risk Buffers</h2>
         <p>
-          The <strong>Readiness Score</strong> (0 to 100%), commercial verdict (
+          The <strong>Readiness Score</strong> (0–100%), commercial verdict (
           <em>Safe to Quote</em>, <em>Conditional Estimate Only</em>,{" "}
           <em>Do Not Quote Yet</em>), and recommended contingency buffer
           percentages are heuristic indicators derived from the 6 scope pillars

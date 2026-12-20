@@ -34,21 +34,21 @@ export default function CookiesPage() {
         </p>
         <ul className="mt-2">
           <li>
-            <code>briefready:theme:v1</code>: Stores your chosen theme (
+            <code>briefready:theme:v1</code> — Stores your chosen theme (
             <code>system</code>, <code>light</code>, or <code>dark</code>).
           </li>
           <li>
-            <code>briefready:prefs:v1</code>: Stores workspace defaults (PII
+            <code>briefready:prefs:v1</code> — Stores workspace defaults (PII
             masking toggle, auto-save toggle, default export format, scope
             profile, email signature, custom risk watchlist, and optional
             webhook URLs).
           </li>
           <li>
-            <code>briefready:drafts:v1</code>: Stores up to 8 recent audited
+            <code>briefready:drafts:v1</code> — Stores up to 8 recent audited
             briefs locally when Auto-Save Drafts is enabled.
           </li>
           <li>
-            <code>briefready:byok:v1</code>: Stores your BYOK provider/key{" "}
+            <code>briefready:byok:v1</code> — Stores your BYOK provider/key{" "}
             <strong>only</strong> if you explicitly enable &ldquo;Remember key
             in browser localStorage&rdquo;.
           </li>

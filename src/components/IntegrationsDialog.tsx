@@ -76,7 +76,7 @@ export function IntegrationsDialog({
       selectedQuestionIds,
       preferences.emailSignature
     );
-    const subject = `Quick clarifications before quoting: ${brief.projectTitle}`;
+    const subject = `Quick clarifications before quoting — ${brief.projectTitle}`;
     const body = full.replace(/^Subject:.*\n\n?/, "");
     const url = `mailto:${encodeURIComponent(emailTo.trim())}?subject=${encodeURIComponent(
       subject
@@ -157,7 +157,7 @@ export function IntegrationsDialog({
 
           {!brief ? (
             <div className="mt-5 rounded-xl border border-hairline bg-subtle p-4 text-xs text-ink-secondary">
-              Audit a client message first to enable direct WhatsApp, Email, and Webhook handoffs.
+              Audit a client message first to unlock direct WhatsApp, Email, and Webhook handoffs.
             </div>
           ) : (
             <div className="mt-5 space-y-5">

@@ -16,7 +16,7 @@ export const SAMPLE_BRIEFS: SampleBrief[] = [
     id: "campus-app",
     label: "Campus Event App",
     tag: "Hidden Complexity",
-    text: `Hi team, we want an app like Instagram for college fests, with a simple and sleek UI, fast login, real-time notifications, sponsor analytics dashboard, and Razorpay ticket checkout. Target launch is 15 March 2027. We have a Figma draft at https://figma.com/file/campus-v1 and can share logos this week. Need iOS and Android.`,
+    text: `Hi team, we want an app like Instagram for college fests—simple and sleek UI, fast login, real-time notifications, sponsor analytics dashboard, and Razorpay ticket checkout. Target launch is 15 March 2027. We have a Figma draft at https://figma.com/file/campus-v1 and can share logos this week. Need iOS and Android.`,
   },
   {
     id: "marketplace-trap",
