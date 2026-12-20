@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { getAppUrl } from "@/domain/app-url";
 import { assessCommercialRisk } from "@/domain/estimator";
+import { formatEmailQuestions } from "@/domain/exporters";
 import { SAMPLE_BRIEFS } from "@/domain/samples";
 import { scanAmbiguities } from "@/domain/scanner";
 import { buildOfflineDeterministicBrief } from "@/domain/verifier";
+import { buildSystemInstruction } from "@/server/prompt";
 
 describe("Commercial Risk Assessor & Custom Watchlist", () => {
   it("flags custom studio red-flag terms deterministically", () => {
@@ -21,5 +24,41 @@ describe("Commercial Risk Assessor & Custom Watchlist", () => {
     expect(assessment.verdict).toBe("Do Not Quote Yet");
     expect(assessment.riskLevel).toBe("high");
     expect(assessment.recommendedBufferPct).toBeGreaterThanOrEqual(20);
+  });
+
+  it("includes custom email signature in formatEmailQuestions", () => {
+    const brief = buildOfflineDeterministicBrief(SAMPLE_BRIEFS[0].text);
+    const email = formatEmailQuestions(brief, undefined, "Warmly,\nAlex");
+    expect(email.endsWith("Warmly,\nAlex")).toBe(true);
+  });
+
+  it("forwards customRiskTerms into buildOfflineDeterministicBrief", () => {
+    const brief = buildOfflineDeterministicBrief(
+      "We can pay with equity only for a website.",
+      undefined,
+      ["equity only"]
+    );
+    expect(brief.lexicalMatches.some((m) => m.category === "custom_risk")).toBe(
+      true
+    );
+  });
+
+  it("appends scopeProfile guidance to system instruction when provided", () => {
+    const generalPrompt = buildSystemInstruction("general");
+    const ecomPrompt = buildSystemInstruction("ecommerce");
+    expect(generalPrompt).not.toContain("STUDIO PROFILE");
+    expect(ecomPrompt).toContain("STUDIO PROFILE (E-Commerce)");
+  });
+
+  it("resolves default app URL to http://localhost:3000 when env vars are unset", () => {
+    const prev = process.env.NEXT_PUBLIC_APP_URL;
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    try {
+      if (!process.env.VERCEL_PROJECT_PRODUCTION_URL && !process.env.VERCEL_URL) {
+        expect(getAppUrl()).toBe("http://localhost:3000");
+      }
+    } finally {
+      if (prev !== undefined) process.env.NEXT_PUBLIC_APP_URL = prev;
+    }
   });
 });

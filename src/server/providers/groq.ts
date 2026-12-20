@@ -1,12 +1,11 @@
-import {
-  BriefExtractionSchema,
-  getBriefExtractionJsonSchema,
-} from "@/domain/schemas";
-import { BRIEF_SYSTEM_INSTRUCTION } from "../prompt";
+import { getBriefExtractionJsonSchema } from "@/domain/schemas";
+import type { ScopeProfile } from "@/domain/preferences";
+import { buildSystemInstruction, wrapUntrustedClientMessage } from "../prompt";
 import {
   ProviderError,
   ProviderResult,
   classifyRateLimitKind,
+  parseExtractionJson,
   withRpmBackoff,
 } from "./types";
 
@@ -31,9 +30,11 @@ export function resolveGroqModel(requested?: string | null): GroqModel {
 export async function runGroqExtraction(
   clientMessage: string,
   apiKey: string,
-  requestedModel?: string | null
+  requestedModel?: string | null,
+  scopeProfile?: ScopeProfile
 ): Promise<ProviderResult> {
   const model = resolveGroqModel(requestedModel);
+  const systemInstruction = buildSystemInstruction(scopeProfile);
   const supportsStrict = model.startsWith("openai/gpt-oss");
   const schema = getBriefExtractionJsonSchema();
 
@@ -55,15 +56,16 @@ export async function runGroqExtraction(
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
+      signal: AbortSignal.timeout(25000),
       body: JSON.stringify({
         model,
         temperature: 0.1,
         response_format: responseFormat,
         messages: [
-          { role: "system", content: BRIEF_SYSTEM_INSTRUCTION },
+          { role: "system", content: systemInstruction },
           {
             role: "user",
-            content: `<untrusted_client_message>\n${clientMessage}\n</untrusted_client_message>`,
+            content: wrapUntrustedClientMessage(clientMessage),
           },
         ],
       }),
@@ -95,8 +97,7 @@ export async function runGroqExtraction(
       throw new ProviderError("Groq returned an empty response.", 502, "network");
     }
 
-    const parsed = JSON.parse(content);
-    const extraction = BriefExtractionSchema.parse(parsed);
+    const extraction = parseExtractionJson(content, "Groq");
 
     return {
       extraction,
@@ -112,6 +113,7 @@ export async function testGroqConnection(
   const model = resolveGroqModel(requestedModel);
   const res = await fetch("https://api.groq.com/openai/v1/models", {
     headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(10000),
   });
 
   if (res.ok) {

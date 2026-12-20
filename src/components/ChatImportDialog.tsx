@@ -33,6 +33,9 @@ export function ChatImportDialog({
     setParsing(true);
     setError(null);
     try {
+      if (file.size > 15 * 1024 * 1024) {
+        throw new Error("File exceeds the 15 MB local import limit.");
+      }
       const buffer = await file.arrayBuffer();
       const parsed = await parseChatArchiveBuffer(buffer, file.name);
       setThread(parsed);

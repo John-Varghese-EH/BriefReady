@@ -1,6 +1,36 @@
-import { BriefExtraction } from "@/domain/schemas";
+import { BriefExtraction, BriefExtractionSchema } from "@/domain/schemas";
 
 export type ProviderId = "gemini" | "groq" | "openrouter";
+
+export function parseProviderId(raw: string | null | undefined): ProviderId {
+  const normalized = raw?.trim().toLowerCase();
+  if (normalized === "groq" || normalized === "openrouter") {
+    return normalized;
+  }
+  return "gemini";
+}
+
+export function parseExtractionJson(
+  rawText: string,
+  providerName: string
+): BriefExtraction {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    return BriefExtractionSchema.parse(parsed);
+  } catch {
+    throw new ProviderError(
+      `${providerName} returned an invalid structured response.`,
+      502,
+      "bad_request"
+    );
+  }
+}
 
 export type RateLimitKind = "rpm" | "tpm" | "rpd" | "auth" | "bad_request" | "network";
 

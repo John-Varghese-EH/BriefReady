@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { checkEndpointRateLimit } from "@/server/rate-limit";
+import { resolveAndVerifyPublicHttpsUrl } from "@/server/url-safety";
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, private",
+};
 
 const WebhookRequestSchema = z.object({
   webhookUrl: z.string().url().max(500),
@@ -13,67 +19,39 @@ const WebhookRequestSchema = z.object({
   markdownBrief: z.string().max(16000),
 });
 
-function isSafePublicHttpsUrl(rawUrl: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== "https:") return false;
-
-  const host = parsed.hostname.toLowerCase();
-  if (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "::1" ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal")
-  ) {
-    return false;
-  }
-
-  // Block private IPv4 literals
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    if (
-      a === 10 ||
-      a === 127 ||
-      a === 0 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    ) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
 export async function POST(request: NextRequest) {
+  const rate = await checkEndpointRateLimit(request.headers, "webhook", 15, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Webhook rate limit reached. Please wait a minute and retry." },
+      { status: 429, headers: NO_STORE_HEADERS }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid JSON body." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
   }
 
   const parsed = WebhookRequestSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Invalid webhook payload." },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   const data = parsed.data;
-  if (!isSafePublicHttpsUrl(data.webhookUrl)) {
+  const isSafeTarget = await resolveAndVerifyPublicHttpsUrl(data.webhookUrl);
+  if (!isSafeTarget) {
     return NextResponse.json(
-      { error: "Webhook URL must be a public HTTPS endpoint." },
-      { status: 400 }
+      { error: "Webhook URL must resolve to a public HTTPS endpoint." },
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -124,6 +102,7 @@ export async function POST(request: NextRequest) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(outboundBody),
+      redirect: "error",
       signal: controller.signal,
     });
     clearTimeout(timer);
@@ -131,15 +110,15 @@ export async function POST(request: NextRequest) {
     if (!res.ok) {
       return NextResponse.json(
         { error: `Target webhook returned HTTP ${res.status}.` },
-        { status: 502 }
+        { status: 502, headers: NO_STORE_HEADERS }
       );
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS });
   } catch {
     return NextResponse.json(
-      { error: "Failed to deliver webhook within timeout." },
-      { status: 502 }
+      { error: "Failed to deliver webhook safely within timeout." },
+      { status: 502, headers: NO_STORE_HEADERS }
     );
   }
 }

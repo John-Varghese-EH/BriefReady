@@ -10,6 +10,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import {
   type AppPreferences,
@@ -60,22 +61,15 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [draftPrefs, setDraftPrefs] = useState<AppPreferences>(preferences);
+  const [customTermsInput, setCustomTermsInput] = useState(
+    preferences.customRiskTerms.join(", ")
+  );
   const [draftByok, setDraftByok] = useState<ByokSettings>(byokSettings);
   const [testingKey, setTestingKey] = useState(false);
   const [keyTestResult, setKeyTestResult] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) {
-      setTab(initialTab);
-      setDraftPrefs(preferences);
-      setDraftByok(byokSettings);
-      setKeyTestResult(null);
-    }
-    onOpenChange(nextOpen);
-  };
 
   const handleTestKey = async () => {
     if (draftByok.mode === "demo" || !draftByok.apiKey.trim()) return;
@@ -100,7 +94,11 @@ export function SettingsModal({
   };
 
   const handleSaveAll = () => {
-    onSavePreferences(draftPrefs);
+    const parsedTerms = customTermsInput
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    onSavePreferences({ ...draftPrefs, customRiskTerms: parsedTerms });
     onSaveByok(draftByok);
     onOpenChange(false);
   };
@@ -112,7 +110,7 @@ export function SettingsModal({
   ].filter((u) => u.trim().length > 0).length;
 
   return (
-    <Dialog.Root open={open} onOpenChange={handleOpenChange}>
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45 backdrop-blur-sm" />
         <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-hairline/90 bg-surface/95 text-ink shadow-[0_-16px_50px_-12px_rgba(0,0,0,0.28)] backdrop-blur-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[86vh] sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[24px] sm:shadow-[0_24px_70px_-16px_rgba(0,0,0,0.35)] squircle-card focus:outline-none">
@@ -289,24 +287,45 @@ export function SettingsModal({
                       </div>
 
                       <div className="rounded-xl border border-hairline bg-subtle/40 p-3.5">
-                        <label className="block text-xs font-medium text-ink">
+                        <label
+                          htmlFor="settings-email-signature"
+                          className="block text-xs font-medium text-ink"
+                        >
+                          Default Email Signature
+                        </label>
+                        <p className="mt-0.5 text-[11px] text-ink-secondary">
+                          Appended to client clarification emails and mailto drafts.
+                        </p>
+                        <input
+                          id="settings-email-signature"
+                          type="text"
+                          value={draftPrefs.emailSignature}
+                          onChange={(e) =>
+                            setDraftPrefs({
+                              ...draftPrefs,
+                              emailSignature: e.target.value,
+                            })
+                          }
+                          placeholder="Best regards,"
+                          className="mt-2 w-full rounded-lg border border-strong bg-surface px-3 py-1.5 text-xs text-ink"
+                        />
+                      </div>
+
+                      <div className="rounded-xl border border-hairline bg-subtle/40 p-3.5">
+                        <label
+                          htmlFor="settings-custom-terms"
+                          className="block text-xs font-medium text-ink"
+                        >
                           Custom Red-Flag Watchlist (comma-separated)
                         </label>
                         <p className="mt-0.5 text-[11px] text-ink-secondary">
                           Any matching phrase in a client message is automatically flagged in the X-Ray Lens.
                         </p>
                         <input
+                          id="settings-custom-terms"
                           type="text"
-                          value={draftPrefs.customRiskTerms.join(", ")}
-                          onChange={(e) =>
-                            setDraftPrefs({
-                              ...draftPrefs,
-                              customRiskTerms: e.target.value
-                                .split(",")
-                                .map((t) => t.trim())
-                                .filter(Boolean),
-                            })
-                          }
+                          value={customTermsInput}
+                          onChange={(e) => setCustomTermsInput(e.target.value)}
                           placeholder="equity only, exposure, free sample, quick fix"
                           className="mt-2 w-full rounded-lg border border-strong bg-surface px-3 py-1.5 font-mono text-xs text-ink"
                         />
@@ -565,6 +584,41 @@ export function SettingsModal({
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                       Clear Drafts
                     </button>
+                  </div>
+
+                  <div className="rounded-xl border border-hairline bg-subtle/40 p-4">
+                    <div className="text-xs font-semibold text-ink">
+                      Legal &amp; Compliance Documents
+                    </div>
+                    <p className="mt-1 text-[11px] text-ink-secondary">
+                      Review how BriefReady handles local storage, zero-retention processing, and AI disclaimers.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                      <Link
+                        href="/privacy"
+                        className="rounded-lg border border-hairline bg-surface px-2.5 py-1 font-medium text-ink hover:border-strong"
+                      >
+                        Privacy Policy
+                      </Link>
+                      <Link
+                        href="/terms"
+                        className="rounded-lg border border-hairline bg-surface px-2.5 py-1 font-medium text-ink hover:border-strong"
+                      >
+                        Terms of Service
+                      </Link>
+                      <Link
+                        href="/cookies"
+                        className="rounded-lg border border-hairline bg-surface px-2.5 py-1 font-medium text-ink hover:border-strong"
+                      >
+                        Cookie &amp; Storage Policy
+                      </Link>
+                      <Link
+                        href="/disclaimer"
+                        className="rounded-lg border border-hairline bg-surface px-2.5 py-1 font-medium text-ink hover:border-strong"
+                      >
+                        AI &amp; Quote Disclaimer
+                      </Link>
+                    </div>
                   </div>
                 </div>
               )}

@@ -1,7 +1,7 @@
 "use client";
 
 import { type MotionValue, motionValue } from "motion/react";
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 export const TRAVEL = {
 	type: "spring",
@@ -35,6 +35,20 @@ export const PRESS_SCALE = 1.4;
 export function rubberBand(distance: number, limit: number) {
 	if (distance <= 0 || limit <= 0) return 0;
 	return (1 - 1 / (distance / limit + 1)) * limit;
+}
+
+export function useSafeReducedMotion(): boolean {
+	const [reduced, setReduced] = useState(false);
+
+	useEffect(() => {
+		const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+		const sync = () => setReduced(media.matches);
+		queueMicrotask(sync);
+		media.addEventListener("change", sync);
+		return () => media.removeEventListener("change", sync);
+	}, []);
+
+	return reduced;
 }
 
 export function useDerived<T>(

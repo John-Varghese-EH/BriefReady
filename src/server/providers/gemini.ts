@@ -1,15 +1,12 @@
 import { GoogleGenAI } from "@google/genai";
-import {
-  BriefExtractionSchema,
-  getBriefExtractionJsonSchema,
-} from "@/domain/schemas";
-import {
-  BRIEF_SYSTEM_INSTRUCTION,
-} from "../prompt";
+import { getBriefExtractionJsonSchema } from "@/domain/schemas";
+import type { ScopeProfile } from "@/domain/preferences";
+import { buildSystemInstruction, wrapUntrustedClientMessage } from "../prompt";
 import {
   ProviderError,
   ProviderResult,
   classifyRateLimitKind,
+  parseExtractionJson,
   withRpmBackoff,
 } from "./types";
 
@@ -49,18 +46,20 @@ function extractStatusCode(err: unknown): number {
 export async function runGeminiExtraction(
   clientMessage: string,
   apiKey: string,
-  requestedModel?: string | null
+  requestedModel?: string | null,
+  scopeProfile?: ScopeProfile
 ): Promise<ProviderResult> {
   const model = resolveGeminiModel(requestedModel);
   const client = new GoogleGenAI({ apiKey });
   const schema = getBriefExtractionJsonSchema();
-  const prompt = `<untrusted_client_message>\n${clientMessage}\n</untrusted_client_message>`;
+  const prompt = wrapUntrustedClientMessage(clientMessage);
+  const systemInstruction = buildSystemInstruction(scopeProfile);
 
   return withRpmBackoff(async () => {
     try {
       const interaction = await client.interactions.create({
         model,
-        system_instruction: BRIEF_SYSTEM_INSTRUCTION,
+        system_instruction: systemInstruction,
         input: prompt,
         response_mime_type: "application/json",
         response_format: schema,
@@ -85,8 +84,7 @@ export async function runGeminiExtraction(
         );
       }
 
-      const parsedJson = JSON.parse(rawText);
-      const extraction = BriefExtractionSchema.parse(parsedJson);
+      const extraction = parseExtractionJson(rawText, "Gemini");
 
       return {
         extraction,
