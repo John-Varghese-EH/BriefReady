@@ -232,10 +232,35 @@ export function WorkspaceClient() {
   const [savedDrafts, setSavedDrafts] = useState<SavedDraft[]>([]);
   const draftsMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const rightPaneScrollRef = useRef<HTMLDivElement>(null);
+  const tabsSectionRef = useRef<HTMLDivElement>(null);
   const auditGenerationRef = useRef(0);
   const auditAbortRef = useRef<AbortController | null>(null);
   const draftClearDeleteGenRef = useRef(0);
   const rawTextRef = useRef(rawText);
+
+  const snapToStickyTabsIfScrolledPast = () => {
+    const scroller = rightPaneScrollRef.current;
+    const tabsEl = tabsSectionRef.current;
+    if (scroller && tabsEl) {
+      const stickyOffset = tabsEl.offsetTop;
+      if (scroller.scrollTop > stickyOffset) {
+        scroller.scrollTo({ top: stickyOffset, behavior: "auto" });
+      }
+    }
+  };
+
+  const handleTabChange = (nextTab: string) => {
+    setActiveTab(nextTab);
+    snapToStickyTabsIfScrolledPast();
+  };
+
+  const handleAuditFilterChange = (
+    nextFilter: "all" | "confirmed" | "unclear" | "missing"
+  ) => {
+    setAuditFilter(nextFilter);
+    snapToStickyTabsIfScrolledPast();
+  };
 
   const updateRawText = (nextText: string) => {
     rawTextRef.current = nextText;
@@ -590,6 +615,7 @@ export function WorkspaceClient() {
       setIsEditingRaw(false);
       setActiveTab("audit");
       setMobilePane("audit");
+      rightPaneScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
       persistDraft(
         submittedText,
         restoredBrief,
@@ -774,6 +800,10 @@ export function WorkspaceClient() {
                                   : deriveDefaultSelectedQuestionIds(d.brief)
                               );
                               setIsEditingRaw(false);
+                              rightPaneScrollRef.current?.scrollTo({
+                                top: 0,
+                                behavior: "auto",
+                              });
                             }}
                             className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left text-xs text-ink"
                           >
@@ -879,6 +909,10 @@ export function WorkspaceClient() {
                                   : deriveDefaultSelectedQuestionIds(d.brief)
                               );
                               setIsEditingRaw(false);
+                              rightPaneScrollRef.current?.scrollTo({
+                                top: 0,
+                                behavior: "auto",
+                              });
                             }}
                             className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-xs text-ink hover:bg-subtle"
                           >
@@ -1099,11 +1133,11 @@ export function WorkspaceClient() {
                 </div>
               ) : (
                 <motion.div
-                  key={compiledBrief.projectTitle + compiledBrief.sourceText.length}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                  className="relative flex h-full min-h-0 flex-1 flex-col overflow-y-auto"
+                  ref={rightPaneScrollRef}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="relative flex h-full min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
                 >
                   <div className="shrink-0 border-b border-hairline p-3.5 sm:p-5">
                     {compiledBrief.mode === "offline_deterministic" &&
@@ -1345,16 +1379,17 @@ export function WorkspaceClient() {
                   </div>
 
                   <Tabs.Root
+                    ref={tabsSectionRef}
                     value={activeTab}
-                    onValueChange={setActiveTab}
-                    className="flex flex-col"
+                    onValueChange={handleTabChange}
+                    className="flex min-h-full shrink-0 flex-col"
                   >
-                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface/95 px-3 py-3 backdrop-blur-md sm:px-5">
+                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface/95 px-3 py-2.5 shadow-[0_6px_16px_-10px_rgba(0,0,0,0.22)] backdrop-blur-md sm:px-5">
                       <div className="no-scrollbar overflow-x-auto">
                         <GlassSegmented
                           aria-label="Brief workspace sections"
                           value={activeTab}
-                          onValueChange={setActiveTab}
+                          onValueChange={handleTabChange}
                           height={34}
                           options={[
                             { value: "audit", label: "Scope Audit" },
@@ -1368,12 +1403,12 @@ export function WorkspaceClient() {
                       </div>
 
                       {activeTab === "audit" && (
-                        <div className="no-scrollbar mt-2.5 overflow-x-auto">
+                        <div className="no-scrollbar mt-2 overflow-x-auto">
                           <GlassSegmented
                             aria-label="Filter scope audit items"
                             value={auditFilter}
                             onValueChange={(v) =>
-                              setAuditFilter(
+                              handleAuditFilterChange(
                                 v as "all" | "confirmed" | "unclear" | "missing"
                               )
                             }
@@ -1391,7 +1426,7 @@ export function WorkspaceClient() {
 
                     <Tabs.Content
                       value="audit"
-                      className="space-y-2.5 p-3.5 pb-28 sm:space-y-3 sm:p-5 lg:pb-5"
+                      className="flex-1 space-y-2.5 p-3.5 pb-28 sm:space-y-3 sm:p-5 lg:pb-6"
                     >
 
                       {compiledBrief.items
@@ -1493,7 +1528,7 @@ export function WorkspaceClient() {
                       ))}
                     </Tabs.Content>
 
-                    <Tabs.Content value="brief" className="space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-5">
+                    <Tabs.Content value="brief" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
                       <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
                         <p className="max-w-lg text-xs text-ink-secondary">
                           Unresolved items stay locked as{" "}
@@ -1916,7 +1951,7 @@ export function WorkspaceClient() {
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="export" className="space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-5">
+                    <Tabs.Content value="export" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
                       {(() => {
                         const exportOptions = getExportOptions(
                           compiledBrief,
