@@ -2,10 +2,10 @@
 
 import { Check, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { clearDraftsCoordinated } from "@/domain/draft-storage";
 
-const BRIEFREADY_STORAGE_KEYS = [
+const EXTRA_BRIEFREADY_STORAGE_KEYS = [
   "briefready:prefs:v1",
-  "briefready:drafts:v1",
   "briefready:byok:v1",
   "briefready:theme:v1",
 ];
@@ -15,9 +15,9 @@ export function ClearLocalDataButton() {
 
   const handleClear = async () => {
     try {
-      for (const key of BRIEFREADY_STORAGE_KEYS) {
-        localStorage.removeItem(key);
-      }
+      await clearDraftsCoordinated({
+        extraKeysToRemove: EXTRA_BRIEFREADY_STORAGE_KEYS,
+      });
       if ("caches" in window) {
         const keys = await caches.keys();
         await Promise.all(

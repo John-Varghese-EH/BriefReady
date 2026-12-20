@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  clearDraftsCoordinated,
+  createSavedDraftEntry,
+  readDraftsSnapshot,
+  resetInTabClearMarkerForTest,
+  saveDraftCoordinated,
+} from "@/domain/draft-storage";
+import {
   formatEditableBriefAndChecklist,
   formatMarkdownBrief,
 } from "@/domain/exporters";
@@ -26,7 +33,7 @@ import {
   isValidAudioMagicBytes,
   isValidImageMagicBytes,
 } from "@/server/media-safety";
-import { extractClientIp } from "@/server/rate-limit";
+import { checkEndpointRateLimit, extractClientIp } from "@/server/rate-limit";
 
 const VALID_PILLARS = new Set<string>(PILLAR_KEYS);
 const VALID_CHECKLIST_STATUSES = new Set<string>(["confirmed", "blocked", "done"]);
@@ -238,6 +245,16 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
     expect(budget?.status).toBe("confirmed");
     expect(dod?.status).toBe("confirmed");
 
+    // Direct count modifiers like "exactly 5 pages" should also confirm the deliverable
+    const exactModifierBrief = buildOfflineDeterministicBrief(
+      "Build a website with exactly 5 pages."
+    );
+    const exactDeliv = exactModifierBrief.items.find(
+      (i) => i.pillar === "deliverables"
+    );
+    expect(exactDeliv?.status).toBe("confirmed");
+    expect(exactDeliv?.claim).toContain("5 pages");
+
     expect(brief.questions.some((q) => q.pillar === "exact_deadline")).toBe(false);
     expect(brief.questions.some((q) => q.pillar === "constraints")).toBe(false);
     expect(brief.questions.some((q) => q.pillar === "definition_of_done")).toBe(false);
@@ -305,6 +322,7 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
     const brief = buildOfflineDeterministicBrief(raw);
     brief.items[0].id = "item-founder@secretbakery.in";
     brief.items[0].label = "Brief for founder@secretbakery.in";
+    brief.providerLabel = "Custom Proxy (founder@secretbakery.in)";
     brief.checklist = buildDeliverablesChecklist(brief.items);
     brief.contradictions[0].title = "Conflict for +91 98765 43210";
     brief.contradictions[0].description =
@@ -312,6 +330,7 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
 
     const scrubbed = scrubBriefForSharing(brief);
     expect(scrubbed.items[0].id).not.toContain("founder@secretbakery.in");
+    expect(scrubbed.providerLabel).not.toContain("founder@secretbakery.in");
     expect(scrubbed.checklist?.[0].id).not.toContain("founder@secretbakery.in");
     expect(scrubbed.checklist?.[0].sourceItemId).not.toContain(
       "founder@secretbakery.in"
@@ -327,6 +346,7 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
     expect(decodedJson).not.toContain("98765");
     expect(decodedJson).not.toContain("14 MG Road");
     expect(decoded?.sourceText).toContain("[EMAIL_1]");
+    expect(decoded?.providerLabel).toContain("[EMAIL_1]");
     expect(decoded?.items[0].label).toContain("[EMAIL_1]");
     expect(decoded?.contradictions[0].title).toContain("[PHONE_1]");
     expect(decoded?.contradictions[0].description).toContain("[EMAIL_1]");
@@ -375,6 +395,15 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
           blockerNote: null,
           sourceItemId: unresolvedItem.id,
         },
+        {
+          id: "forged-unlinked-done",
+          pillar: "deliverables",
+          title: "Unlinked non-custom done item",
+          status: "done",
+          blockerNote: null,
+          sourceItemId: null,
+          isCustom: false,
+        },
       ],
       contradictions: [],
       questions: base.questions,
@@ -393,9 +422,12 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
           VALID_PILLARS.has(c.pillar) && VALID_CHECKLIST_STATUSES.has(c.status)
       )
     ).toBe(true);
-    // Forged done status linked to an unresolved source item must be forced back to blocked
+    // Forged done status linked to an unresolved or missing source item must be forced back to blocked
     expect(
       parsed?.checklist?.find((c) => c.id === "forged-done")?.status
+    ).toBe("blocked");
+    expect(
+      parsed?.checklist?.find((c) => c.id === "forged-unlinked-done")?.status
     ).toBe("blocked");
 
     // 2. Crafted link with invalid item pillar must be rejected completely (null)
@@ -403,7 +435,7 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
       version: 1,
       projectTitle: base.projectTitle,
       summary: base.summary,
-      readinessScore: 50,
+      readinessScore: base.readinessScore,
       providerLabel: "Shared",
       sourceText: base.sourceText,
       items: [
@@ -426,6 +458,67 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
       downgradedHallucinations: 0,
     });
     expect(parseShareHash(craftedInvalidItemHash)).toBeNull();
+
+    // 3. Duplicate item IDs, duplicate question IDs, malformed contradictions, mismatched contradiction spans, and impossible pillar scores must all be rejected (null)
+    const dupItemsHash = encodeSnapshot({
+      version: 1,
+      projectTitle: base.projectTitle,
+      summary: base.summary,
+      readinessScore: base.readinessScore,
+      providerLabel: "Shared",
+      sourceText: base.sourceText,
+      items: [base.items[0], { ...base.items[0] }],
+      contradictions: [],
+      questions: base.questions,
+      pillars: base.pillars,
+      lexicalMatches: [],
+      downgradedHallucinations: 0,
+    });
+    expect(parseShareHash(dupItemsHash)).toBeNull();
+
+    const badContradictionSpanHash = encodeSnapshot({
+      version: 1,
+      projectTitle: base.projectTitle,
+      summary: base.summary,
+      readinessScore: base.readinessScore,
+      providerLabel: "Shared",
+      sourceText: base.sourceText,
+      items: base.items,
+      contradictions: [
+        {
+          id: "c1",
+          title: "Forged",
+          description: "Points to wrong text",
+          quoteA: "nonexistent quote",
+          spanA: { start: 0, end: 4 },
+          quoteB: "bakery",
+          spanB: { start: 0, end: 0 },
+        },
+      ],
+      questions: base.questions,
+      pillars: base.pillars,
+      lexicalMatches: [],
+      downgradedHallucinations: 0,
+    });
+    expect(parseShareHash(badContradictionSpanHash)).toBeNull();
+
+    const impossiblePillarHash = encodeSnapshot({
+      version: 1,
+      projectTitle: base.projectTitle,
+      summary: base.summary,
+      readinessScore: 99,
+      providerLabel: "Shared",
+      sourceText: base.sourceText,
+      items: base.items,
+      contradictions: [],
+      questions: base.questions,
+      pillars: base.pillars.map((p, i) =>
+        i === 0 ? { ...p, earned: 999 } : p
+      ),
+      lexicalMatches: [],
+      downgradedHallucinations: 0,
+    });
+    expect(parseShareHash(impossiblePillarHash)).toBeNull();
   });
 
   it("validates PNG, JPEG, GIF, and WebP magic bytes and rejects spoofed image uploads", () => {
@@ -471,7 +564,7 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
     expect(isValidAudioMagicBytes(id3Mp3, "evil.exe", "audio/mpeg")).toBe(false);
   });
 
-  it("only trusts ingress headers explicitly guaranteed by the deployment and ignores spoofed x-real-ip", () => {
+  it("only trusts ingress headers explicitly guaranteed by the deployment and ignores spoofed x-real-ip", async () => {
     const vercelHeaders = new Headers({
       "x-real-ip": "1.2.3.4",
       "x-forwarded-for": "5.6.7.8, 203.0.113.10",
@@ -494,5 +587,69 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
       "x-forwarded-for": "9.9.9.9, 203.0.113.25",
     });
     expect(extractClientIp(directHeaders, {})).toBe("anonymous");
+
+    // Unrelated visitors without trusted ingress must not collide on one shared rate-limit bucket
+    const res1 = await checkEndpointRateLimit(directHeaders, "test-untrusted", 1, 60_000, {
+      trustConfig: {},
+    });
+    const res2 = await checkEndpointRateLimit(directHeaders, "test-untrusted", 1, 60_000, {
+      trustConfig: {},
+    });
+    expect(res1.allowed).toBe(true);
+    expect(res2.allowed).toBe(true);
+
+    // Behind a trusted ingress, per-IP throttling enforces the exact limit
+    const trusted1 = await checkEndpointRateLimit(vercelHeaders, "test-trusted-ip", 1, 60_000, {
+      trustConfig: { vercel: true },
+    });
+    const trusted2 = await checkEndpointRateLimit(vercelHeaders, "test-trusted-ip", 1, 60_000, {
+      trustConfig: { vercel: true },
+    });
+    expect(trusted1.allowed).toBe(true);
+    expect(trusted2.allowed).toBe(false);
+  });
+
+  it("coordinates cross-tab draft saves and prevents cleared drafts from reappearing", async () => {
+    resetInTabClearMarkerForTest();
+    const map = new Map<string, string>();
+    const memoryStorage: Storage = {
+      get length() {
+        return map.size;
+      },
+      clear: () => map.clear(),
+      getItem: (key: string) => map.get(key) ?? null,
+      key: (index: number) => Array.from(map.keys())[index] ?? null,
+      removeItem: (key: string) => {
+        map.delete(key);
+      },
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      },
+    };
+
+    const briefA = buildOfflineDeterministicBrief("Need a bakery website.");
+    const briefB = buildOfflineDeterministicBrief("Need a fitness mobile app.");
+    const entryA = createSavedDraftEntry("Need a bakery website.", briefA);
+    const entryB = createSavedDraftEntry("Need a fitness mobile app.", briefB);
+
+    await Promise.all([
+      saveDraftCoordinated(entryA, memoryStorage),
+      saveDraftCoordinated(entryB, memoryStorage),
+    ]);
+    expect(readDraftsSnapshot(memoryStorage).length).toBe(2);
+
+    // A stale save queued BEFORE a clear must not resurrect cleared drafts
+    const staleEntry = createSavedDraftEntry("Old queued draft", briefA);
+    await clearDraftsCoordinated({}, memoryStorage);
+    await saveDraftCoordinated(staleEntry, memoryStorage);
+    expect(readDraftsSnapshot(memoryStorage).length).toBe(0);
+
+    // A fresh save created AFTER the clear succeeds cleanly
+    const freshEntry = createSavedDraftEntry("Fresh draft after clear", briefB);
+    await saveDraftCoordinated(freshEntry, memoryStorage);
+    expect(readDraftsSnapshot(memoryStorage).length).toBe(1);
+    expect(readDraftsSnapshot(memoryStorage)[0].rawText).toBe(
+      "Fresh draft after clear"
+    );
   });
 });

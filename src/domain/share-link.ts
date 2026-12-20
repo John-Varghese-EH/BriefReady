@@ -1,6 +1,7 @@
 import { maskPii, remapSpanToMasked } from "./pii";
 import {
   PILLAR_KEYS,
+  PILLAR_META,
   type ClientQuestion,
   type EvidenceStatus,
   type PillarKey,
@@ -62,13 +63,16 @@ function validateSharedItems(
   sourceLen: number
 ): VerifiedBriefItem[] | null {
   if (!Array.isArray(rawItems)) return null;
+  const seenIds = new Set<string>();
   const result: VerifiedBriefItem[] = [];
+
   for (const entry of rawItems) {
     if (!entry || typeof entry !== "object") return null;
     const rec = entry as Record<string, unknown>;
     if (
       typeof rec.id !== "string" ||
       !rec.id.trim() ||
+      seenIds.has(rec.id) ||
       typeof rec.pillar !== "string" ||
       !VALID_PILLAR_SET.has(rec.pillar) ||
       typeof rec.label !== "string" ||
@@ -78,6 +82,8 @@ function validateSharedItems(
     ) {
       return null;
     }
+
+    seenIds.add(rec.id);
 
     const quoteSpan =
       rec.quoteSpan === null || rec.quoteSpan === undefined
@@ -105,13 +111,16 @@ function validateSharedItems(
 
 function validateSharedQuestions(rawQuestions: unknown): ClientQuestion[] | null {
   if (!Array.isArray(rawQuestions)) return null;
+  const seenIds = new Set<string>();
   const result: ClientQuestion[] = [];
+
   for (const entry of rawQuestions) {
     if (!entry || typeof entry !== "object") return null;
     const rec = entry as Record<string, unknown>;
     if (
       typeof rec.id !== "string" ||
       !rec.id.trim() ||
+      seenIds.has(rec.id) ||
       (rec.priority !== "P0" && rec.priority !== "P1") ||
       typeof rec.pillar !== "string" ||
       !VALID_PILLAR_SET.has(rec.pillar) ||
@@ -120,6 +129,7 @@ function validateSharedQuestions(rawQuestions: unknown): ClientQuestion[] | null
     ) {
       return null;
     }
+    seenIds.add(rec.id);
     result.push({
       id: rec.id,
       priority: rec.priority,
@@ -133,67 +143,109 @@ function validateSharedQuestions(rawQuestions: unknown): ClientQuestion[] | null
 
 function validateSharedPillars(rawPillars: unknown): PillarScore[] | null {
   if (!Array.isArray(rawPillars)) return null;
+  const seenPillars = new Set<string>();
   const result: PillarScore[] = [];
+  let totalWeight = 0;
+  let totalEarned = 0;
+
   for (const entry of rawPillars) {
     if (!entry || typeof entry !== "object") return null;
     const rec = entry as Record<string, unknown>;
     if (
       typeof rec.pillar !== "string" ||
       !VALID_PILLAR_SET.has(rec.pillar) ||
+      seenPillars.has(rec.pillar) ||
       typeof rec.label !== "string" ||
       typeof rec.weight !== "number" ||
-      !Number.isFinite(rec.weight) ||
+      !Number.isInteger(rec.weight) ||
       typeof rec.earned !== "number" ||
-      !Number.isFinite(rec.earned) ||
+      !Number.isInteger(rec.earned) ||
       typeof rec.status !== "string" ||
       !VALID_EVIDENCE_STATUS.has(rec.status)
     ) {
       return null;
     }
+
+    const pillar = rec.pillar as PillarKey;
+    const expectedWeight = PILLAR_META[pillar].weight;
+    if (
+      rec.weight !== expectedWeight ||
+      rec.earned < 0 ||
+      rec.earned > rec.weight
+    ) {
+      return null;
+    }
+
+    seenPillars.add(pillar);
+    totalWeight += rec.weight;
+    totalEarned += rec.earned;
+
     result.push({
-      pillar: rec.pillar as PillarKey,
+      pillar,
       label: rec.label,
       weight: rec.weight,
       earned: rec.earned,
       status: rec.status as EvidenceStatus,
     });
   }
+
+  if (totalWeight > 100 || totalEarned > 100) {
+    return null;
+  }
+
   return result;
 }
 
 function validateSharedContradictions(
   rawContradictions: unknown,
-  sourceLen: number
-): ContradictionAlert[] {
-  if (!Array.isArray(rawContradictions)) return [];
+  sourceText: string
+): ContradictionAlert[] | null {
+  if (rawContradictions === undefined) return [];
+  if (!Array.isArray(rawContradictions)) return null;
+
+  const seenIds = new Set<string>();
   const result: ContradictionAlert[] = [];
+
   for (const entry of rawContradictions) {
-    if (!entry || typeof entry !== "object") continue;
+    if (!entry || typeof entry !== "object") return null;
     const rec = entry as Record<string, unknown>;
     if (
       typeof rec.id !== "string" ||
       !rec.id.trim() ||
+      seenIds.has(rec.id) ||
       typeof rec.title !== "string" ||
       typeof rec.description !== "string" ||
       typeof rec.quoteA !== "string" ||
-      typeof rec.quoteB !== "string"
+      typeof rec.quoteB !== "string" ||
+      !isValidTextSpan(rec.spanA, sourceText.length) ||
+      !isValidTextSpan(rec.spanB, sourceText.length)
     ) {
-      continue;
+      return null;
     }
-    const spanA = isValidTextSpan(rec.spanA, sourceLen)
-      ? { start: rec.spanA.start, end: rec.spanA.end }
-      : { start: 0, end: 0 };
-    const spanB = isValidTextSpan(rec.spanB, sourceLen)
-      ? { start: rec.spanB.start, end: rec.spanB.end }
-      : { start: 0, end: 0 };
+
+    // Verify non-empty spans point to the exact associated quote in sourceText
+    if (rec.spanA.end > rec.spanA.start) {
+      const sliceA = sourceText.slice(rec.spanA.start, rec.spanA.end);
+      if (sliceA.toLowerCase() !== rec.quoteA.toLowerCase()) {
+        return null;
+      }
+    }
+    if (rec.spanB.end > rec.spanB.start) {
+      const sliceB = sourceText.slice(rec.spanB.start, rec.spanB.end);
+      if (sliceB.toLowerCase() !== rec.quoteB.toLowerCase()) {
+        return null;
+      }
+    }
+
+    seenIds.add(rec.id);
     result.push({
       id: rec.id,
       title: rec.title,
       description: rec.description,
       quoteA: rec.quoteA,
-      spanA,
+      spanA: { start: rec.spanA.start, end: rec.spanA.end },
       quoteB: rec.quoteB,
-      spanB,
+      spanB: { start: rec.spanB.start, end: rec.spanB.end },
     });
   }
   return result;
@@ -208,6 +260,7 @@ function sanitizeChecklistEntries(
   }
 
   const itemsById = new Map(validatedItems.map((item) => [item.id, item]));
+  const seenIds = new Set<string>();
   const valid: DeliverableChecklistItem[] = [];
 
   for (const entry of rawChecklist) {
@@ -216,6 +269,7 @@ function sanitizeChecklistEntries(
     if (
       typeof rec.id !== "string" ||
       !rec.id.trim() ||
+      seenIds.has(rec.id) ||
       typeof rec.title !== "string" ||
       !rec.title.trim() ||
       typeof rec.pillar !== "string" ||
@@ -226,15 +280,17 @@ function sanitizeChecklistEntries(
       continue;
     }
 
+    const isCustom = typeof rec.isCustom === "boolean" ? rec.isCustom : false;
     const sourceItemId =
       typeof rec.sourceItemId === "string" && rec.sourceItemId.trim()
         ? rec.sourceItemId
         : null;
     let status = rec.status as DeliverableChecklistItem["status"];
 
-    // Never allow a linked checklist item to appear completed or confirmed if its source requirement is missing or unresolved
-    if (sourceItemId) {
-      const linked = itemsById.get(sourceItemId);
+    // Never allow any non-custom checklist item (or any linked item) to appear
+    // confirmed or completed unless its linked source requirement exists and is resolved
+    if (!isCustom || sourceItemId !== null) {
+      const linked = sourceItemId ? itemsById.get(sourceItemId) : undefined;
       const isSourceResolved =
         Boolean(linked) &&
         (linked!.status === "confirmed" || linked!.status === "user_confirmed");
@@ -243,6 +299,7 @@ function sanitizeChecklistEntries(
       }
     }
 
+    seenIds.add(rec.id);
     valid.push({
       id: rec.id,
       pillar: rec.pillar as PillarKey,
@@ -250,7 +307,7 @@ function sanitizeChecklistEntries(
       status,
       blockerNote: typeof rec.blockerNote === "string" ? rec.blockerNote : null,
       sourceItemId,
-      isCustom: typeof rec.isCustom === "boolean" ? rec.isCustom : false,
+      isCustom,
       // Preserve undefined for legacy snapshots so applyManualOverride can detect legacy edited titles
       isTitleEdited:
         typeof rec.isTitleEdited === "boolean" ? rec.isTitleEdited : undefined,
@@ -278,10 +335,11 @@ export function scrubBriefForSharing(
 
   // Anonymize item IDs so PII embedded in model-generated IDs cannot leak
   const itemIdMap = new Map<string, string>();
+  const scrubbedItemsById = new Map<string, VerifiedBriefItem>();
   const scrubbedItems: VerifiedBriefItem[] = brief.items.map((item, idx) => {
     const safeId = `shared-item-${idx + 1}`;
     itemIdMap.set(item.id, safeId);
-    return {
+    const nextItem: VerifiedBriefItem = {
       ...item,
       id: safeId,
       label: scrubField(item.label),
@@ -290,20 +348,38 @@ export function scrubBriefForSharing(
       quoteSpan: null,
       riskNote: item.riskNote ? scrubField(item.riskNote) : null,
     };
+    scrubbedItemsById.set(safeId, nextItem);
+    return nextItem;
   });
 
   const baseChecklist =
     brief.checklist ?? buildDeliverablesChecklist(brief.items);
   const scrubbedChecklist: DeliverableChecklistItem[] = baseChecklist.map(
-    (chk, idx) => ({
-      ...chk,
-      id: chk.isCustom ? `shared-chk-custom-${idx + 1}` : `shared-chk-${idx + 1}`,
-      sourceItemId: chk.sourceItemId
+    (chk, idx) => {
+      const mappedSourceId = chk.sourceItemId
         ? itemIdMap.get(chk.sourceItemId) ?? null
-        : null,
-      title: scrubField(chk.title),
-      blockerNote: chk.blockerNote ? scrubField(chk.blockerNote) : null,
-    })
+        : null;
+      const linkedItem = mappedSourceId
+        ? scrubbedItemsById.get(mappedSourceId)
+        : undefined;
+      const isResolved =
+        Boolean(linkedItem) &&
+        (linkedItem!.status === "confirmed" ||
+          linkedItem!.status === "user_confirmed");
+      const safeStatus: DeliverableChecklistItem["status"] =
+        !chk.isCustom && !isResolved ? "blocked" : chk.status;
+
+      return {
+        ...chk,
+        id: chk.isCustom
+          ? `shared-chk-custom-${idx + 1}`
+          : `shared-chk-${idx + 1}`,
+        sourceItemId: mappedSourceId,
+        status: safeStatus,
+        title: scrubField(chk.title),
+        blockerNote: chk.blockerNote ? scrubField(chk.blockerNote) : null,
+      };
+    }
   );
 
   // Map original contradiction spans directly through source-masking offsets to
@@ -366,6 +442,10 @@ export function scrubBriefForSharing(
     ...brief,
     projectTitle: scrubField(brief.projectTitle),
     summary: scrubField(brief.summary),
+    providerLabel: scrubField(brief.providerLabel),
+    fallbackReason: brief.fallbackReason
+      ? scrubField(brief.fallbackReason)
+      : undefined,
     sourceText: sharedSourceText,
     items: scrubbedItems,
     checklist: scrubbedChecklist,
@@ -415,17 +495,25 @@ export function buildShareHash(
 
   const truncatedSource = safeBrief.sourceText.slice(0, MAX_SHARED_SOURCE_LEN);
   const clampedContradictions: ContradictionAlert[] =
-    safeBrief.contradictions.map((c) => ({
-      ...c,
-      spanA:
-        c.spanA.end > c.spanA.start && c.spanA.end <= truncatedSource.length
-          ? c.spanA
-          : { start: 0, end: 0 },
-      spanB:
-        c.spanB.end > c.spanB.start && c.spanB.end <= truncatedSource.length
-          ? c.spanB
-          : { start: 0, end: 0 },
-    }));
+    safeBrief.contradictions.map((c) => {
+      const validA =
+        c.spanA.end > c.spanA.start &&
+        c.spanA.end <= truncatedSource.length &&
+        truncatedSource
+          .slice(c.spanA.start, c.spanA.end)
+          .toLowerCase() === c.quoteA.toLowerCase();
+      const validB =
+        c.spanB.end > c.spanB.start &&
+        c.spanB.end <= truncatedSource.length &&
+        truncatedSource
+          .slice(c.spanB.start, c.spanB.end)
+          .toLowerCase() === c.quoteB.toLowerCase();
+      return {
+        ...c,
+        spanA: validA ? c.spanA : { start: 0, end: 0 },
+        spanB: validB ? c.spanB : { start: 0, end: 0 },
+      };
+    });
 
   const snapshot: ShareSnapshot = {
     version: 1,
@@ -475,9 +563,40 @@ export function parseShareHash(hash: string): CompiledBrief | null {
     );
     const validatedQuestions = validateSharedQuestions(parsed.questions);
     const validatedPillars = validateSharedPillars(parsed.pillars);
-    if (!validatedItems || !validatedQuestions || !validatedPillars) {
+    const validatedContradictions = validateSharedContradictions(
+      parsed.contradictions,
+      parsed.sourceText
+    );
+    if (
+      !validatedItems ||
+      !validatedQuestions ||
+      !validatedPillars ||
+      validatedContradictions === null
+    ) {
       return null;
     }
+
+    if (parsed.checklist !== undefined && !Array.isArray(parsed.checklist)) {
+      return null;
+    }
+
+    const pillarScoreSum = Math.min(
+      100,
+      Math.max(
+        0,
+        validatedPillars.reduce((sum, p) => sum + p.earned, 0)
+      )
+    );
+    if (
+      typeof parsed.readinessScore === "number" &&
+      (!Number.isFinite(parsed.readinessScore) ||
+        parsed.readinessScore < 0 ||
+        parsed.readinessScore > 100 ||
+        Math.round(parsed.readinessScore) !== pillarScoreSum)
+    ) {
+      return null;
+    }
+    const readinessScore = pillarScoreSum;
 
     return {
       projectTitle: parsed.projectTitle,
@@ -508,16 +627,9 @@ export function parseShareHash(hash: string): CompiledBrief | null {
               )
           )
         : [],
-      contradictions: validateSharedContradictions(
-        parsed.contradictions,
-        parsed.sourceText.length
-      ),
+      contradictions: validatedContradictions,
       questions: validatedQuestions,
-      readinessScore:
-        typeof parsed.readinessScore === "number" &&
-        Number.isFinite(parsed.readinessScore)
-          ? Math.min(100, Math.max(0, Math.round(parsed.readinessScore)))
-          : 0,
+      readinessScore,
       pillars: validatedPillars,
       downgradedHallucinations:
         typeof parsed.downgradedHallucinations === "number" &&
