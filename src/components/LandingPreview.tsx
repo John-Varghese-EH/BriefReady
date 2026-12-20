@@ -53,7 +53,9 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
             options={SAMPLE_BRIEFS.map((s) => ({
               value: s.id,
               label:
-                s.id === "bakery"
+                s.id === "aurora-weddings"
+                  ? "Aurora"
+                  : s.id === "bakery"
                   ? "Bakery Site"
                   : s.id === "campus-app"
                   ? "Campus App"

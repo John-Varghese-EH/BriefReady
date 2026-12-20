@@ -19,7 +19,8 @@ describe("Commercial Risk Assessor & Custom Watchlist", () => {
   });
 
   it("recommends Do Not Quote Yet with buffer on contradictory or low-readiness briefs", () => {
-    const brief = buildOfflineDeterministicBrief(SAMPLE_BRIEFS[2].text);
+    const trap = SAMPLE_BRIEFS.find((s) => s.id === "marketplace-trap")!;
+    const brief = buildOfflineDeterministicBrief(trap.text);
     const assessment = assessCommercialRisk(brief);
     expect(assessment.verdict).toBe("Do Not Quote Yet");
     expect(assessment.riskLevel).toBe("high");
@@ -27,7 +28,8 @@ describe("Commercial Risk Assessor & Custom Watchlist", () => {
   });
 
   it("includes custom email signature in formatEmailQuestions", () => {
-    const brief = buildOfflineDeterministicBrief(SAMPLE_BRIEFS[0].text);
+    const bakery = SAMPLE_BRIEFS.find((s) => s.id === "bakery")!;
+    const brief = buildOfflineDeterministicBrief(bakery.text);
     const email = formatEmailQuestions(brief, undefined, "Warmly,\nAlex");
     expect(email.endsWith("Warmly,\nAlex")).toBe(true);
   });
