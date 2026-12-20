@@ -229,6 +229,7 @@ export function WorkspaceClient() {
   const [scopeDriftOpen, setScopeDriftOpen] = useState(false);
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [byokSettings, setByokSettings] = useState<ByokSettings>(DEFAULT_BYOK);
+  const [byokWarning, setByokWarning] = useState<string | null>(null);
   const [savedDrafts, setSavedDrafts] = useState<SavedDraft[]>([]);
   const draftsMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -340,6 +341,7 @@ export function WorkspaceClient() {
 
   const saveByokSettings = (next: ByokSettings) => {
     setByokSettings(next);
+    setByokWarning(null);
     try {
       if (next.persistInBrowser && next.mode !== "demo") {
         localStorage.setItem(STORAGE_BYOK_KEY, JSON.stringify(next));
@@ -433,10 +435,12 @@ export function WorkspaceClient() {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
-      if (byokSettings.mode !== "demo" && byokSettings.apiKey.trim()) {
+      if (byokSettings.mode !== "demo") {
         headers["x-byok-provider"] = byokSettings.mode;
-        headers["x-byok-key"] = byokSettings.apiKey.trim();
         headers["x-byok-model"] = byokSettings.model;
+        if (byokSettings.apiKey.trim()) {
+          headers["x-byok-key"] = byokSettings.apiKey.trim();
+        }
       }
 
       let serverBrief: CompiledBrief;
@@ -460,6 +464,14 @@ export function WorkspaceClient() {
         }
 
         serverBrief = (await res.json()) as CompiledBrief;
+        if (serverBrief.byokFallbackWarning) {
+          setByokWarning(serverBrief.byokFallbackWarning);
+        } else if (
+          serverBrief.mode === "ai_verified" &&
+          serverBrief.providerLabel.includes("(BYOK)")
+        ) {
+          setByokWarning(null);
+        }
       } catch (fetchErr) {
         if (
           controller.signal.aborted ||
@@ -831,12 +843,13 @@ export function WorkspaceClient() {
 
               <button
                 type="button"
-                aria-label="Open settings"
+                aria-label={byokWarning ? "Open settings (warning)" : "Open settings"}
+                title={byokWarning ? "Settings (BYOK fallback warning)" : "Settings"}
                 onClick={() => {
-                  setSettingsTab("general");
+                  setSettingsTab(byokWarning ? "ai" : "general");
                   setSettingsOpen(true);
                 }}
-                className="tactile-btn inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-surface/90 text-xs font-medium text-ink hover:border-strong sm:w-auto sm:px-3 focus-visible:ring-2 focus-visible:ring-accent"
+                className="tactile-btn relative inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-surface/90 text-xs font-medium text-ink hover:border-strong sm:w-auto sm:px-3 focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Settings
                   className="h-3.5 w-3.5 text-ink-secondary"
@@ -846,6 +859,12 @@ export function WorkspaceClient() {
                 <kbd className="hidden rounded bg-subtle px-1 py-0.5 font-mono text-[10px] text-ink-secondary lg:inline">
                   ⌘,
                 </kbd>
+                {byokWarning && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-surface"
+                  />
+                )}
               </button>
 
               <div ref={moreMenuRef} className="relative">
@@ -2296,6 +2315,8 @@ export function WorkspaceClient() {
         }}
         byokSettings={byokSettings}
         onSaveByok={saveByokSettings}
+        byokWarning={byokWarning}
+        onDismissByokWarning={() => setByokWarning(null)}
         savedDraftsCount={savedDrafts.length}
         onClearDrafts={async () => {
           // Abort & invalidate any in-flight audit so it cannot save a draft after clear
@@ -2347,8 +2368,9 @@ export function WorkspaceClient() {
       />
 
       {/* Mobile Transparent Floating Split-Pill Dock */}
-      <div className="no-print pointer-events-none absolute inset-x-0 bottom-0 z-30 mx-auto flex w-full max-w-md items-center justify-between gap-2 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/75 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6 lg:hidden">
-        <div className="pointer-events-auto min-w-0 shrink">
+      <div className="no-print pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/80 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-8 lg:hidden">
+        <div className="mx-auto flex w-full max-w-md items-center justify-between gap-2">
+          <div className="pointer-events-auto min-w-0 shrink">
           <GlassSegmented
             aria-label="Mobile workspace view"
             value={mobilePane}
@@ -2405,6 +2427,7 @@ export function WorkspaceClient() {
               <span>{isAnalyzing ? "Auditing" : "Audit"}</span>
             </Button>
           )}
+        </div>
         </div>
       </div>
     </div>

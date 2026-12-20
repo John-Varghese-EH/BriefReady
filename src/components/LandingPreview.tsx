@@ -1,15 +1,30 @@
 "use client";
 
-import { ArrowUpRight, Shield, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, Lock, Shield, ShieldAlert, Type } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { extractDesignTokens } from "@/domain/design-tokens";
 import { maskPii } from "@/domain/pii";
 import { SAMPLE_BRIEFS } from "@/domain/samples";
 import { buildOfflineDeterministicBrief } from "@/domain/verifier";
 import { EvidenceBadge } from "./EvidenceBadge";
 import { GlassSegmented, GlassSwitch } from "./liquikit/glass";
 import { Meter } from "./liquikit/meter";
+
+interface PreviewSpan {
+  id: string;
+  start: number;
+  end: number;
+  kind: "confirmed" | "unclear" | "pii" | "color" | "font" | "budget";
+  colorHex?: string;
+  tooltip: string;
+}
+
+const CURRENCY_RE =
+  /(?:(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|lakh|lakhs|cr|crore))?|\b\d[\d,]*(?:\.\d+)?\s?(?:k|lakh|lakhs|cr|crore)?\s*(?:rupees|rupee|rs\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp|\/-))/gi;
+
+const MASK_TOKEN_RE = /\[(?:EMAIL|PHONE|URL|ADDRESS)_\d+\]/g;
 
 export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
   const [selectedId, setSelectedId] = useState(SAMPLE_BRIEFS[0].id);
@@ -37,6 +52,180 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
   );
 
   const previewItems = useMemo(() => compiled.items.slice(0, 4), [compiled]);
+
+  const highlightSpans = useMemo<PreviewSpan[]>(() => {
+    const text = compiled.sourceText;
+    const baseCandidates: PreviewSpan[] = [];
+
+    for (const item of compiled.items) {
+      if (
+        item.quoteSpan &&
+        item.quoteSpan.end > item.quoteSpan.start &&
+        item.quoteSpan.end <= text.length &&
+        (item.status === "confirmed" || item.status === "unclear")
+      ) {
+        baseCandidates.push({
+          id: `item-${item.id}`,
+          start: item.quoteSpan.start,
+          end: item.quoteSpan.end,
+          kind: item.status === "confirmed" ? "confirmed" : "unclear",
+          tooltip:
+            item.status === "confirmed"
+              ? `Confirmed receipt (${item.label})`
+              : item.riskNote || `Unclear scope (${item.label})`,
+        });
+      }
+    }
+
+    for (const c of compiled.contradictions) {
+      if (c.spanA.end > c.spanA.start && c.spanA.end <= text.length) {
+        baseCandidates.push({
+          id: `contra-${c.id}-a`,
+          start: c.spanA.start,
+          end: c.spanA.end,
+          kind: "unclear",
+          tooltip: `Conflict: ${c.title}`,
+        });
+      }
+      if (c.spanB.end > c.spanB.start && c.spanB.end <= text.length) {
+        baseCandidates.push({
+          id: `contra-${c.id}-b`,
+          start: c.spanB.start,
+          end: c.spanB.end,
+          kind: "unclear",
+          tooltip: `Conflict: ${c.title}`,
+        });
+      }
+    }
+
+    for (const lex of compiled.lexicalMatches) {
+      if (lex.end > lex.start && lex.end <= text.length) {
+        baseCandidates.push({
+          id: lex.id,
+          start: lex.start,
+          end: lex.end,
+          kind: "unclear",
+          tooltip: lex.riskReason,
+        });
+      }
+    }
+
+    baseCandidates.sort((a, b) => {
+      if (a.start !== b.start) return a.start - b.start;
+      return b.end - b.start - (a.end - a.start);
+    });
+
+    const baseNonOverlapping: PreviewSpan[] = [];
+    let cursor = 0;
+    for (const span of baseCandidates) {
+      if (span.start >= cursor && span.end > span.start) {
+        baseNonOverlapping.push(span);
+        cursor = span.end;
+      }
+    }
+
+    const priorityCandidates: PreviewSpan[] = [];
+
+    if (piiPreviewEnabled) {
+      for (const m of text.matchAll(MASK_TOKEN_RE)) {
+        if (m.index !== undefined) {
+          priorityCandidates.push({
+            id: `pii-${m.index}-${m.index + m[0].length}`,
+            start: m.index,
+            end: m.index + m[0].length,
+            kind: "pii",
+            tooltip: `Protected locally as ${m[0]}`,
+          });
+        }
+      }
+    }
+
+    const tokens = extractDesignTokens(text);
+    for (const c of tokens.colors) {
+      priorityCandidates.push({
+        id: `color-${c.start}-${c.end}`,
+        start: c.start,
+        end: c.end,
+        kind: "color",
+        colorHex: c.previewCss,
+        tooltip: `Design color token: ${c.raw}`,
+      });
+    }
+    for (const f of tokens.fonts) {
+      priorityCandidates.push({
+        id: `font-${f.start}-${f.end}`,
+        start: f.start,
+        end: f.end,
+        kind: "font",
+        tooltip: `Typography font: ${f.name}`,
+      });
+    }
+    for (const m of text.matchAll(CURRENCY_RE)) {
+      if (m.index !== undefined) {
+        priorityCandidates.push({
+          id: `cur-${m.index}-${m.index + m[0].length}`,
+          start: m.index,
+          end: m.index + m[0].length,
+          kind: "budget",
+          tooltip: `Currency / rate figure: ${m[0].trim()}`,
+        });
+      }
+    }
+
+    const rank = (k: PreviewSpan["kind"]) =>
+      k === "pii" ? 0 : k === "color" ? 1 : k === "font" ? 2 : 3;
+
+    priorityCandidates.sort((a, b) => {
+      if (a.start !== b.start) return a.start - b.start;
+      return rank(a.kind) - rank(b.kind);
+    });
+
+    const prioritySpans: PreviewSpan[] = [];
+    let pCursor = 0;
+    for (const p of priorityCandidates) {
+      if (p.start >= pCursor && p.end > p.start) {
+        prioritySpans.push(p);
+        pCursor = p.end;
+      }
+    }
+
+    if (prioritySpans.length === 0) return baseNonOverlapping;
+
+    const result: PreviewSpan[] = [];
+    for (const span of baseNonOverlapping) {
+      const overlapping = prioritySpans.filter(
+        (p) => p.start < span.end && p.end > span.start
+      );
+      if (overlapping.length === 0) {
+        result.push(span);
+        continue;
+      }
+      let segStart = span.start;
+      for (const p of overlapping) {
+        if (p.start > segStart) {
+          result.push({
+            ...span,
+            id: `${span.id}-p${segStart}`,
+            start: segStart,
+            end: Math.min(p.start, span.end),
+          });
+        }
+        segStart = Math.max(segStart, p.end);
+      }
+      if (segStart < span.end) {
+        result.push({
+          ...span,
+          id: `${span.id}-t${segStart}`,
+          start: segStart,
+          end: span.end,
+        });
+      }
+    }
+
+    result.push(...prioritySpans);
+    result.sort((a, b) => a.start - b.start);
+    return result;
+  }, [compiled, piiPreviewEnabled]);
 
   const content = (
     <>
@@ -114,14 +303,13 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
                 </span>
               )}
             </div>
-            <p className="mt-4 text-sm leading-7 text-ink">
+            <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-ink">
               {(() => {
                 const text = compiled.sourceText;
-                const spans = compiled.lexicalMatches.slice(0, 7);
                 const nodes: React.ReactNode[] = [];
                 let cursor = 0;
 
-                for (const span of spans) {
+                for (const span of highlightSpans) {
                   if (span.start > cursor) {
                     nodes.push(
                       <span key={`p-${cursor}`}>
@@ -131,18 +319,70 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
                   }
                   const isFocused =
                     focusedQuoteSpan &&
-                    focusedQuoteSpan.start === span.start &&
-                    focusedQuoteSpan.end === span.end;
-                  nodes.push(
-                    <span
-                      key={span.id}
-                      className={`rounded-xs border-b-2 border-[#F59E0B] bg-[var(--ev-unclear-bg)] px-0.5 text-[var(--ev-unclear-ink)] ${
-                        isFocused ? "animate-quote-pulse ring-2 ring-ink" : ""
-                      }`}
-                    >
-                      {text.slice(span.start, span.end)}
-                    </span>
-                  );
+                    span.start < focusedQuoteSpan.end &&
+                    span.end > focusedQuoteSpan.start;
+                  const focusClass = isFocused
+                    ? "animate-quote-pulse ring-2 ring-ink"
+                    : "";
+
+                  if (span.kind === "pii") {
+                    nodes.push(
+                      <span
+                        key={span.id}
+                        title={span.tooltip}
+                        className={`mx-0.5 inline-flex items-center gap-1 rounded-sm border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-1 py-0.5 align-baseline font-mono text-[11px] leading-none text-[#1D4ED8] dark:border-[#60A5FA]/35 dark:bg-[#3B82F6]/20 dark:text-[#93C5FD] ${focusClass}`}
+                      >
+                        <Lock className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
+                        {text.slice(span.start, span.end)}
+                      </span>
+                    );
+                  } else if (span.kind === "color" && span.colorHex) {
+                    nodes.push(
+                      <span
+                        key={span.id}
+                        title={span.tooltip}
+                        className={`mx-0.5 inline-flex items-center gap-1 rounded-sm border border-strong bg-subtle px-1 py-0.5 align-baseline font-mono text-[11px] leading-none text-ink ${focusClass}`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px] border border-black/15 dark:border-white/25"
+                          style={{ backgroundColor: span.colorHex }}
+                        />
+                        {text.slice(span.start, span.end)}
+                      </span>
+                    );
+                  } else if (span.kind === "font") {
+                    nodes.push(
+                      <span
+                        key={span.id}
+                        title={span.tooltip}
+                        className={`mx-0.5 inline-flex items-center gap-1 rounded-sm border border-strong bg-subtle px-1 py-0.5 align-baseline font-mono text-[11px] leading-none text-ink ${focusClass}`}
+                      >
+                        <Type className="h-2.5 w-2.5 shrink-0 text-ink-secondary" strokeWidth={1.75} />
+                        {text.slice(span.start, span.end)}
+                      </span>
+                    );
+                  } else if (span.kind === "budget" || span.kind === "confirmed") {
+                    nodes.push(
+                      <span
+                        key={span.id}
+                        title={span.tooltip}
+                        className={`rounded-xs border-b-2 border-[#10B981] bg-[var(--ev-confirmed-bg)] px-0.5 text-[var(--ev-confirmed-ink)] ${focusClass}`}
+                      >
+                        {text.slice(span.start, span.end)}
+                      </span>
+                    );
+                  } else {
+                    nodes.push(
+                      <span
+                        key={span.id}
+                        title={span.tooltip}
+                        className={`rounded-xs border-b-2 border-[#F59E0B] bg-[var(--ev-unclear-bg)] px-0.5 text-[var(--ev-unclear-ink)] ${focusClass}`}
+                      >
+                        {text.slice(span.start, span.end)}
+                      </span>
+                    );
+                  }
                   cursor = span.end;
                 }
                 if (cursor < text.length) {

@@ -19,9 +19,10 @@ export async function POST(request: NextRequest) {
   const byokProvider = request.headers.get("x-byok-provider")?.trim().toLowerCase();
   const byokKey = sanitizeApiKey(request.headers.get("x-byok-key") ?? "");
   const byokModel = request.headers.get("x-byok-model")?.trim() || null;
+  const byokConfigured = Boolean(byokProvider || byokKey);
   const usingByok = byokProvider === "gemini" && Boolean(byokKey);
 
-  if (!usingByok) {
+  if (!byokConfigured) {
     const rate = await checkEndpointRateLimit(
       request.headers,
       "extract-image",
@@ -40,15 +41,18 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const geminiKey = sanitizeApiKey(
-    (usingByok ? byokKey : process.env.GEMINI_API_KEY) ?? ""
-  );
+  const geminiKey = byokConfigured
+    ? usingByok
+      ? byokKey
+      : ""
+    : sanitizeApiKey(process.env.GEMINI_API_KEY ?? "");
 
   if (!geminiKey) {
     return NextResponse.json(
       {
-        error:
-          "Image/screenshot extraction requires a Gemini API key. Add one in Settings -> AI & Keys, or paste the message text directly.",
+        error: byokConfigured
+          ? "BYOK mode is active, so the demo server key is not used. Add a Gemini API key in Settings -> AI & Keys for screenshot extraction."
+          : "Image/screenshot extraction requires a Gemini API key. Add one in Settings -> AI & Keys, or paste the message text directly.",
       },
       { status: 400, headers: NO_STORE_HEADERS }
     );

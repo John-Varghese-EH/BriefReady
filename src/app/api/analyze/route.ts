@@ -54,10 +54,13 @@ export async function POST(request: NextRequest) {
 
   // Ephemeral BYOK headers, never logged or persisted
   const byokKey = request.headers.get("x-byok-key")?.trim().slice(0, 512) || "";
+  const hasByokProviderHeader = Boolean(
+    request.headers.get("x-byok-provider")?.trim()
+  );
   const rawProvider = parseProviderId(request.headers.get("x-byok-provider"));
   const byokModel = request.headers.get("x-byok-model")?.trim().slice(0, 128) || null;
 
-  const isByok = byokKey.length > 0;
+  const isByok = byokKey.length > 0 || hasByokProviderHeader;
 
   if (!isByok) {
     const rate = await checkFreeTierRateLimit(request.headers);
@@ -109,6 +112,55 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  const tryDemoFallback = async (byokWarning: string) => {
+    const rate = await checkFreeTierRateLimit(request.headers);
+    const serverKey = process.env.GEMINI_API_KEY?.trim();
+
+    if (rate.allowed && serverKey) {
+      try {
+        const demoResult = await runGeminiExtraction(
+          clientMessage,
+          serverKey,
+          DEFAULT_GEMINI_MODEL,
+          scopeProfile
+        );
+        const compiled = compileHybridBrief({
+          sourceText: clientMessage,
+          extraction: demoResult.extraction,
+          lexicalMatches,
+          providerLabel: `${demoResult.providerLabel} (Demo Fallback)`,
+          customRiskTerms,
+        });
+        return NextResponse.json(
+          {
+            ...compiled,
+            fallbackReason: byokWarning,
+            byokFallbackWarning: byokWarning,
+          },
+          { status: 200, headers: NO_STORE_HEADERS }
+        );
+      } catch {
+        // Fall through to Offline Deterministic Scanner below
+      }
+    }
+
+    const offline = buildOfflineDeterministicBrief(
+      clientMessage,
+      `${byokWarning} Switched to Offline Deterministic Scanner.`,
+      customRiskTerms
+    );
+    return NextResponse.json(
+      { ...offline, byokFallbackWarning: byokWarning },
+      { status: 200, headers: NO_STORE_HEADERS }
+    );
+  };
+
+  if (!byokKey) {
+    return tryDemoFallback(
+      "BYOK mode is active without an API key. Temporarily used the demo fallback."
+    );
+  }
+
   try {
     let result;
     if (rawProvider === "groq") {
@@ -143,15 +195,10 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json(compiled, { status: 200, headers: NO_STORE_HEADERS });
   } catch (err) {
-    const reason =
+    const errDetail =
       err instanceof ProviderError
-        ? `${err.message} Switched to Offline Deterministic Scanner.`
-        : "BYOK extraction failed. Switched to Offline Deterministic Scanner.";
-    const offline = buildOfflineDeterministicBrief(
-      clientMessage,
-      reason,
-      customRiskTerms
-    );
-    return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
+        ? err.message
+        : "BYOK extraction failed or hit its rate limit.";
+    return tryDemoFallback(`${errDetail} Temporarily fell back to the demo API.`);
   }
 }

@@ -90,10 +90,12 @@ export function SourceAttachMenu({
 
   const buildByokHeaders = (): Record<string, string> => {
     const headers: Record<string, string> = {};
-    if (byokSettings && byokSettings.mode !== "demo" && byokSettings.apiKey.trim()) {
+    if (byokSettings && byokSettings.mode !== "demo") {
       headers["x-byok-provider"] = byokSettings.mode;
-      headers["x-byok-key"] = byokSettings.apiKey.trim();
       headers["x-byok-model"] = byokSettings.model;
+      if (byokSettings.apiKey.trim()) {
+        headers["x-byok-key"] = byokSettings.apiKey.trim();
+      }
     }
     return headers;
   };
