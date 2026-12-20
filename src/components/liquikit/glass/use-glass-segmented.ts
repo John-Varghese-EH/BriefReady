@@ -5,7 +5,6 @@ import {
 	animate,
 	type MotionValue,
 	useMotionValue,
-	useReducedMotion,
 	useTransform,
 } from "motion/react";
 import {
@@ -26,6 +25,7 @@ import {
 	rubberBand,
 	TRAVEL,
 	useDerived,
+	useSafeReducedMotion,
 } from "./motion";
 import { MAX_SPREAD, MAX_STRETCH, squashed, useSquish } from "./use-squish";
 
@@ -155,7 +155,7 @@ export function useGlassSegmented({
 	disabled,
 	onDragSelect,
 }: UseGlassSegmentedOptions): UseGlassSegmentedResult {
-	const reduceMotion = useReducedMotion() ?? false;
+	const reduceMotion = useSafeReducedMotion();
 
 	const inset = insetOption ?? Math.round(height * INSET_RATIO);
 	const indicatorHeight = height - inset * 2;
@@ -399,7 +399,7 @@ export function useSegmentLens({
 	press: SegmentPress;
 	liquid?: number;
 }) {
-	const reduceMotion = useReducedMotion() ?? false;
+	const reduceMotion = useSafeReducedMotion();
 	const centre = run.left + run.width / 2;
 
 	const x = useMotionValue(centre);

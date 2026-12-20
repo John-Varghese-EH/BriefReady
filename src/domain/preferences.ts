@@ -2,6 +2,14 @@ export type DefaultExportFormat = "whatsapp" | "email" | "markdown" | "jira";
 export type ScopeProfile = "general" | "web_saas" | "mobile_app" | "ecommerce" | "brand_design";
 export type ByokMode = "demo" | "gemini" | "groq" | "openrouter";
 
+export const SCOPE_PROFILE_LABELS: Record<ScopeProfile, string> = {
+  general: "General Studio",
+  web_saas: "Web & SaaS",
+  mobile_app: "Mobile App",
+  ecommerce: "E-Commerce",
+  brand_design: "Brand & UI/UX",
+};
+
 export interface ByokSettings {
   mode: ByokMode;
   apiKey: string;

@@ -38,7 +38,9 @@ export function IntegrationsDialog({
   const [webhookProvider, setWebhookProvider] = useState<
     "slack" | "discord" | "custom"
   >("slack");
-  const [webhookUrl, setWebhookUrl] = useState("");
+  const [webhookOverrides, setWebhookOverrides] = useState<
+    Partial<Record<"slack" | "discord" | "custom", string>>
+  >({});
   const [sending, setSending] = useState(false);
   const [webhookStatus, setWebhookStatus] = useState<{
     ok: boolean;
@@ -52,7 +54,7 @@ export function IntegrationsDialog({
       ? preferences.discordWebhookUrl
       : preferences.customWebhookUrl;
 
-  const effectiveWebhookUrl = webhookUrl || activeSavedWebhook;
+  const effectiveWebhookUrl = webhookOverrides[webhookProvider] ?? activeSavedWebhook;
 
   const openWhatsApp = () => {
     if (!brief) return;
@@ -69,8 +71,12 @@ export function IntegrationsDialog({
 
   const openEmailClient = () => {
     if (!brief) return;
-    const full = formatEmailQuestions(brief, selectedQuestionIds);
-    const subject = `Quick clarifications before quoting: ${brief.projectTitle}`;
+    const full = formatEmailQuestions(
+      brief,
+      selectedQuestionIds,
+      preferences.emailSignature
+    );
+    const subject = `Quick clarifications before quoting — ${brief.projectTitle}`;
     const body = full.replace(/^Subject:.*\n\n?/, "");
     const url = `mailto:${encodeURIComponent(emailTo.trim())}?subject=${encodeURIComponent(
       subject
@@ -238,7 +244,12 @@ export function IntegrationsDialog({
                   <input
                     type="url"
                     value={effectiveWebhookUrl}
-                    onChange={(e) => setWebhookUrl(e.target.value)}
+                    onChange={(e) =>
+                      setWebhookOverrides((prev) => ({
+                        ...prev,
+                        [webhookProvider]: e.target.value,
+                      }))
+                    }
                     placeholder="https://hooks.slack.com/services/..."
                     className="flex-1 rounded-lg border border-strong bg-surface px-3 py-1.5 font-mono text-xs text-ink"
                   />

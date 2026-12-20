@@ -16,10 +16,12 @@ import {
   Share2,
   ShieldAlert,
   Sparkles,
+  Trash2,
+  X,
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { assessCommercialRisk } from "@/domain/estimator";
 import {
   formatEmailQuestions,
@@ -35,6 +37,7 @@ import {
 import {
   type AppPreferences,
   type ByokSettings,
+  type DefaultExportFormat,
   DEFAULT_PREFERENCES,
   loadPreferences,
   savePreferences,
@@ -45,6 +48,7 @@ import { PILLAR_META } from "@/domain/schemas";
 import {
   CompiledBrief,
   applyManualOverride,
+  buildOfflineDeterministicBrief,
 } from "@/domain/verifier";
 import { BrandMark } from "./BrandMark";
 import { ChatImportDialog } from "./ChatImportDialog";
@@ -70,12 +74,68 @@ interface SavedDraft {
   brief: CompiledBrief;
 }
 
+function createSavedDraft(text: string, brief: CompiledBrief): SavedDraft {
+  return {
+    id: `${Date.now()}`,
+    title: brief.projectTitle,
+    updatedAt: new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    rawText: text,
+    brief,
+  };
+}
+
 const DEFAULT_BYOK: ByokSettings = {
   mode: "demo",
   apiKey: "",
   model: "gemini-3.5-flash-lite",
   persistInBrowser: false,
 };
+
+function getExportOptions(
+  brief: CompiledBrief,
+  selectedIds: Set<string>,
+  emailSignature: string
+): Array<{
+  id: DefaultExportFormat;
+  label: string;
+  shortLabel: string;
+  copiedLabel: string;
+  content: string;
+}> {
+  return [
+    {
+      id: "whatsapp",
+      label: "Copy for WhatsApp",
+      shortLabel: "Copy WA",
+      copiedLabel: "Copied WhatsApp",
+      content: formatWhatsAppQuestions(brief, selectedIds),
+    },
+    {
+      id: "email",
+      label: "Copy Email",
+      shortLabel: "Copy Email",
+      copiedLabel: "Copied Email",
+      content: formatEmailQuestions(brief, selectedIds, emailSignature),
+    },
+    {
+      id: "markdown",
+      label: "Copy Markdown",
+      shortLabel: "Copy MD",
+      copiedLabel: "Copied Markdown",
+      content: formatMarkdownBrief(brief),
+    },
+    {
+      id: "jira",
+      label: "Copy Jira Tasks",
+      shortLabel: "Copy Jira",
+      copiedLabel: "Copied Tasks",
+      content: formatJiraTasks(brief),
+    },
+  ];
+}
 
 export function WorkspaceClient() {
   const [rawText, setRawText] = useState("");
@@ -118,6 +178,8 @@ export function WorkspaceClient() {
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [byokSettings, setByokSettings] = useState<ByokSettings>(DEFAULT_BYOK);
   const [savedDrafts, setSavedDrafts] = useState<SavedDraft[]>([]);
+  const draftsMenuRef = useRef<HTMLDivElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -168,7 +230,20 @@ export function WorkspaceClient() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (draftsMenuRef.current && !draftsMenuRef.current.contains(target)) {
+        setDraftsMenuOpen(false);
+      }
+      if (moreMenuRef.current && !moreMenuRef.current.contains(target)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
   }, []);
 
   const saveByokSettings = (next: ByokSettings) => {
@@ -187,16 +262,7 @@ export function WorkspaceClient() {
   const persistDraft = (text: string, brief: CompiledBrief) => {
     if (!preferences.autoSaveDrafts) return;
     try {
-      const entry: SavedDraft = {
-        id: `${Date.now()}`,
-        title: brief.projectTitle,
-        updatedAt: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        rawText: text,
-        brief,
-      };
+      const entry = createSavedDraft(text, brief);
       const next = [entry, ...savedDrafts.filter((d) => d.rawText !== text)].slice(
         0,
         8
@@ -205,6 +271,16 @@ export function WorkspaceClient() {
       localStorage.setItem(STORAGE_DRAFTS_KEY, JSON.stringify(next));
     } catch {
       // Ignore storage quota errors
+    }
+  };
+
+  const deleteSavedDraft = (draftId: string) => {
+    const next = savedDrafts.filter((d) => d.id !== draftId);
+    setSavedDrafts(next);
+    try {
+      localStorage.setItem(STORAGE_DRAFTS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage write errors
     }
   };
 
@@ -231,20 +307,37 @@ export function WorkspaceClient() {
         headers["x-byok-model"] = byokSettings.model;
       }
 
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ text: piiResult.maskedText }),
-      });
+      let serverBrief: CompiledBrief;
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            text: piiResult.maskedText,
+            scopeProfile: preferences.scopeProfile,
+            customRiskTerms: preferences.customRiskTerms,
+          }),
+        });
 
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(errData.error || `Request failed (${res.status})`);
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(errData.error || `Request failed (${res.status})`);
+        }
+
+        serverBrief = (await res.json()) as CompiledBrief;
+      } catch (fetchErr) {
+        const isNetworkError =
+          fetchErr instanceof TypeError ||
+          (typeof navigator !== "undefined" && !navigator.onLine);
+        if (!isNetworkError) throw fetchErr;
+        serverBrief = buildOfflineDeterministicBrief(
+          piiResult.maskedText,
+          "Offline or network unreachable. Compiled locally using the Offline Deterministic Engine.",
+          preferences.customRiskTerms
+        );
       }
-
-      const serverBrief = (await res.json()) as CompiledBrief;
 
       // Merge custom studio red-flag terms into lexicalMatches cleanly
       const customMatches = scanAmbiguities(
@@ -271,10 +364,19 @@ export function WorkspaceClient() {
           ? {
               ...enrichedServerBrief,
               sourceText: rawText,
+              projectTitle: unmaskText(
+                enrichedServerBrief.projectTitle,
+                piiResult.replacements
+              ),
               summary: unmaskText(
                 enrichedServerBrief.summary,
                 piiResult.replacements
               ),
+              questions: enrichedServerBrief.questions.map((q) => ({
+                ...q,
+                question: unmaskText(q.question, piiResult.replacements),
+                rationale: unmaskText(q.rationale, piiResult.replacements),
+              })),
               items: enrichedServerBrief.items.map((item) => ({
                 ...item,
                 claim: unmaskText(item.claim, piiResult.replacements),
@@ -338,6 +440,7 @@ export function WorkspaceClient() {
     if (!compiledBrief) return;
     const updated = applyManualOverride(compiledBrief, itemId, editDraftValue);
     setCompiledBrief(updated);
+    persistDraft(rawText, updated);
     setEditingItemId(null);
     setEditDraftValue("");
   };
@@ -368,7 +471,7 @@ export function WorkspaceClient() {
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {savedDrafts.length > 0 && (
-                <div className="relative hidden sm:block">
+                <div ref={draftsMenuRef} className="relative hidden sm:block">
                   <button
                     type="button"
                     aria-label="Load saved draft"
@@ -389,27 +492,39 @@ export function WorkspaceClient() {
                     />
                   </button>
                   {draftsMenuOpen && (
-                    <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-hairline bg-surface p-1.5 shadow-lg squircle-card">
+                    <div className="absolute right-0 z-40 mt-2 w-72 rounded-xl border border-hairline bg-surface p-1.5 shadow-lg squircle-card">
                       {savedDrafts.map((d) => (
-                        <button
+                        <div
                           key={d.id}
-                          type="button"
-                          onClick={() => {
-                            setDraftsMenuOpen(false);
-                            setRawText(d.rawText);
-                            setCompiledBrief(d.brief);
-                            setSelectedQuestionIds(
-                              new Set(d.brief.questions.map((q) => q.id))
-                            );
-                            setIsEditingRaw(false);
-                          }}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-subtle"
+                          className="flex items-center gap-1 rounded-lg hover:bg-subtle"
                         >
-                          <span className="truncate font-medium">{d.title}</span>
-                          <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-muted">
-                            {d.updatedAt}
-                          </span>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraftsMenuOpen(false);
+                              setRawText(d.rawText);
+                              setCompiledBrief(d.brief);
+                              setSelectedQuestionIds(
+                                new Set(d.brief.questions.map((q) => q.id))
+                              );
+                              setIsEditingRaw(false);
+                            }}
+                            className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left text-xs text-ink"
+                          >
+                            <span className="truncate font-medium">{d.title}</span>
+                            <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-muted">
+                              {d.updatedAt}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete draft ${d.title}`}
+                            onClick={() => deleteSavedDraft(d.id)}
+                            className="mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface hover:text-[var(--ev-missing-ink)]"
+                          >
+                            <X className="h-3 w-3" strokeWidth={1.5} />
+                          </button>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -467,7 +582,7 @@ export function WorkspaceClient() {
                 </kbd>
               </button>
 
-              <div className="relative">
+              <div ref={moreMenuRef} className="relative">
                 <button
                   type="button"
                   aria-label="More options"
@@ -581,7 +696,13 @@ export function WorkspaceClient() {
           >
             <XRaySourcePane
               rawText={rawText}
-              onChangeText={setRawText}
+              onChangeText={(nextText) => {
+                setRawText(nextText);
+                if (!nextText) {
+                  setCompiledBrief(null);
+                  setErrorMessage(null);
+                }
+              }}
               piiEnabled={piiEnabled}
               onTogglePii={setPiiEnabled}
               compiledBrief={compiledBrief}
@@ -672,9 +793,26 @@ export function WorkspaceClient() {
                 <div className="overflow-y-auto p-5 pb-28 sm:p-6 lg:pb-6">
                   <div className="flex items-start gap-3 rounded-xl border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] p-4 text-xs text-[var(--ev-missing-ink)]">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
-                    <div>
+                    <div className="flex-1">
                       <p className="font-semibold">Audit could not complete</p>
                       <p className="mt-1">{errorMessage}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={runAudit}
+                          disabled={!rawText.trim()}
+                          className="tactile-btn rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90 disabled:opacity-45"
+                        >
+                          Retry Audit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setErrorMessage(null)}
+                          className="tactile-btn rounded-lg border border-[var(--ev-missing-border)] bg-surface/80 px-3 py-1.5 text-xs font-medium text-[var(--ev-missing-ink)] hover:bg-surface"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1019,110 +1157,124 @@ export function WorkspaceClient() {
                     </Tabs.Content>
 
                     <Tabs.Content value="export" className="space-y-4 p-3.5 sm:space-y-5 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-                      <div className="no-print flex flex-wrap items-center gap-2 border-b border-hairline pb-4">
-                        <Button
-                          type="button"
-                          variant="prominent"
-                          size="small"
-                          tint="var(--accent-primary)"
-                          onClick={() =>
-                            handleCopy(
-                              "whatsapp",
-                              formatWhatsAppQuestions(
-                                compiledBrief,
-                                selectedQuestionIds
+                      {(() => {
+                        const exportOptions = getExportOptions(
+                          compiledBrief,
+                          selectedQuestionIds,
+                          preferences.emailSignature
+                        );
+                        const primaryExport =
+                          exportOptions.find(
+                            (o) => o.id === preferences.defaultExportFormat
+                          ) ?? exportOptions[0];
+                        const secondaryExports = exportOptions.filter(
+                          (o) => o.id !== primaryExport.id
+                        );
+                        return (
+                          <div className="no-print flex flex-wrap items-center gap-2 border-b border-hairline pb-4">
+                            <Button
+                              type="button"
+                              variant="prominent"
+                              size="small"
+                              tint="var(--accent-primary)"
+                              onClick={() =>
+                                handleCopy(
+                                  primaryExport.id,
+                                  primaryExport.content
+                                )
+                              }
+                            >
+                              {copiedTarget === primaryExport.id ? (
+                                <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                              )}
+                              <span>
+                                {copiedTarget === primaryExport.id
+                                  ? primaryExport.copiedLabel
+                                  : primaryExport.label}
+                              </span>
+                            </Button>
+
+                            {secondaryExports.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => handleCopy(opt.id, opt.content)}
+                                className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                              >
+                                {copiedTarget === opt.id
+                                  ? opt.copiedLabel
+                                  : opt.label}
+                              </button>
+                            ))}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const md = formatMarkdownBrief(compiledBrief);
+                                const blob = new Blob([md], {
+                                  type: "text/markdown;charset=utf-8",
+                                });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement("a");
+                                a.href = url;
+                                a.download = `${
+                                  compiledBrief.projectTitle
+                                    .toLowerCase()
+                                    .replace(/[^a-z0-9]+/g, "-")
+                                    .replace(/(^-|-$)/g, "") || "brief"
+                                }.md`;
+                                a.click();
+                                URL.revokeObjectURL(url);
+                              }}
+                              className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                            >
+                              <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
+                              Download .md
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => window.print()}
+                              className="tactile-btn ml-auto inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-3 py-2 text-xs font-medium text-ink-secondary hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                            >
+                              <Printer className="h-3.5 w-3.5" strokeWidth={1.5} />
+                              Print / PDF
+                            </button>
+                          </div>
+                        );
+                      })()}
+
+                      <div className="no-print flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
+                        <span>
+                          {selectedQuestionIds.size} of{" "}
+                          {compiledBrief.questions.length} questions selected for
+                          client handoff
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedQuestionIds(
+                                new Set(compiledBrief.questions.map((q) => q.id))
                               )
-                            )
-                          }
-                        >
-                          {copiedTarget === "whatsapp" ? (
-                            <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          )}
-                          <span>
-                            {copiedTarget === "whatsapp"
-                              ? "Copied WhatsApp"
-                              : "Copy for WhatsApp"}
+                            }
+                            className="font-medium text-ink hover:underline"
+                          >
+                            Select All
+                          </button>
+                          <span aria-hidden="true" className="text-ink-muted">
+                            ·
                           </span>
-                        </Button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopy(
-                              "email",
-                              formatEmailQuestions(
-                                compiledBrief,
-                                selectedQuestionIds
-                              )
-                            )
-                          }
-                          className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
-                        >
-                          {copiedTarget === "email" ? "Copied Email" : "Copy Email"}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopy(
-                              "markdown",
-                              formatMarkdownBrief(compiledBrief)
-                            )
-                          }
-                          className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
-                        >
-                          {copiedTarget === "markdown"
-                            ? "Copied Markdown"
-                            : "Copy Markdown"}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopy("jira", formatJiraTasks(compiledBrief))
-                          }
-                          className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
-                        >
-                          {copiedTarget === "jira"
-                            ? "Copied Tasks"
-                            : "Copy Jira Tasks"}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const md = formatMarkdownBrief(compiledBrief);
-                            const blob = new Blob([md], {
-                              type: "text/markdown;charset=utf-8",
-                            });
-                            const url = URL.createObjectURL(blob);
-                            const a = document.createElement("a");
-                            a.href = url;
-                            a.download = `${
-                              compiledBrief.projectTitle
-                                .toLowerCase()
-                                .replace(/[^a-z0-9]+/g, "-")
-                                .replace(/(^-|-$)/g, "") || "brief"
-                            }.md`;
-                            a.click();
-                            URL.revokeObjectURL(url);
-                          }}
-                          className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
-                        >
-                          <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          Download .md
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => window.print()}
-                          className="tactile-btn ml-auto inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-3 py-2 text-xs font-medium text-ink-secondary hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
-                        >
-                          <Printer className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          Print / PDF
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedQuestionIds(new Set())}
+                            className="font-medium text-ink-muted hover:text-ink hover:underline"
+                          >
+                            Deselect All
+                          </button>
+                        </div>
                       </div>
 
                       <div className="no-print flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-subtle/40 p-3">
@@ -1143,6 +1295,33 @@ export function WorkspaceClient() {
                           type="text"
                           value={customQuestionText}
                           onChange={(e) => setCustomQuestionText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && customQuestionText.trim()) {
+                              e.preventDefault();
+                              const newQId = `q-custom-${Date.now()}`;
+                              const nextBrief: CompiledBrief = {
+                                ...compiledBrief,
+                                questions: [
+                                  ...compiledBrief.questions,
+                                  {
+                                    id: newQId,
+                                    priority: customQuestionPriority,
+                                    pillar: "deliverables",
+                                    question: customQuestionText.trim(),
+                                    rationale: "Added manually by studio.",
+                                  },
+                                ],
+                              };
+                              setCompiledBrief(nextBrief);
+                              persistDraft(rawText, nextBrief);
+                              setSelectedQuestionIds((prev) => {
+                                const copy = new Set(prev);
+                                copy.add(newQId);
+                                return copy;
+                              });
+                              setCustomQuestionText("");
+                            }
+                          }}
                           placeholder="Add a custom client clarification question..."
                           className="flex-1 rounded-lg border border-strong bg-surface px-3 py-1.5 text-xs text-ink"
                         />
@@ -1165,6 +1344,7 @@ export function WorkspaceClient() {
                               ],
                             };
                             setCompiledBrief(nextBrief);
+                            persistDraft(rawText, nextBrief);
                             setSelectedQuestionIds((prev) => {
                               const copy = new Set(prev);
                               copy.add(newQId);
@@ -1194,6 +1374,7 @@ export function WorkspaceClient() {
 
                             {group.map((q) => {
                               const checked = selectedQuestionIds.has(q.id);
+                              const isCustom = q.id.startsWith("q-custom-");
                               return (
                                 <div
                                   key={q.id}
@@ -1212,13 +1393,43 @@ export function WorkspaceClient() {
                                     />
                                   </div>
                                   <div className="flex-1">
-                                    <div className="flex items-center gap-2">
-                                      <span className="rounded border border-hairline bg-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink">
-                                        {q.priority}
-                                      </span>
-                                      <span className="text-[11px] text-ink-muted">
-                                        {PILLAR_META[q.pillar].label}
-                                      </span>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2">
+                                        <span className="rounded border border-hairline bg-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink">
+                                          {q.priority}
+                                        </span>
+                                        <span className="text-[11px] text-ink-muted">
+                                          {PILLAR_META[q.pillar].label}
+                                        </span>
+                                      </div>
+                                      {isCustom && (
+                                        <button
+                                          type="button"
+                                          aria-label="Delete custom question"
+                                          onClick={() => {
+                                            const nextBrief: CompiledBrief = {
+                                              ...compiledBrief,
+                                              questions:
+                                                compiledBrief.questions.filter(
+                                                  (item) => item.id !== q.id
+                                                ),
+                                            };
+                                            setCompiledBrief(nextBrief);
+                                            persistDraft(rawText, nextBrief);
+                                            setSelectedQuestionIds((prev) => {
+                                              const copy = new Set(prev);
+                                              copy.delete(q.id);
+                                              return copy;
+                                            });
+                                          }}
+                                          className="no-print rounded p-1 text-ink-muted hover:bg-subtle hover:text-[var(--ev-missing-ink)]"
+                                        >
+                                          <Trash2
+                                            className="h-3.5 w-3.5"
+                                            strokeWidth={1.5}
+                                          />
+                                        </button>
+                                      )}
                                     </div>
                                     <p className="mt-1 text-sm text-ink">
                                       {q.question}
@@ -1244,6 +1455,7 @@ export function WorkspaceClient() {
       </main>
 
       <SettingsModal
+        key={settingsOpen ? `settings-${settingsTab}` : "settings-closed"}
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         initialTab={settingsTab}
@@ -1300,25 +1512,35 @@ export function WorkspaceClient() {
 
         <div className="pointer-events-auto shrink-0">
           {mobilePane === "audit" && compiledBrief ? (
-            <Button
-              type="button"
-              variant="prominent"
-              size="small"
-              tint="var(--accent-primary)"
-              onClick={() =>
-                handleCopy(
-                  "whatsapp",
-                  formatWhatsAppQuestions(compiledBrief, selectedQuestionIds)
-                )
-              }
-            >
-              {copiedTarget === "whatsapp" ? (
-                <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
-              ) : (
-                <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
-              )}
-              <span>{copiedTarget === "whatsapp" ? "Copied" : "Copy WA"}</span>
-            </Button>
+            (() => {
+              const exportOptions = getExportOptions(
+                compiledBrief,
+                selectedQuestionIds,
+                preferences.emailSignature
+              );
+              const primary =
+                exportOptions.find(
+                  (o) => o.id === preferences.defaultExportFormat
+                ) ?? exportOptions[0];
+              return (
+                <Button
+                  type="button"
+                  variant="prominent"
+                  size="small"
+                  tint="var(--accent-primary)"
+                  onClick={() => handleCopy(primary.id, primary.content)}
+                >
+                  {copiedTarget === primary.id ? (
+                    <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  )}
+                  <span>
+                    {copiedTarget === primary.id ? "Copied" : primary.shortLabel}
+                  </span>
+                </Button>
+              );
+            })()
           ) : (
             <Button
               type="button"

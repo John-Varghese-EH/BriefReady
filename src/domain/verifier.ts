@@ -434,9 +434,10 @@ export function verifyAndCompileBrief(params: {
 
 export function buildOfflineDeterministicBrief(
   sourceText: string,
-  fallbackReason?: string
+  fallbackReason?: string,
+  customRiskTerms: string[] = []
 ): CompiledBrief {
-  const lexicalMatches = scanAmbiguities(sourceText);
+  const lexicalMatches = scanAmbiguities(sourceText, customRiskTerms);
   const items: VerifiedBriefItem[] = [];
 
   // 1. Deliverables (artifact, platform, page count)
