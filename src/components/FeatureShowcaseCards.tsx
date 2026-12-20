@@ -402,7 +402,7 @@ export function FeatureShowcaseCards() {
         className="relative overflow-hidden rounded-[26px] border border-hairline/90 bg-surface/75 p-5 backdrop-blur-2xl squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] md:col-span-12 sm:p-7"
       >
         <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-5">
+          <div className="min-w-0 lg:col-span-5">
             <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
               <Cpu className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>Execution Router</span>
@@ -422,7 +422,7 @@ export function FeatureShowcaseCards() {
             </Link>
           </div>
 
-          <div className="lg:col-span-7">
+          <div className="min-w-0 lg:col-span-7">
             <div className="rounded-2xl border border-hairline/90 bg-canvas/60 p-3 backdrop-blur-md squircle-sm">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {PROVIDERS.map((p) => {

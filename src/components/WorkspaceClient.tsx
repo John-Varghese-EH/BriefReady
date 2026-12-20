@@ -55,7 +55,7 @@ import { SettingsModal, type SettingsTab } from "./SettingsModal";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 import { Button } from "./liquikit/button";
 import { Checkbox } from "./liquikit/checkbox";
-import { GlassPane, GlassSegmented } from "./liquikit/glass";
+import { GlassSegmented } from "./liquikit/glass";
 import { Meter } from "./liquikit/meter";
 import { XRaySourcePane } from "./XRaySourcePane";
 
@@ -352,28 +352,23 @@ export function WorkspaceClient() {
   };
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
-      <div className="no-print sticky top-3 z-30 mx-auto max-w-[1440px] px-4 sm:px-6">
-        <GlassPane
-          variant="regular"
-          radius={16}
-          className="block w-full border border-hairline/80"
-          style={{ display: "block", width: "100%" }}
-        >
-          <header className="flex w-full flex-wrap items-center justify-between gap-2 p-2">
-            <div className="flex items-center gap-4">
+    <div className="relative flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
+      <div className="no-print sticky top-2 z-30 mx-auto w-full max-w-[1440px] shrink-0 px-3 sm:top-3 sm:px-6">
+        <div className="w-full rounded-2xl border border-hairline/90 bg-surface/80 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.12)] [[data-theme=dark]_&]:shadow-[0_16px_40px_-10px_rgba(0,0,0,0.55)] backdrop-blur-xl squircle-card">
+          <header className="flex w-full items-center justify-between gap-2 p-2">
+            <div className="flex min-w-0 shrink-0 items-center gap-2">
               <Link
                 href="/"
-                className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                className="flex shrink-0 items-center gap-2 text-[15px] font-semibold tracking-tight text-ink focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <BrandMark size={30} />
+                <BrandMark size={28} />
                 <span>BriefReady</span>
               </Link>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {savedDrafts.length > 0 && (
-                <div className="relative">
+                <div className="relative hidden sm:block">
                   <button
                     type="button"
                     aria-label="Load saved draft"
@@ -384,7 +379,10 @@ export function WorkspaceClient() {
                     }}
                     className="tactile-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    <span>Saved Drafts ({savedDrafts.length})</span>
+                    <span>Saved Drafts</span>
+                    <span className="font-mono text-[11px] text-ink-secondary">
+                      ({savedDrafts.length})
+                    </span>
                     <ChevronDown
                       className="h-3.5 w-3.5 text-ink-secondary"
                       strokeWidth={1.5}
@@ -424,8 +422,9 @@ export function WorkspaceClient() {
 
               <button
                 type="button"
+                aria-label="Handoff and export"
                 onClick={() => setIntegrationsOpen(true)}
-                className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 py-1.5 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                className="tactile-btn inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-surface/90 text-xs font-medium text-ink hover:border-strong sm:w-auto sm:px-3 focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Share2
                   className="h-3.5 w-3.5 text-ink-secondary"
@@ -440,7 +439,7 @@ export function WorkspaceClient() {
                   setSettingsTab("connectors");
                   setSettingsOpen(true);
                 }}
-                className="tactile-btn hidden h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 text-xs font-medium text-ink hover:border-strong sm:inline-flex focus-visible:ring-2 focus-visible:ring-accent"
+                className="tactile-btn hidden h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 text-xs font-medium text-ink hover:border-strong md:inline-flex focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Plug
                   className="h-3.5 w-3.5 text-ink-secondary"
@@ -451,18 +450,19 @@ export function WorkspaceClient() {
 
               <button
                 type="button"
+                aria-label="Open settings"
                 onClick={() => {
                   setSettingsTab("general");
                   setSettingsOpen(true);
                 }}
-                className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 py-1.5 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                className="tactile-btn inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-surface/90 text-xs font-medium text-ink hover:border-strong sm:w-auto sm:px-3 focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Settings
                   className="h-3.5 w-3.5 text-ink-secondary"
                   strokeWidth={1.5}
                 />
-                <span>Settings</span>
-                <kbd className="hidden rounded bg-subtle px-1 py-0.5 font-mono text-[10px] text-ink-secondary sm:inline">
+                <span className="hidden sm:inline">Settings</span>
+                <kbd className="hidden rounded bg-subtle px-1 py-0.5 font-mono text-[10px] text-ink-secondary lg:inline">
                   ⌘,
                 </kbd>
               </button>
@@ -478,7 +478,37 @@ export function WorkspaceClient() {
                   <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} />
                 </button>
                 {moreMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-52 rounded-xl border border-hairline bg-surface p-1.5 shadow-lg squircle-card">
+                  <div className="absolute right-0 z-40 mt-2 w-56 rounded-xl border border-hairline bg-surface p-1.5 shadow-lg squircle-card">
+                    {savedDrafts.length > 0 && (
+                      <div className="mb-1 border-b border-hairline pb-1 sm:hidden">
+                        <div className="px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                          Saved Drafts ({savedDrafts.length})
+                        </div>
+                        {savedDrafts.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => {
+                              setMoreMenuOpen(false);
+                              setRawText(d.rawText);
+                              setCompiledBrief(d.brief);
+                              setSelectedQuestionIds(
+                                new Set(d.brief.questions.map((q) => q.id))
+                              );
+                              setIsEditingRaw(false);
+                            }}
+                            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-xs text-ink hover:bg-subtle"
+                          >
+                            <span className="truncate font-medium">
+                              {d.title}
+                            </span>
+                            <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-muted">
+                              {d.updatedAt}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -539,27 +569,14 @@ export function WorkspaceClient() {
               </div>
             </div>
           </header>
-        </GlassPane>
+        </div>
       </div>
 
-      <main className="mx-auto max-w-[1440px] px-4 pb-24 pt-6 sm:px-6 md:pb-8">
-        <div className="no-print mb-4 md:hidden">
-          <GlassSegmented
-            aria-label="Switch workspace pane"
-            value={mobilePane}
-            onValueChange={(v) => setMobilePane(v as "source" | "audit")}
-            height={36}
-            options={[
-              { value: "source", label: "Source Text" },
-              { value: "audit", label: "Audit & Brief" },
-            ]}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col px-2.5 pb-2.5 pt-2 sm:px-6 sm:pt-4 lg:pb-5">
+        <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
           <div
-            className={`no-print lg:col-span-5 ${
-              mobilePane === "source" ? "block" : "hidden md:block"
+            className={`no-print min-h-0 lg:col-span-5 lg:flex lg:flex-col ${
+              mobilePane === "source" ? "flex flex-1 flex-col" : "hidden lg:flex"
             }`}
           >
             <XRaySourcePane
@@ -585,16 +602,16 @@ export function WorkspaceClient() {
           </div>
 
           <div
-            className={`print-only-full lg:col-span-7 ${
-              mobilePane === "audit" ? "block" : "hidden md:block"
+            className={`print-only-full min-h-0 lg:col-span-7 lg:flex lg:flex-col ${
+              mobilePane === "audit" ? "flex flex-1 flex-col" : "hidden lg:flex"
             }`}
           >
             <section
               aria-label="Audit and Compiled Brief"
-              className="flex h-full flex-col rounded-2xl border border-hairline bg-surface squircle-card"
+              className="flex h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-hairline bg-surface squircle-card"
             >
               {isAnalyzing ? (
-                <div className="p-6">
+                <div className="flex-1 overflow-y-auto p-5 pb-28 sm:p-6 lg:pb-6">
                   <div className="flex items-center justify-between gap-4 border-b border-hairline pb-4">
                     <div>
                       <h2 className="text-sm font-semibold text-ink">
@@ -652,7 +669,7 @@ export function WorkspaceClient() {
                   </div>
                 </div>
               ) : errorMessage ? (
-                <div className="p-6">
+                <div className="overflow-y-auto p-5 pb-28 sm:p-6 lg:pb-6">
                   <div className="flex items-start gap-3 rounded-xl border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] p-4 text-xs text-[var(--ev-missing-ink)]">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
                     <div>
@@ -662,7 +679,7 @@ export function WorkspaceClient() {
                   </div>
                 </div>
               ) : !compiledBrief ? (
-                <div className="flex min-h-[420px] flex-col items-center justify-center p-8 text-center">
+                <div className="flex flex-1 min-h-0 flex-col items-center justify-center p-6 pb-28 text-center sm:p-8 lg:pb-8">
                   <BrandMark size={36} />
                   <h2 className="mt-4 text-base font-semibold text-ink">
                     Paste a client message to begin
@@ -677,9 +694,9 @@ export function WorkspaceClient() {
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                  className="flex flex-1 flex-col"
+                  className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden"
                 >
-                  <div className="border-b border-hairline p-5">
+                  <div className="shrink-0 border-b border-hairline p-3.5 sm:p-5">
                     {compiledBrief.mode === "offline_deterministic" &&
                       compiledBrief.fallbackReason && (
                         <div className="no-print mb-4 flex items-start gap-2.5 rounded-lg border border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] px-3.5 py-2.5 text-xs text-[var(--ev-unclear-ink)]">
@@ -819,9 +836,9 @@ export function WorkspaceClient() {
                   <Tabs.Root
                     value={activeTab}
                     onValueChange={setActiveTab}
-                    className="flex flex-1 flex-col"
+                    className="flex flex-col lg:min-h-0 lg:flex-1"
                   >
-                    <div className="no-print overflow-x-auto border-b border-hairline bg-subtle/50 px-4 py-2.5 sm:px-5">
+                    <div className="no-print no-scrollbar shrink-0 overflow-x-auto overflow-y-hidden border-b border-hairline bg-subtle/50 px-3 py-2 sm:px-5 sm:py-2.5">
                       <GlassSegmented
                         aria-label="Brief workspace sections"
                         value={activeTab}
@@ -838,8 +855,8 @@ export function WorkspaceClient() {
                       />
                     </div>
 
-                    <Tabs.Content value="audit" className="flex-1 space-y-3 p-5">
-                      <div className="no-print flex flex-wrap items-center justify-between gap-2 pb-1">
+                    <Tabs.Content value="audit" className="space-y-2.5 p-3.5 sm:space-y-3 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+                      <div className="no-print no-scrollbar flex max-w-full items-center justify-between gap-2 overflow-x-auto pb-1">
                         <GlassSegmented
                           aria-label="Filter scope audit items"
                           value={auditFilter}
@@ -913,7 +930,7 @@ export function WorkspaceClient() {
                       ))}
                     </Tabs.Content>
 
-                    <Tabs.Content value="brief" className="flex-1 space-y-3 p-5">
+                    <Tabs.Content value="brief" className="space-y-2.5 p-3.5 sm:space-y-3 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
                       <p className="text-xs text-ink-secondary">
                         Unresolved items stay locked as{" "}
                         <code className="font-mono text-ink">
@@ -1001,7 +1018,7 @@ export function WorkspaceClient() {
                       })}
                     </Tabs.Content>
 
-                    <Tabs.Content value="export" className="flex-1 space-y-5 p-5">
+                    <Tabs.Content value="export" className="space-y-4 p-3.5 sm:space-y-5 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
                       <div className="no-print flex flex-wrap items-center gap-2 border-b border-hairline pb-4">
                         <Button
                           type="button"
@@ -1218,6 +1235,7 @@ export function WorkspaceClient() {
                       })}
                     </Tabs.Content>
                   </Tabs.Root>
+                  <div aria-hidden="true" className="h-24 shrink-0 lg:hidden" />
                 </motion.div>
               )}
             </section>
@@ -1265,57 +1283,55 @@ export function WorkspaceClient() {
         preferences={preferences}
       />
 
-      {/* Mobile Thumb-Zone Liquid Glass Dock */}
-      <div className="no-print sticky bottom-3 z-30 mx-3 md:hidden">
-        <div className="w-full rounded-2xl border border-hairline/90 bg-surface/85 px-3 py-2 shadow-lg backdrop-blur-xl squircle-card">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <GlassSegmented
-                aria-label="Mobile workspace view"
-                value={mobilePane}
-                onValueChange={(v) => setMobilePane(v as "source" | "audit")}
-                height={34}
-                options={[
-                  { value: "source", label: "Source" },
-                  { value: "audit", label: "Audit" },
-                ]}
-              />
-            </div>
+      {/* Mobile Transparent Floating Split-Pill (iOS Liquid Glass) */}
+      <div className="no-print pointer-events-none absolute inset-x-0 bottom-0 z-30 mx-auto flex w-full max-w-md items-center justify-between gap-2 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 lg:hidden">
+        <div className="pointer-events-auto min-w-0 shrink">
+          <GlassSegmented
+            aria-label="Mobile workspace view"
+            value={mobilePane}
+            onValueChange={(v) => setMobilePane(v as "source" | "audit")}
+            height={36}
+            options={[
+              { value: "source", label: "Source" },
+              { value: "audit", label: "Audit" },
+            ]}
+          />
+        </div>
 
-            {mobilePane === "audit" && compiledBrief ? (
-              <Button
-                type="button"
-                variant="prominent"
-                size="small"
-                tint="var(--accent-primary)"
-                onClick={() =>
-                  handleCopy(
-                    "whatsapp",
-                    formatWhatsAppQuestions(compiledBrief, selectedQuestionIds)
-                  )
-                }
-              >
-                {copiedTarget === "whatsapp" ? (
-                  <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
-                )}
-                <span>{copiedTarget === "whatsapp" ? "Copied" : "Copy WA"}</span>
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="prominent"
-                size="small"
-                tint="var(--accent-primary)"
-                disabled={isAnalyzing || !rawText.trim()}
-                onClick={runAudit}
-              >
-                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
-                <span>{isAnalyzing ? "Auditing" : "Audit"}</span>
-              </Button>
-            )}
-          </div>
+        <div className="pointer-events-auto shrink-0">
+          {mobilePane === "audit" && compiledBrief ? (
+            <Button
+              type="button"
+              variant="prominent"
+              size="small"
+              tint="var(--accent-primary)"
+              onClick={() =>
+                handleCopy(
+                  "whatsapp",
+                  formatWhatsAppQuestions(compiledBrief, selectedQuestionIds)
+                )
+              }
+            >
+              {copiedTarget === "whatsapp" ? (
+                <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
+              ) : (
+                <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+              )}
+              <span>{copiedTarget === "whatsapp" ? "Copied" : "Copy WA"}</span>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="prominent"
+              size="small"
+              tint="var(--accent-primary)"
+              disabled={isAnalyzing || !rawText.trim()}
+              onClick={runAudit}
+            >
+              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span>{isAnalyzing ? "Auditing" : "Audit"}</span>
+            </Button>
+          )}
         </div>
       </div>
     </div>

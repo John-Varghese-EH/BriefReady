@@ -67,23 +67,24 @@ export function ChatImportDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/35 backdrop-blur-xs" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[88vh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-hairline bg-surface p-6 text-ink squircle-card focus:outline-none">
-          <div className="flex items-start justify-between gap-4 border-b border-hairline pb-4">
-            <div>
-              <Dialog.Title className="flex items-center gap-2 text-base font-semibold text-ink">
-                <Archive className="h-4 w-4 text-ink-secondary" strokeWidth={1.5} />
-                Import Exported Chat (.zip / .txt / .eml / .json)
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45 backdrop-blur-sm" />
+        <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] border border-hairline/90 bg-surface/95 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-ink shadow-[0_-16px_50px_-12px_rgba(0,0,0,0.28)] backdrop-blur-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[86vh] sm:w-[calc(100%-2rem)] sm:max-w-xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[24px] sm:p-6 sm:shadow-[0_24px_70px_-16px_rgba(0,0,0,0.35)] squircle-card focus:outline-none">
+          <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-ink/15 sm:hidden" />
+          <div className="flex items-start justify-between gap-3 border-b border-hairline pb-3.5 sm:gap-4 sm:pb-4">
+            <div className="min-w-0">
+              <Dialog.Title className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-ink sm:text-base">
+                <Archive className="h-4 w-4 shrink-0 text-ink-secondary" strokeWidth={1.5} />
+                <span className="truncate">Import Exported Chat</span>
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-xs text-ink-secondary">
-                Unpacked 100% locally in your browser. Filter participants and recent messages before auditing.
+                Unpacked locally in your browser (.zip, .txt, .eml, .json). Filter participants before auditing.
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
               <button
                 type="button"
                 aria-label="Close import dialog"
-                className="tactile-btn rounded-lg p-1 text-ink-secondary hover:bg-subtle hover:text-ink"
+                className="tactile-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline/70 bg-subtle/80 text-ink-secondary hover:bg-subtle hover:text-ink"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
