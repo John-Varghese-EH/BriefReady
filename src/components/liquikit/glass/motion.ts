@@ -1,7 +1,7 @@
 "use client";
 
 import { type MotionValue, motionValue } from "motion/react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export const TRAVEL = {
 	type: "spring",
@@ -58,14 +58,19 @@ export function useDerived<T>(
 	const [value] = useState(() =>
 		motionValue(compute(inputs.map((input) => input.get()))),
 	);
-	value.set(compute(inputs.map((input) => input.get())));
+	const computeRef = useRef(compute);
+	computeRef.current = compute;
+
 	useLayoutEffect(() => {
-		const update = () => value.set(compute(inputs.map((input) => input.get())));
+		const update = () =>
+			value.set(computeRef.current(inputs.map((input) => input.get())));
 		update();
 		const stops = inputs.map((input) => input.on("change", update));
 		return () => {
 			for (const stop of stops) stop();
 		};
-	});
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [value, ...inputs]);
+
 	return value;
 }

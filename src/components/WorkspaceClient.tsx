@@ -1,5 +1,6 @@
 "use client";
 
+import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
   AlertCircle,
@@ -10,6 +11,7 @@ import {
   Download,
   Edit2,
   GitCompareArrows,
+  Keyboard,
   Link2,
   ListChecks,
   MoreHorizontal,
@@ -231,6 +233,7 @@ export function WorkspaceClient() {
   const [importOpen, setImportOpen] = useState(false);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [scopeDriftOpen, setScopeDriftOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [byokSettings, setByokSettings] = useState<ByokSettings>(DEFAULT_BYOK);
   const [byokWarning, setByokWarning] = useState<string | null>(null);
@@ -244,31 +247,14 @@ export function WorkspaceClient() {
   const draftClearDeleteGenRef = useRef(0);
   const rawTextRef = useRef(rawText);
 
-  const snapToStickyTabsIfScrolledPast = () => {
-    const scroller = rightPaneScrollRef.current;
-    const tabsEl = tabsSectionRef.current;
-    if (!scroller || !tabsEl) return;
-    const wasScrolledPast = scroller.scrollTop > tabsEl.offsetTop;
-    if (!wasScrolledPast) return;
-    requestAnimationFrame(() => {
-      const s = rightPaneScrollRef.current;
-      const t = tabsSectionRef.current;
-      if (s && t) {
-        s.scrollTo({ top: t.offsetTop, behavior: "auto" });
-      }
-    });
-  };
-
   const handleTabChange = (nextTab: string) => {
     setActiveTab(nextTab);
-    snapToStickyTabsIfScrolledPast();
   };
 
   const handleAuditFilterChange = (
     nextFilter: "all" | "confirmed" | "unclear" | "missing"
   ) => {
     setAuditFilter(nextFilter);
-    snapToStickyTabsIfScrolledPast();
   };
 
   useEffect(() => {
@@ -348,16 +334,82 @@ export function WorkspaceClient() {
     };
   }, []);
 
+  const shortcutActionsRef = useRef({
+    runAudit: () => {},
+    copyDefaultExport: () => {},
+    copyProofLink: () => {},
+    toggleEditRaw: () => {},
+    togglePii: () => {},
+    openScopeDrift: () => {},
+    openImport: () => {},
+    openSettings: () => {},
+    toggleShortcuts: () => {},
+  });
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
-        e.preventDefault();
-        setMoreMenuOpen(false);
-        setSettingsTab("general");
-        setSettingsOpen(true);
-      } else if (e.key === "Escape") {
+      if (e.key === "Escape") {
         setMoreMenuOpen(false);
         setDraftsMenuOpen(false);
+        setShortcutsOpen(false);
+        return;
+      }
+
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+
+      const key = e.key.toLowerCase();
+
+      if (e.key === "Enter") {
+        e.preventDefault();
+        shortcutActionsRef.current.runAudit();
+        return;
+      }
+
+      if (e.key === "," && !e.shiftKey) {
+        e.preventDefault();
+        shortcutActionsRef.current.openSettings();
+        return;
+      }
+
+      if ((e.key === "/" || e.key === "?") && !e.shiftKey) {
+        e.preventDefault();
+        shortcutActionsRef.current.toggleShortcuts();
+        return;
+      }
+
+      if (key === "i" && !e.shiftKey) {
+        e.preventDefault();
+        shortcutActionsRef.current.openImport();
+        return;
+      }
+
+      if (e.shiftKey && key === "e") {
+        e.preventDefault();
+        shortcutActionsRef.current.toggleEditRaw();
+        return;
+      }
+
+      if (e.shiftKey && key === "m") {
+        e.preventDefault();
+        shortcutActionsRef.current.togglePii();
+        return;
+      }
+
+      if (e.shiftKey && key === "c") {
+        e.preventDefault();
+        shortcutActionsRef.current.copyDefaultExport();
+        return;
+      }
+
+      if (e.shiftKey && key === "l") {
+        e.preventDefault();
+        shortcutActionsRef.current.copyProofLink();
+        return;
+      }
+
+      if (e.shiftKey && key === "d") {
+        e.preventDefault();
+        shortcutActionsRef.current.openScopeDrift();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -777,6 +829,65 @@ export function WorkspaceClient() {
     });
   };
 
+  useEffect(() => {
+    shortcutActionsRef.current = {
+      runAudit: () => {
+        if (!isAnalyzing && rawText.trim()) {
+          void runAudit();
+        }
+      },
+      copyDefaultExport: () => {
+        if (!compiledBrief) return;
+        const options = getExportOptions(
+          compiledBrief,
+          selectedQuestionIds,
+          preferences.emailSignature
+        );
+        const primary =
+          options.find((o) => o.id === preferences.defaultExportFormat) ??
+          options[0];
+        if (primary) {
+          void handleCopy(primary.id, primary.content);
+        }
+      },
+      copyProofLink: () => {
+        if (!compiledBrief) return;
+        const hash = buildShareHash(compiledBrief, {
+          scrubPii: piiEnabled,
+          allowlist: allowedPiiValues,
+        });
+        const url = `${window.location.origin}${window.location.pathname}${hash}`;
+        void handleCopy("proof-link", url);
+      },
+      toggleEditRaw: () => {
+        if (compiledBrief) {
+          setIsEditingRaw((prev) => !prev);
+        }
+      },
+      togglePii: () => {
+        setPiiEnabled((prev) => !prev);
+      },
+      openScopeDrift: () => {
+        if (compiledBrief) {
+          setScopeDriftOpen(true);
+        }
+      },
+      openImport: () => {
+        setMoreMenuOpen(false);
+        setImportOpen(true);
+      },
+      openSettings: () => {
+        setMoreMenuOpen(false);
+        setSettingsTab("general");
+        setSettingsOpen(true);
+      },
+      toggleShortcuts: () => {
+        setMoreMenuOpen(false);
+        setShortcutsOpen((prev) => !prev);
+      },
+    };
+  });
+
   return (
     <div className="relative flex h-dvh flex-col overflow-hidden overscroll-none bg-canvas text-ink">
       <div className="no-print sticky top-2 z-30 mx-auto w-full max-w-[1440px] shrink-0 px-3 sm:top-3 sm:px-6">
@@ -974,9 +1085,28 @@ export function WorkspaceClient() {
                         setMoreMenuOpen(false);
                         setImportOpen(true);
                       }}
-                      className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-subtle"
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-subtle"
                     >
-                      Import Chat (.zip / .txt)
+                      <span>Import Chat (.zip / .txt)</span>
+                      <kbd className="hidden rounded bg-subtle px-1 py-0.5 font-mono text-[10px] text-ink-muted lg:inline">
+                        ⌘I
+                      </kbd>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setShortcutsOpen(true);
+                      }}
+                      className="hidden w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-subtle lg:flex"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Keyboard className="h-3.5 w-3.5 text-ink-secondary" strokeWidth={1.5} />
+                        <span>Keyboard Shortcuts</span>
+                      </span>
+                      <kbd className="rounded bg-subtle px-1 py-0.5 font-mono text-[10px] text-ink-muted">
+                        ⌘/
+                      </kbd>
                     </button>
                     <button
                       type="button"
@@ -1430,7 +1560,7 @@ export function WorkspaceClient() {
                     className="flex min-h-full shrink-0 flex-col"
                   >
                     <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface px-3 py-2.5 shadow-[0_6px_16px_-10px_rgba(0,0,0,0.22)] sm:px-5">
-                      <div className="no-scrollbar overflow-x-auto overflow-y-hidden py-0.5 sm:overflow-visible sm:py-0">
+                      <div className="no-scrollbar -my-1.5 overflow-x-auto overflow-y-hidden py-1.5 sm:my-0 sm:overflow-visible sm:py-0">
                         <GlassSegmented
                           aria-label="Brief workspace sections"
                           value={activeTab}
@@ -1448,7 +1578,7 @@ export function WorkspaceClient() {
                       </div>
 
                       {activeTab === "audit" && (
-                        <div className="no-scrollbar mt-2 overflow-x-auto overflow-y-hidden py-0.5 sm:overflow-visible sm:py-0">
+                        <div className="no-scrollbar -mb-1.5 mt-2 overflow-x-auto overflow-y-hidden py-1.5 sm:mb-0 sm:overflow-visible sm:py-0">
                           <GlassSegmented
                             aria-label="Filter scope audit items"
                             value={auditFilter}
@@ -2463,6 +2593,58 @@ export function WorkspaceClient() {
         baselineText={compiledBrief?.sourceText ?? rawText}
         projectTitle={compiledBrief?.projectTitle ?? "Client Brief"}
       />
+
+      <Dialog.Root open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-hairline bg-surface p-5 shadow-2xl squircle-card">
+            <div className="flex items-center justify-between gap-3 border-b border-hairline pb-3">
+              <div className="flex items-center gap-2">
+                <Keyboard className="h-4 w-4 text-ink-secondary" strokeWidth={1.6} />
+                <Dialog.Title className="text-sm font-semibold text-ink">
+                  Keyboard Shortcuts
+                </Dialog.Title>
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  type="button"
+                  aria-label="Close keyboard shortcuts"
+                  className="rounded-lg p-1 text-ink-muted transition hover:bg-subtle hover:text-ink"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.5} />
+                </button>
+              </Dialog.Close>
+            </div>
+            <Dialog.Description className="mt-2.5 text-xs text-ink-secondary">
+              Use <code className="font-mono text-ink">⌘</code> on macOS or{" "}
+              <code className="font-mono text-ink">Ctrl</code> on Windows/Linux.
+            </Dialog.Description>
+            <div className="mt-3 divide-y divide-hairline/70 text-xs">
+              {[
+                { label: "Audit / Re-Audit Brief", keys: "⌘ / Ctrl + Enter" },
+                { label: "Toggle Edit / Highlights", keys: "⌘ / Ctrl + Shift + E" },
+                { label: "Toggle PII Masking", keys: "⌘ / Ctrl + Shift + M" },
+                { label: "Copy Default Export", keys: "⌘ / Ctrl + Shift + C" },
+                { label: "Copy Share Proof Link", keys: "⌘ / Ctrl + Shift + L" },
+                { label: "Compare Scope Drift", keys: "⌘ / Ctrl + Shift + D" },
+                { label: "Import Chat (.zip / .txt)", keys: "⌘ / Ctrl + I" },
+                { label: "Open Settings", keys: "⌘ / Ctrl + ," },
+                { label: "Keyboard Shortcuts", keys: "⌘ / Ctrl + /" },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="flex items-center justify-between gap-3 py-2"
+                >
+                  <span className="text-ink">{item.label}</span>
+                  <kbd className="shrink-0 rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
+                    {item.keys}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       {/* Mobile Transparent Floating Split-Pill Dock */}
       <div className="no-print pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[var(--bg-canvas)] via-[var(--bg-canvas)]/80 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-8 lg:hidden">

@@ -868,7 +868,7 @@ export function XRaySourcePane({
           )}
         </div>
 
-        <div className="hidden lg:block">
+        <div className="ml-auto hidden lg:block">
           <Button
             type="button"
             variant="prominent"
