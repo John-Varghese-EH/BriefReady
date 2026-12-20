@@ -1,8 +1,11 @@
 {
   "manifest_version": 3,
   "name": "BriefReady",
+  "short_name": "BriefReady",
   "version": "1.1.0",
-  "description": "Audit client chats from WhatsApp Web, Gmail, Slack, or Upwork inside a local-first Side Panel. Verifies scope, masks PII, detects colors, fonts, and scope drift.",
+  "description": "Audit client chats inside a local Side Panel. Verifies scope, masks PII, detects colors, fonts, and scope drift.",
+  "homepage_url": "https://briefready.zekoylabs.cv",
+  "minimum_chrome_version": "114",
   "permissions": [
     "activeTab",
     "scripting",

@@ -1,0 +1,210 @@
+name: Release Extension
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "ext-v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (defaults to ext-v<manifest version>)"
+        required: false
+        type: string
+      prerelease:
+        description: "Mark this GitHub Release as a pre-release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify App & Extension
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate extension scripts
+        run: |
+          node --check extension/background.js
+          node --check extension/sidepanel.js
+
+      - name: Validate extension manifest & assets
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
+            if (m.manifest_version !== 3) throw new Error("manifest_version must be 3");
+            if (!m.version) throw new Error("Missing version");
+            if (!m.description || m.description.length > 132) {
+              throw new Error(`Description length ${m.description?.length} exceeds 132-char store limit`);
+            }
+            const iconPaths = Object.values(m.icons || {});
+            for (const rel of iconPaths) {
+              if (!fs.existsSync(path.join("extension", rel))) {
+                throw new Error(`Missing icon: ${rel}`);
+              }
+            }
+            if (!fs.existsSync(path.join("extension", m.background.service_worker))) {
+              throw new Error("Missing background service worker");
+            }
+            if (!fs.existsSync(path.join("extension", m.side_panel.default_path))) {
+              throw new Error("Missing side panel HTML");
+            }
+            console.log(`Manifest OK: v${m.version} (description ${m.description.length}/132 chars)`);
+          '
+
+      - name: Run unit tests
+        run: npx vitest run
+
+      - name: Run typecheck & lint
+        run: |
+          npm run typecheck
+          npm run lint
+
+  package-and-release:
+    name: Package & Publish Release
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version & tag
+        id: meta
+        run: |
+          VERSION="$(node -p "require('./extension/manifest.json').version")"
+          if [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="ext-v${VERSION}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Chromium & Firefox store archives
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p dist/chromium dist/firefox
+
+          # Copy runtime extension files only (exclude markdown docs for clean store uploads)
+          cp extension/manifest.json extension/background.js extension/sidepanel.html extension/sidepanel.css extension/sidepanel.js dist/chromium/
+          cp -r extension/icons dist/chromium/icons
+
+          cp -r dist/chromium/* dist/firefox/
+
+          # Transform Firefox MV3 manifest (sidebar_action + scripts + gecko settings)
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("dist/firefox/manifest.json")
+          m = json.loads(p.read_text(encoding="utf-8"))
+          m.pop("minimum_chrome_version", None)
+          m.pop("side_panel", None)
+          m["permissions"] = [perm for perm in m.get("permissions", []) if perm != "sidePanel"]
+          m["background"] = {"scripts": ["background.js"]}
+          m["sidebar_action"] = {
+              "default_panel": "sidepanel.html",
+              "default_title": "BriefReady",
+              "default_icon": m["icons"],
+          }
+          m["browser_specific_settings"] = {
+              "gecko": {
+                  "id": "briefready@zekoylabs.cv",
+                  "strict_min_version": "121.0",
+                  "data_collection_permissions": {
+                      "required": ["none"]
+                  },
+              }
+          }
+          p.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
+          PY
+
+          (cd dist/chromium && zip -r "../briefready-extension-chromium-v${VERSION}.zip" .)
+          (cd dist/firefox && zip -r "../briefready-extension-firefox-v${VERSION}.zip" .)
+
+          (cd dist && sha256sum "briefready-extension-chromium-v${VERSION}.zip" "briefready-extension-firefox-v${VERSION}.zip" > SHA256SUMS.txt)
+          ls -lh dist/*.zip dist/SHA256SUMS.txt
+
+      - name: Generate release notes
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          cat > dist/RELEASE_NOTES.md <<EOF
+          <p align="center">
+            <strong>BriefReady Browser Extension v${VERSION}</strong><br />
+            Local-first scope verification, PII masking, design token detection, and scope drift checks inside your browser Side Panel.
+          </p>
+
+          ---
+
+          ### Downloads
+
+          | Package | Supported Browsers | Purpose |
+          |---|---|---|
+          | \`briefready-extension-chromium-v${VERSION}.zip\` | Chrome, Microsoft Edge, Brave, Opera, Vivaldi | Chromium Store Upload / Load Unpacked |
+          | \`briefready-extension-firefox-v${VERSION}.zip\` | Firefox 121+ | Firefox Add-ons (AMO) Upload / Temporary Add-on |
+          | \`SHA256SUMS.txt\` | All platforms | Checksum verification |
+
+          ### Highlights
+
+          - **Single-Page Audit Layout**: Client message on top, live 6-pillar readiness audit directly below with smooth auto-scroll.
+          - **Offline Deterministic Scanner**: Flags vague phrases, hidden complexity, timeline pressure, and unowned deliverables with zero network calls.
+          - **Local PII Masking & Review**: Masks emails, phone numbers, URLs, and labeled addresses locally before optional workspace handoff.
+          - **Design Token Detection**: Surfaces hex color swatches, font families, and UI pattern requests directly from raw client chats.
+          - **Baseline Pinning & Scope Drift Check**: Diff follow-up messages against a pinned baseline to spot new scope and timeline shifts.
+          - **Right-Click Context Menus**: Highlight text on WhatsApp Web, Gmail, Slack, Upwork, or Fiverr and audit in one click.
+
+          ### Quick Install (Unpacked)
+
+          1. Download the archive for your browser above and unzip it.
+          2. **Edge / Chrome / Brave / Opera**: Open \`edge://extensions\` or \`chrome://extensions\`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
+          3. **Firefox**: Open \`about:debugging#/runtime/this-firefox\`, click **Load Temporary Add-on**, and select \`manifest.json\`.
+
+          ### Verify Integrity
+
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt
+          \`\`\`
+
+          ### Security & Privacy
+
+          - Minimal permissions only: \`activeTab\`, \`scripting\`, \`sidePanel\` / \`sidebar_action\`, \`contextMenus\`, \`storage\`.
+          - Zero \`<all_urls>\` host permissions, zero tracking, zero server retention.
+
+          ---
+
+          **Links**: [Live App](https://briefready.zekoylabs.cv) · [Workspace](https://briefready.zekoylabs.cv/workspace) · [Privacy Policy](https://briefready.zekoylabs.cv/privacy)
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "BriefReady Extension v${{ steps.meta.outputs.version }}"
+          body_path: dist/RELEASE_NOTES.md
+          prerelease: ${{ inputs.prerelease || false }}
+          generate_release_notes: false
+          files: |
+            dist/briefready-extension-chromium-v${{ steps.meta.outputs.version }}.zip
+            dist/briefready-extension-firefox-v${{ steps.meta.outputs.version }}.zip
+            dist/SHA256SUMS.txt
