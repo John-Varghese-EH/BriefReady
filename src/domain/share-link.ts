@@ -1,4 +1,5 @@
 import { maskPii, remapSpanToMasked } from "./pii";
+import { type VagueCategory } from "./scanner";
 import {
   PILLAR_KEYS,
   PILLAR_META,
@@ -8,6 +9,7 @@ import {
 } from "./schemas";
 import {
   buildDeliverablesChecklist,
+  computeReadinessScore,
   type CompiledBrief,
   type ContradictionAlert,
   type DeliverableChecklistItem,
@@ -19,6 +21,7 @@ import {
 const SHARE_PREFIX = "#brief=";
 const IMPORT_PREFIX = "#import=";
 const MAX_SHARED_SOURCE_LEN = 6000;
+const MAX_SHARE_HASH_PAYLOAD = 64000;
 const VALID_PILLAR_SET = new Set<string>(PILLAR_KEYS);
 const VALID_EVIDENCE_STATUS = new Set<string>([
   "confirmed",
@@ -27,6 +30,26 @@ const VALID_EVIDENCE_STATUS = new Set<string>([
   "user_confirmed",
 ]);
 const VALID_CHECKLIST_STATUS = new Set<string>(["confirmed", "blocked", "done"]);
+const VALID_VAGUE_CATEGORIES = new Set<VagueCategory>([
+  "aesthetics",
+  "urgency",
+  "elastic_scope",
+  "comparisons",
+  "hidden_complexity",
+  "ownership",
+  "custom_risk",
+]);
+
+function safeSlice(input: string, maxLen: number): string {
+  if (input.length <= maxLen) return input;
+  let end = maxLen;
+  const lastCode = input.charCodeAt(end - 1);
+  // Avoid splitting a UTF-16 surrogate pair (emoji) in half
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff && end > 0) {
+    end -= 1;
+  }
+  return input.slice(0, end);
+}
 
 export interface ShareSnapshot {
   version: 1;
@@ -60,7 +83,7 @@ function isValidTextSpan(span: unknown, maxLen: number): span is TextSpan {
 
 function validateSharedItems(
   rawItems: unknown,
-  sourceLen: number
+  sourceText: string
 ): VerifiedBriefItem[] | null {
   if (!Array.isArray(rawItems)) return null;
   const seenIds = new Set<string>();
@@ -85,13 +108,23 @@ function validateSharedItems(
 
     seenIds.add(rec.id);
 
-    const quoteSpan =
-      rec.quoteSpan === null || rec.quoteSpan === undefined
-        ? null
-        : isValidTextSpan(rec.quoteSpan, sourceLen) &&
-            rec.quoteSpan.end > rec.quoteSpan.start
-          ? { start: rec.quoteSpan.start, end: rec.quoteSpan.end }
-          : null;
+    const verbatimQuote =
+      typeof rec.verbatimQuote === "string" ? rec.verbatimQuote : null;
+    let quoteSpan: TextSpan | null = null;
+    if (
+      rec.quoteSpan !== null &&
+      rec.quoteSpan !== undefined &&
+      isValidTextSpan(rec.quoteSpan, sourceText.length) &&
+      rec.quoteSpan.end > rec.quoteSpan.start
+    ) {
+      const slice = sourceText.slice(rec.quoteSpan.start, rec.quoteSpan.end);
+      if (
+        !verbatimQuote ||
+        slice.toLowerCase() === verbatimQuote.toLowerCase()
+      ) {
+        quoteSpan = { start: rec.quoteSpan.start, end: rec.quoteSpan.end };
+      }
+    }
 
     result.push({
       id: rec.id,
@@ -99,8 +132,7 @@ function validateSharedItems(
       label: rec.label,
       claim: rec.claim,
       status: rec.status as EvidenceStatus,
-      verbatimQuote:
-        typeof rec.verbatimQuote === "string" ? rec.verbatimQuote : null,
+      verbatimQuote,
       quoteSpan,
       riskNote: typeof rec.riskNote === "string" ? rec.riskNote : null,
       downgradedFromAi: Boolean(rec.downgradedFromAi),
@@ -331,11 +363,24 @@ export function scrubBriefForSharing(
   allowlist?: ReadonlySet<string> | string[]
 ): CompiledBrief {
   const scrubbedSource = maskPii(brief.sourceText, allowlist);
-  const sharedSourceText = scrubbedSource.maskedText.slice(
-    0,
+  const sharedSourceText = safeSlice(
+    scrubbedSource.maskedText,
     MAX_SHARED_SOURCE_LEN
   );
-  const scrubField = (value: string) => maskPii(value, allowlist).maskedText;
+  // Apply source PII token map first so placeholder numbering stays consistent
+  // across sourceText, quotes, claims, and questions before masking any extra PII
+  const sourcePiiEntries = [...scrubbedSource.replacements].sort(
+    (a, b) => b.original.length - a.original.length
+  );
+  const scrubField = (value: string): string => {
+    let working = value;
+    for (const rep of sourcePiiEntries) {
+      if (rep.original && working.includes(rep.original)) {
+        working = working.split(rep.original).join(rep.token);
+      }
+    }
+    return maskPii(working, allowlist).maskedText;
+  };
 
   // Anonymize item IDs so PII embedded in model-generated IDs cannot leak
   const itemIdMap = new Map<string, string>();
@@ -343,14 +388,30 @@ export function scrubBriefForSharing(
   const scrubbedItems: VerifiedBriefItem[] = brief.items.map((item, idx) => {
     const safeId = `shared-item-${idx + 1}`;
     itemIdMap.set(item.id, safeId);
+    let remappedSpan: TextSpan | null = null;
+    if (item.quoteSpan && item.quoteSpan.end > item.quoteSpan.start) {
+      const mapped = remapSpanToMasked(
+        item.quoteSpan.start,
+        item.quoteSpan.end,
+        scrubbedSource.replacements
+      );
+      if (mapped.end > mapped.start && mapped.end <= sharedSourceText.length) {
+        remappedSpan = mapped;
+      }
+    }
     const nextItem: VerifiedBriefItem = {
       ...item,
       id: safeId,
       label: scrubField(item.label),
       claim: scrubField(item.claim),
-      verbatimQuote: item.verbatimQuote ? scrubField(item.verbatimQuote) : null,
-      quoteSpan: null,
+      verbatimQuote: remappedSpan
+        ? sharedSourceText.slice(remappedSpan.start, remappedSpan.end)
+        : item.verbatimQuote
+          ? scrubField(item.verbatimQuote)
+          : null,
+      quoteSpan: remappedSpan,
       riskNote: item.riskNote ? scrubField(item.riskNote) : null,
+      originalBeforeOverride: undefined,
     };
     scrubbedItemsById.set(safeId, nextItem);
     return nextItem;
@@ -497,7 +558,7 @@ export function buildShareHash(
     ? scrubBriefForSharing(brief, options.allowlist)
     : brief;
 
-  const truncatedSource = safeBrief.sourceText.slice(0, MAX_SHARED_SOURCE_LEN);
+  const truncatedSource = safeSlice(safeBrief.sourceText, MAX_SHARED_SOURCE_LEN);
   const clampedContradictions: ContradictionAlert[] =
     safeBrief.contradictions.map((c) => {
       const validA =
@@ -528,6 +589,7 @@ export function buildShareHash(
     sourceText: truncatedSource,
     items: safeBrief.items.map((item) => ({
       ...item,
+      originalBeforeOverride: undefined,
       quoteSpan:
         item.quoteSpan &&
         item.quoteSpan.end > item.quoteSpan.start &&
@@ -544,14 +606,22 @@ export function buildShareHash(
     ),
     downgradedHallucinations: safeBrief.downgradedHallucinations,
   };
-  return `${SHARE_PREFIX}${toBase64Url(JSON.stringify(snapshot))}`;
+
+  let encoded = toBase64Url(JSON.stringify(snapshot));
+  // Keep generated hashes within parseShareHash's 64k limit by omitting
+  // recomputable lexicalMatches first if the payload is very large.
+  if (encoded.length > MAX_SHARE_HASH_PAYLOAD) {
+    snapshot.lexicalMatches = [];
+    encoded = toBase64Url(JSON.stringify(snapshot));
+  }
+  return `${SHARE_PREFIX}${encoded}`;
 }
 
 export function parseShareHash(hash: string): CompiledBrief | null {
   if (!hash || !hash.startsWith(SHARE_PREFIX)) return null;
   try {
     const raw = hash.slice(SHARE_PREFIX.length);
-    if (!raw || raw.length > 64000) return null;
+    if (!raw || raw.length > MAX_SHARE_HASH_PAYLOAD) return null;
     const parsed = JSON.parse(fromBase64Url(raw)) as Partial<ShareSnapshot>;
     if (
       parsed.version !== 1 ||
@@ -561,21 +631,53 @@ export function parseShareHash(hash: string): CompiledBrief | null {
       return null;
     }
 
-    const validatedItems = validateSharedItems(
-      parsed.items,
-      parsed.sourceText.length
-    );
+    const validatedItems = validateSharedItems(parsed.items, parsed.sourceText);
     const validatedQuestions = validateSharedQuestions(parsed.questions);
     const validatedPillars = validateSharedPillars(parsed.pillars);
     const validatedContradictions = validateSharedContradictions(
       parsed.contradictions,
       parsed.sourceText
     );
+    const validatedLexicalMatches = (() => {
+      if (parsed.lexicalMatches === undefined) return [];
+      if (!Array.isArray(parsed.lexicalMatches)) return null;
+      const out: CompiledBrief["lexicalMatches"] = [];
+      for (const m of parsed.lexicalMatches) {
+        if (
+          !m ||
+          typeof m !== "object" ||
+          typeof m.id !== "string" ||
+          typeof m.term !== "string" ||
+          typeof m.riskReason !== "string" ||
+          typeof m.category !== "string" ||
+          !VALID_VAGUE_CATEGORIES.has(m.category as VagueCategory) ||
+          typeof m.start !== "number" ||
+          typeof m.end !== "number" ||
+          !Number.isInteger(m.start) ||
+          !Number.isInteger(m.end) ||
+          m.start < 0 ||
+          m.end <= m.start ||
+          m.end > parsed.sourceText!.length
+        ) {
+          return null;
+        }
+        out.push({
+          id: m.id,
+          term: m.term,
+          riskReason: m.riskReason,
+          category: m.category as VagueCategory,
+          start: m.start,
+          end: m.end,
+        });
+      }
+      return out;
+    })();
     if (
       !validatedItems ||
       !validatedQuestions ||
       !validatedPillars ||
-      validatedContradictions === null
+      validatedContradictions === null ||
+      validatedLexicalMatches === null
     ) {
       return null;
     }
@@ -591,16 +693,18 @@ export function parseShareHash(hash: string): CompiledBrief | null {
         validatedPillars.reduce((sum, p) => sum + p.earned, 0)
       )
     );
+    const computedFromItems = computeReadinessScore(validatedItems);
     if (
-      typeof parsed.readinessScore === "number" &&
-      (!Number.isFinite(parsed.readinessScore) ||
-        parsed.readinessScore < 0 ||
-        parsed.readinessScore > 100 ||
-        Math.round(parsed.readinessScore) !== pillarScoreSum)
+      pillarScoreSum !== computedFromItems.score ||
+      (typeof parsed.readinessScore === "number" &&
+        (!Number.isFinite(parsed.readinessScore) ||
+          parsed.readinessScore < 0 ||
+          parsed.readinessScore > 100 ||
+          Math.round(parsed.readinessScore) !== pillarScoreSum))
     ) {
       return null;
     }
-    const readinessScore = pillarScoreSum;
+    const readinessScore = computedFromItems.score;
 
     return {
       projectTitle: parsed.projectTitle,
@@ -616,25 +720,11 @@ export function parseShareHash(hash: string): CompiledBrief | null {
       sourceText: parsed.sourceText,
       items: validatedItems,
       checklist: sanitizeChecklistEntries(parsed.checklist, validatedItems),
-      lexicalMatches: Array.isArray(parsed.lexicalMatches)
-        ? parsed.lexicalMatches.filter(
-            (m): m is CompiledBrief["lexicalMatches"][number] =>
-              Boolean(
-                m &&
-                  typeof m === "object" &&
-                  typeof m.id === "string" &&
-                  typeof m.start === "number" &&
-                  typeof m.end === "number" &&
-                  m.start >= 0 &&
-                  m.end > m.start &&
-                  m.end <= parsed.sourceText!.length
-              )
-          )
-        : [],
+      lexicalMatches: validatedLexicalMatches,
       contradictions: validatedContradictions,
       questions: validatedQuestions,
       readinessScore,
-      pillars: validatedPillars,
+      pillars: computedFromItems.pillars,
       downgradedHallucinations:
         typeof parsed.downgradedHallucinations === "number" &&
         Number.isFinite(parsed.downgradedHallucinations)
@@ -647,16 +737,16 @@ export function parseShareHash(hash: string): CompiledBrief | null {
 }
 
 export function buildImportHash(text: string): string {
-  return `${IMPORT_PREFIX}${toBase64Url(text.slice(0, 8000))}`;
+  return `${IMPORT_PREFIX}${toBase64Url(safeSlice(text, 8000))}`;
 }
 
 export function parseImportHash(hash: string): string | null {
   if (!hash || !hash.startsWith(IMPORT_PREFIX)) return null;
   try {
     const raw = hash.slice(IMPORT_PREFIX.length);
-    if (!raw || raw.length > 32000) return null;
+    if (!raw || raw.length > 48000) return null;
     const decoded = fromBase64Url(raw).trim();
-    return decoded ? decoded.slice(0, 8000) : null;
+    return decoded ? safeSlice(decoded, 8000) : null;
   } catch {
     return null;
   }

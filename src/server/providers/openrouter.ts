@@ -6,6 +6,7 @@ import {
   ProviderResult,
   classifyRateLimitKind,
   parseExtractionJson,
+  sanitizeHeaderApiKey,
   withRpmBackoff,
 } from "./types";
 
@@ -22,39 +23,58 @@ export async function runOpenRouterExtraction(
   requestedModel?: string | null,
   scopeProfile?: ScopeProfile
 ): Promise<ProviderResult> {
+  const cleanKey = sanitizeHeaderApiKey(apiKey);
+  if (!cleanKey) {
+    throw new ProviderError("Invalid OpenRouter API key.", 401, "auth");
+  }
+
   const model = resolveOpenRouterModel(requestedModel);
   const systemInstruction = buildSystemInstruction(scopeProfile);
   const schema = getBriefExtractionJsonSchema();
 
   return withRpmBackoff(async () => {
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-        "X-Title": "BriefReady",
-      },
-      signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        response_format: {
-          type: "json_schema",
-          json_schema: {
-            name: "brief_extraction",
-            strict: true,
-            schema,
-          },
+    let res: Response;
+    try {
+      res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${cleanKey}`,
+          "X-Title": "BriefReady",
         },
-        messages: [
-          { role: "system", content: systemInstruction },
-          {
-            role: "user",
-            content: wrapUntrustedClientMessage(clientMessage),
+        signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          response_format: {
+            type: "json_schema",
+            json_schema: {
+              name: "brief_extraction",
+              strict: true,
+              schema,
+            },
           },
-        ],
-      }),
-    });
+          messages: [
+            { role: "system", content: systemInstruction },
+            {
+              role: "user",
+              content: wrapUntrustedClientMessage(clientMessage),
+            },
+          ],
+        }),
+      });
+    } catch (err) {
+      const isTimeout =
+        err instanceof Error &&
+        (err.name === "TimeoutError" || err.name === "AbortError");
+      throw new ProviderError(
+        isTimeout
+          ? "OpenRouter request timed out."
+          : "Unable to reach OpenRouter API.",
+        isTimeout ? 504 : 502,
+        "network"
+      );
+    }
 
     if (!res.ok) {
       const bodyText = await res.text().catch(() => "");
@@ -70,9 +90,39 @@ export async function runOpenRouterExtraction(
       );
     }
 
-    const data = (await res.json()) as {
+    let data: {
+      error?: { message?: string; code?: number };
       choices?: Array<{ message?: { content?: string } }>;
     };
+    try {
+      data = (await res.json()) as {
+        error?: { message?: string; code?: number };
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+    } catch {
+      throw new ProviderError(
+        "OpenRouter returned a non-JSON response.",
+        502,
+        "network"
+      );
+    }
+
+    // OpenRouter can return HTTP 200 with a JSON { error: { code, message } } body
+    if (data.error) {
+      const errCode = typeof data.error.code === "number" ? data.error.code : 502;
+      const errMsg = data.error.message || "OpenRouter upstream error.";
+      const kind = classifyRateLimitKind(errCode, errMsg);
+      throw new ProviderError(
+        kind === "auth"
+          ? "OpenRouter API key was rejected."
+          : kind === "rpm" || kind === "rpd"
+          ? "OpenRouter rate limit or quota exceeded."
+          : `OpenRouter error: ${errMsg.slice(0, 140)}`,
+        errCode,
+        kind
+      );
+    }
+
     const content = data.choices?.[0]?.message?.content;
     if (!content) {
       throw new ProviderError(
@@ -94,16 +144,32 @@ export async function runOpenRouterExtraction(
 export async function testOpenRouterConnection(
   apiKey: string
 ): Promise<{ ok: boolean; message: string }> {
-  const res = await fetch("https://openrouter.ai/api/v1/auth/key", {
-    headers: { Authorization: `Bearer ${apiKey}` },
-    signal: AbortSignal.timeout(10000),
-  });
+  const cleanKey = sanitizeHeaderApiKey(apiKey);
+  if (!cleanKey) {
+    return { ok: false, message: "Invalid OpenRouter API key format." };
+  }
+  try {
+    const res = await fetch("https://openrouter.ai/api/v1/auth/key", {
+      headers: { Authorization: `Bearer ${cleanKey}` },
+      signal: AbortSignal.timeout(10000),
+    });
 
-  if (res.ok) {
-    return { ok: true, message: "OpenRouter key verified." };
+    if (res.ok) {
+      return { ok: true, message: "OpenRouter key verified." };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, message: "Invalid OpenRouter API key." };
+    }
+    return { ok: false, message: `OpenRouter returned HTTP ${res.status}.` };
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === "TimeoutError" || err.name === "AbortError");
+    return {
+      ok: false,
+      message: isTimeout
+        ? "OpenRouter connection check timed out."
+        : "Unable to reach OpenRouter API.",
+    };
   }
-  if (res.status === 401 || res.status === 403) {
-    return { ok: false, message: "Invalid OpenRouter API key." };
-  }
-  return { ok: false, message: `OpenRouter returned HTTP ${res.status}.` };
 }

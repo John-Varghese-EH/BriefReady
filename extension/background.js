@@ -24,16 +24,19 @@ chrome.runtime.onInstalled.addListener(() => {
   }
 });
 
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!info.selectionText) return;
   if (info.menuItemId !== MENU_ID && info.menuItemId !== DRIFT_MENU_ID) return;
 
-  await chrome.storage.local.set({
-    [STORAGE_KEY]: info.selectionText.slice(0, 8000),
-    [MODE_KEY]: info.menuItemId === DRIFT_MENU_ID ? "drift" : "audit",
-  });
-
+  // Call sidePanel.open synchronously inside the user-gesture handler BEFORE any await
   if (tab && tab.windowId && chrome.sidePanel && chrome.sidePanel.open) {
     chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
   }
+
+  chrome.storage.local
+    .set({
+      [STORAGE_KEY]: info.selectionText.slice(0, 8000),
+      [MODE_KEY]: info.menuItemId === DRIFT_MENU_ID ? "drift" : "audit",
+    })
+    .catch(() => {});
 });

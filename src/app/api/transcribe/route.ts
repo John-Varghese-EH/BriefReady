@@ -1,44 +1,64 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
+  detectAudioFormatFromBytes,
   isAllowedAudioUpload,
   isValidAudioMagicBytes,
+  resolveSafeAudioFilename,
 } from "@/server/media-safety";
+import {
+  hasInvalidApiKeyChars,
+  sanitizeHeaderApiKey,
+} from "@/server/providers/types";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+const MAX_AUDIO_MULTIPART_BYTES = MAX_AUDIO_BYTES + 256 * 1024;
 
 export async function POST(request: NextRequest) {
   const byokProvider = request.headers.get("x-byok-provider")?.trim().toLowerCase();
-  const byokKey = request.headers.get("x-byok-key")?.trim();
+  const rawByokHeader = request.headers.get("x-byok-key");
+  if (byokProvider === "groq" && hasInvalidApiKeyChars(rawByokHeader)) {
+    return NextResponse.json(
+      { error: "Groq API key contains invalid characters. Paste a clean ASCII key." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+  const byokKey = sanitizeHeaderApiKey(rawByokHeader);
   const byokConfigured = Boolean(byokProvider || byokKey);
   const usingByok = byokProvider === "groq" && Boolean(byokKey);
 
-  if (!byokConfigured) {
-    const rate = await checkEndpointRateLimit(
-      request.headers,
-      "transcribe",
-      10,
-      60_000,
-      { failClosedOnRedisError: true }
+  const rate = await checkEndpointRateLimit(
+    request.headers,
+    byokConfigured ? "transcribe-byok" : "transcribe",
+    byokConfigured ? 30 : 10,
+    60_000,
+    { failClosedOnRedisError: !byokConfigured }
+  );
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          "Audio transcription rate limit reached. Wait a minute, use Live Dictation, or add your own Groq key in Settings.",
+      },
+      { status: 429, headers: NO_STORE_HEADERS }
     );
-    if (!rate.allowed) {
-      return NextResponse.json(
-        {
-          error:
-            "Audio transcription rate limit reached. Wait a minute, use Live Dictation, or add your own Groq key in Settings.",
-        },
-        { status: 429, headers: NO_STORE_HEADERS }
-      );
-    }
+  }
+
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > MAX_AUDIO_MULTIPART_BYTES) {
+    return NextResponse.json(
+      { error: "Audio upload exceeds the 25 MB size limit." },
+      { status: 413, headers: NO_STORE_HEADERS }
+    );
   }
 
   const groqKey = byokConfigured
     ? usingByok
       ? byokKey
-      : undefined
-    : process.env.GROQ_API_KEY?.trim();
+      : ""
+    : sanitizeHeaderApiKey(process.env.GROQ_API_KEY);
 
   if (!groqKey) {
     return NextResponse.json(
@@ -86,7 +106,11 @@ export async function POST(request: NextRequest) {
   try {
     const arrayBuffer = await file.arrayBuffer();
     const bytes = new Uint8Array(arrayBuffer);
-    if (!isValidAudioMagicBytes(bytes, file.name || "", file.type || "")) {
+    const detectedFormat = detectAudioFormatFromBytes(bytes);
+    if (
+      !detectedFormat ||
+      !isValidAudioMagicBytes(bytes, file.name || "", file.type || "")
+    ) {
       return NextResponse.json(
         { error: "Audio file signature does not match a supported audio format." },
         { status: 415, headers: NO_STORE_HEADERS }
@@ -97,12 +121,16 @@ export async function POST(request: NextRequest) {
       .update(bytes)
       .digest("hex")
       .slice(0, 32);
+    const safeFileName = resolveSafeAudioFilename(
+      file.name || "",
+      detectedFormat
+    );
     const verifiedBlob = new Blob([arrayBuffer], {
       type: file.type || "audio/webm",
     });
 
     const upstreamForm = new FormData();
-    upstreamForm.append("file", verifiedBlob, file.name || "voice-note.webm");
+    upstreamForm.append("file", verifiedBlob, safeFileName);
     upstreamForm.append("model", "whisper-large-v3-turbo");
     upstreamForm.append("response_format", "json");
 

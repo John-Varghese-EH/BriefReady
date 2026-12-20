@@ -63,6 +63,11 @@ export function SourceAttachMenu({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const docInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const onInsertTextRef = useRef(onInsertText);
+  useEffect(() => {
+    onInsertTextRef.current = onInsertText;
+  }, [onInsertText]);
 
   useEffect(() => {
     if (!open) return;
@@ -85,6 +90,7 @@ export function SourceAttachMenu({
   useEffect(() => {
     return () => {
       recognitionRef.current?.stop();
+      uploadAbortRef.current?.abort();
     };
   }, []);
 
@@ -133,7 +139,7 @@ export function SourceAttachMenu({
           }
         }
         if (finalChunk.trim()) {
-          onInsertText(finalChunk.trim(), "append");
+          onInsertTextRef.current(finalChunk.trim(), "append");
         }
       };
 
@@ -159,54 +165,81 @@ export function SourceAttachMenu({
   };
 
   const handleAudioUpload = async (file: File) => {
+    if (busyLabel) return;
     setStatusError(null);
     setBusyLabel("Transcribing audio...");
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     try {
       const form = new FormData();
       form.append("file", file);
       const res = await fetch("/api/transcribe", {
         method: "POST",
         headers: buildByokHeaders(),
+        signal: controller.signal,
         body: form,
       });
-      const data = (await res.json()) as { text?: string; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        text?: string;
+        error?: string;
+      };
       if (!res.ok || !data.text) {
         setStatusError(data.error || "Audio transcription failed.");
         return;
       }
-      onInsertText(data.text, "append");
+      onInsertTextRef.current(data.text, "append");
     } catch {
-      setStatusError("Unable to reach transcription endpoint.");
+      if (!controller.signal.aborted) {
+        setStatusError("Unable to reach transcription endpoint.");
+      }
     } finally {
-      setBusyLabel(null);
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+        setBusyLabel(null);
+      }
     }
   };
 
   const handleImageUpload = async (file: File) => {
+    if (busyLabel) return;
     setStatusError(null);
     setBusyLabel("Reading screenshot...");
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     try {
       const form = new FormData();
       form.append("file", file);
       const res = await fetch("/api/extract-image", {
         method: "POST",
         headers: buildByokHeaders(),
+        signal: controller.signal,
         body: form,
       });
-      const data = (await res.json()) as { text?: string; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        text?: string;
+        error?: string;
+      };
       if (!res.ok || !data.text) {
         setStatusError(data.error || "Could not extract text from image.");
         return;
       }
-      onInsertText(data.text, "append");
+      onInsertTextRef.current(data.text, "append");
     } catch {
-      setStatusError("Unable to reach image extraction endpoint.");
+      if (!controller.signal.aborted) {
+        setStatusError("Unable to reach image extraction endpoint.");
+      }
     } finally {
-      setBusyLabel(null);
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+        setBusyLabel(null);
+      }
     }
   };
 
   const handleDocUpload = async (file: File) => {
+    if (busyLabel) return;
     setStatusError(null);
     const lower = file.name.toLowerCase();
     if (lower.endsWith(".zip") || lower.endsWith(".eml")) {
@@ -221,7 +254,7 @@ export function SourceAttachMenu({
         setStatusError("Selected document appears empty.");
         return;
       }
-      onInsertText(cleaned, "replace");
+      onInsertTextRef.current(cleaned, "replace");
     } catch {
       setStatusError("Could not read document file.");
     } finally {
@@ -267,13 +300,14 @@ export function SourceAttachMenu({
 
       <button
         type="button"
+        disabled={Boolean(busyLabel)}
         aria-label={open ? "Close attach menu" : "Attach voice, image, or document"}
         aria-expanded={open}
         onClick={() => {
           setStatusError(null);
           setOpen((v) => !v);
         }}
-        className="tactile-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-surface/95 text-ink shadow-xs hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+        className="tactile-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-surface/95 text-ink shadow-xs hover:border-strong focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
       >
         <Plus
           className={`h-4 w-4 transition-transform duration-200 ${

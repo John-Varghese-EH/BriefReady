@@ -10,35 +10,50 @@ import {
   resolveGeminiModel,
   sanitizeApiKey,
 } from "@/server/providers/gemini";
+import { hasInvalidApiKeyChars } from "@/server/providers/types";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGE_MULTIPART_BYTES = MAX_IMAGE_BYTES + 256 * 1024;
 
 export async function POST(request: NextRequest) {
   const byokProvider = request.headers.get("x-byok-provider")?.trim().toLowerCase();
-  const byokKey = sanitizeApiKey(request.headers.get("x-byok-key") ?? "");
+  const rawByokHeader = request.headers.get("x-byok-key");
+  if (byokProvider === "gemini" && hasInvalidApiKeyChars(rawByokHeader)) {
+    return NextResponse.json(
+      { error: "Gemini API key contains invalid characters. Paste a clean ASCII key." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+  const byokKey = sanitizeApiKey(rawByokHeader ?? "");
   const byokModel = request.headers.get("x-byok-model")?.trim() || null;
   const byokConfigured = Boolean(byokProvider || byokKey);
   const usingByok = byokProvider === "gemini" && Boolean(byokKey);
 
-  if (!byokConfigured) {
-    const rate = await checkEndpointRateLimit(
-      request.headers,
-      "extract-image",
-      10,
-      60_000,
-      { failClosedOnRedisError: true }
+  const rate = await checkEndpointRateLimit(
+    request.headers,
+    byokConfigured ? "extract-image-byok" : "extract-image",
+    byokConfigured ? 30 : 10,
+    60_000,
+    { failClosedOnRedisError: !byokConfigured }
+  );
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          "Screenshot OCR rate limit reached. Wait a minute or add your own Gemini key in Settings.",
+      },
+      { status: 429, headers: NO_STORE_HEADERS }
     );
-    if (!rate.allowed) {
-      return NextResponse.json(
-        {
-          error:
-            "Screenshot OCR rate limit reached. Wait a minute or add your own Gemini key in Settings.",
-        },
-        { status: 429, headers: NO_STORE_HEADERS }
-      );
-    }
+  }
+
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_MULTIPART_BYTES) {
+    return NextResponse.json(
+      { error: "Image upload exceeds the 8 MB size limit." },
+      { status: 413, headers: NO_STORE_HEADERS }
+    );
   }
 
   const geminiKey = byokConfigured
@@ -76,7 +91,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!ALLOWED_IMAGE_MIMES.has(file.type)) {
+  const normalizedImageMime = (file.type || "").split(";")[0].trim().toLowerCase();
+  if (!ALLOWED_IMAGE_MIMES.has(normalizedImageMime)) {
     return NextResponse.json(
       { error: "Supported image formats: PNG, JPEG, WebP, GIF." },
       { status: 400, headers: NO_STORE_HEADERS }
@@ -93,7 +109,7 @@ export async function POST(request: NextRequest) {
   try {
     const arrayBuffer = await file.arrayBuffer();
     const bytes = new Uint8Array(arrayBuffer);
-    if (!isValidImageMagicBytes(bytes, file.type)) {
+    if (!isValidImageMagicBytes(bytes, normalizedImageMime)) {
       return NextResponse.json(
         { error: "Image file signature does not match its declared format." },
         { status: 415, headers: NO_STORE_HEADERS }
@@ -104,14 +120,17 @@ export async function POST(request: NextRequest) {
     const base64 = buffer.toString("base64");
     const model = resolveGeminiModel(usingByok ? byokModel : null);
 
-    const ai = new GoogleGenAI({ apiKey: geminiKey });
+    const ai = new GoogleGenAI({
+      apiKey: geminiKey,
+      httpOptions: { timeout: 30_000 },
+    });
     const interaction = await ai.interactions.create({
       model,
       input: [
         {
           type: "image",
           data: base64,
-          mime_type: file.type as "image/png" | "image/jpeg" | "image/webp" | "image/gif",
+          mime_type: normalizedImageMime as "image/png" | "image/jpeg" | "image/webp" | "image/gif",
         },
         {
           type: "text",
@@ -135,7 +154,7 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     const model = resolveGeminiModel(usingByok ? byokModel : null);
     const classified = classifyGeminiError(err, model);
-    const responseStatus = [400, 401, 403, 404, 429].includes(classified.status)
+    const responseStatus = [400, 401, 403, 404, 429, 504].includes(classified.status)
       ? classified.status
       : 502;
     return NextResponse.json(

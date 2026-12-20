@@ -282,7 +282,10 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
             {compiled.contradictions.length > 0 && (
               <span className="inline-flex items-center gap-1 rounded-md border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--ev-missing-ink)]">
                 <ShieldAlert className="h-3 w-3" strokeWidth={1.5} />
-                {compiled.contradictions.length} Contradiction
+                {compiled.contradictions.length}{" "}
+                {compiled.contradictions.length === 1
+                  ? "Contradiction"
+                  : "Contradictions"}
               </span>
             )}
           </div>

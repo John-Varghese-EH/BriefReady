@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { extractDesignTokens } from "@/domain/design-tokens";
 import {
   type DraftSaveContext,
@@ -218,7 +218,11 @@ export function WorkspaceClient() {
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(
     new Set()
   );
-  const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
+  const [copiedState, setCopiedState] = useState<{
+    target: string;
+    seq: number;
+  } | null>(null);
+  const copiedTarget = copiedState?.target ?? null;
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
@@ -233,10 +237,51 @@ export function WorkspaceClient() {
   const [savedDrafts, setSavedDrafts] = useState<SavedDraft[]>([]);
   const draftsMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const rightPaneScrollRef = useRef<HTMLDivElement>(null);
+  const tabsSectionRef = useRef<HTMLDivElement>(null);
   const auditGenerationRef = useRef(0);
   const auditAbortRef = useRef<AbortController | null>(null);
   const draftClearDeleteGenRef = useRef(0);
   const rawTextRef = useRef(rawText);
+
+  const snapToStickyTabsIfScrolledPast = () => {
+    const scroller = rightPaneScrollRef.current;
+    const tabsEl = tabsSectionRef.current;
+    if (!scroller || !tabsEl) return;
+    const wasScrolledPast = scroller.scrollTop > tabsEl.offsetTop;
+    if (!wasScrolledPast) return;
+    requestAnimationFrame(() => {
+      const s = rightPaneScrollRef.current;
+      const t = tabsSectionRef.current;
+      if (s && t) {
+        s.scrollTo({ top: t.offsetTop, behavior: "auto" });
+      }
+    });
+  };
+
+  const handleTabChange = (nextTab: string) => {
+    setActiveTab(nextTab);
+    snapToStickyTabsIfScrolledPast();
+  };
+
+  const handleAuditFilterChange = (
+    nextFilter: "all" | "confirmed" | "unclear" | "missing"
+  ) => {
+    setAuditFilter(nextFilter);
+    snapToStickyTabsIfScrolledPast();
+  };
+
+  useEffect(() => {
+    if (!copiedState) return;
+    const timer = setTimeout(() => setCopiedState(null), 1800);
+    return () => clearTimeout(timer);
+  }, [copiedState]);
+
+  useEffect(() => {
+    return () => {
+      auditAbortRef.current?.abort();
+    };
+  }, []);
 
   const updateRawText = (nextText: string) => {
     rawTextRef.current = nextText;
@@ -602,6 +647,7 @@ export function WorkspaceClient() {
       setIsEditingRaw(false);
       setActiveTab("audit");
       setMobilePane("audit");
+      rightPaneScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
       persistDraft(
         submittedText,
         restoredBrief,
@@ -627,11 +673,13 @@ export function WorkspaceClient() {
     }
   };
 
-  const handleCopy = async (label: string, content: string) => {
+  const handleCopy = useCallback(async (label: string, content: string) => {
+    const markCopied = () => {
+      setCopiedState((prev) => ({ target: label, seq: (prev?.seq ?? 0) + 1 }));
+    };
     try {
       await navigator.clipboard.writeText(content);
-      setCopiedTarget(label);
-      setTimeout(() => setCopiedTarget(null), 1800);
+      markCopied();
     } catch {
       try {
         const helper = document.createElement("textarea");
@@ -647,13 +695,12 @@ export function WorkspaceClient() {
           setErrorMessage("Could not copy automatically. Select and copy manually.");
           return;
         }
-        setCopiedTarget(label);
-        setTimeout(() => setCopiedTarget(null), 1800);
+        markCopied();
       } catch {
         setErrorMessage("Could not copy automatically. Select and copy manually.");
       }
     }
-  };
+  }, []);
 
   const handleSaveOverride = (itemId: string, overrideValue = editDraftValue) => {
     if (!compiledBrief) return;
@@ -786,6 +833,11 @@ export function WorkspaceClient() {
                                   : deriveDefaultSelectedQuestionIds(d.brief)
                               );
                               setIsEditingRaw(false);
+                              setAllowedPiiValues(new Set());
+                              rightPaneScrollRef.current?.scrollTo({
+                                top: 0,
+                                behavior: "auto",
+                              });
                             }}
                             className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left text-xs text-ink"
                           >
@@ -898,6 +950,11 @@ export function WorkspaceClient() {
                                   : deriveDefaultSelectedQuestionIds(d.brief)
                               );
                               setIsEditingRaw(false);
+                              setAllowedPiiValues(new Set());
+                              rightPaneScrollRef.current?.scrollTo({
+                                top: 0,
+                                behavior: "auto",
+                              });
                             }}
                             className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-xs text-ink hover:bg-subtle"
                           >
@@ -960,6 +1017,7 @@ export function WorkspaceClient() {
                         setMoreMenuOpen(false);
                         updateRawText("");
                         setCompiledBrief(null);
+                        setAllowedPiiValues(new Set());
                         setIsEditingRaw(true);
                       }}
                       className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs text-[var(--ev-missing-ink)] hover:bg-[var(--ev-missing-bg)]"
@@ -988,6 +1046,7 @@ export function WorkspaceClient() {
                 if (!nextText) {
                   setCompiledBrief(null);
                   setErrorMessage(null);
+                  setAllowedPiiValues(new Set());
                 }
               }}
               piiEnabled={piiEnabled}
@@ -1118,11 +1177,11 @@ export function WorkspaceClient() {
                 </div>
               ) : (
                 <motion.div
-                  key={compiledBrief.projectTitle + compiledBrief.sourceText.length}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                  className="relative flex h-full min-h-0 flex-1 flex-col overflow-y-auto"
+                  ref={rightPaneScrollRef}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="relative flex h-full min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [overflow-anchor:none]"
                 >
                   <div className="shrink-0 border-b border-hairline p-3.5 sm:p-5">
                     {compiledBrief.mode === "offline_deterministic" &&
@@ -1364,16 +1423,17 @@ export function WorkspaceClient() {
                   </div>
 
                   <Tabs.Root
+                    ref={tabsSectionRef}
                     value={activeTab}
-                    onValueChange={setActiveTab}
-                    className="flex flex-col"
+                    onValueChange={handleTabChange}
+                    className="flex min-h-full shrink-0 flex-col"
                   >
-                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface px-3 py-3 sm:px-5">
+                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface px-3 py-2.5 shadow-[0_6px_16px_-10px_rgba(0,0,0,0.22)] sm:px-5">
                       <div className="no-scrollbar overflow-x-auto overflow-y-hidden py-0.5 sm:overflow-visible sm:py-0">
                         <GlassSegmented
                           aria-label="Brief workspace sections"
                           value={activeTab}
-                          onValueChange={setActiveTab}
+                          onValueChange={handleTabChange}
                           height={34}
                           options={[
                             { value: "audit", label: "Scope Audit" },
@@ -1387,12 +1447,12 @@ export function WorkspaceClient() {
                       </div>
 
                       {activeTab === "audit" && (
-                        <div className="no-scrollbar mt-2.5 overflow-x-auto overflow-y-hidden py-0.5 sm:overflow-visible sm:py-0">
+                        <div className="no-scrollbar mt-2 overflow-x-auto overflow-y-hidden py-0.5 sm:overflow-visible sm:py-0">
                           <GlassSegmented
                             aria-label="Filter scope audit items"
                             value={auditFilter}
                             onValueChange={(v) =>
-                              setAuditFilter(
+                              handleAuditFilterChange(
                                 v as "all" | "confirmed" | "unclear" | "missing"
                               )
                             }
@@ -1410,21 +1470,40 @@ export function WorkspaceClient() {
 
                     <Tabs.Content
                       value="audit"
-                      className="space-y-2.5 p-3.5 pb-28 sm:space-y-3 sm:p-5 lg:pb-5"
+                      className="flex-1 space-y-2.5 p-3.5 pb-28 sm:space-y-3 sm:p-5 lg:pb-6"
                     >
-
-                      {compiledBrief.items
-                        .filter((item) => {
-                          if (auditFilter === "all") return true;
-                          if (auditFilter === "confirmed") {
-                            return (
-                              item.status === "confirmed" ||
-                              item.status === "user_confirmed"
-                            );
+                      {(() => {
+                        const filteredAuditItems = compiledBrief.items.filter(
+                          (item) => {
+                            if (auditFilter === "all") return true;
+                            if (auditFilter === "confirmed") {
+                              return (
+                                item.status === "confirmed" ||
+                                item.status === "user_confirmed"
+                              );
+                            }
+                            return item.status === auditFilter;
                           }
-                          return item.status === auditFilter;
-                        })
-                        .map((item) => (
+                        );
+                        if (filteredAuditItems.length === 0) {
+                          return (
+                            <div className="rounded-xl border border-dashed border-hairline bg-subtle/40 p-6 text-center text-xs text-ink-secondary">
+                              No{" "}
+                              <span className="font-medium text-ink">
+                                {auditFilter}
+                              </span>{" "}
+                              scope items in this brief.{" "}
+                              <button
+                                type="button"
+                                onClick={() => handleAuditFilterChange("all")}
+                                className="font-medium text-ink underline underline-offset-2 hover:opacity-80"
+                              >
+                                Show all items
+                              </button>
+                            </div>
+                          );
+                        }
+                        return filteredAuditItems.map((item) => (
                         <div
                           key={item.id}
                           className="rounded-xl border border-hairline bg-surface p-4 transition hover:border-strong"
@@ -1509,10 +1588,11 @@ export function WorkspaceClient() {
                             </p>
                           )}
                         </div>
-                      ))}
+                        ));
+                      })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="brief" className="space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-5">
+                    <Tabs.Content value="brief" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
                       <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
                         <p className="max-w-lg text-xs text-ink-secondary">
                           Unresolved items stay locked as{" "}
@@ -1935,7 +2015,7 @@ export function WorkspaceClient() {
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="export" className="space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-5">
+                    <Tabs.Content value="export" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
                       {(() => {
                         const exportOptions = getExportOptions(
                           compiledBrief,
@@ -1949,13 +2029,22 @@ export function WorkspaceClient() {
                         const secondaryExports = exportOptions.filter(
                           (o) => o.id !== primaryExport.id
                         );
+                        const noQuestionsSelected =
+                          compiledBrief.questions.length > 0 &&
+                          selectedQuestionIds.size === 0;
+                        const isQuestionOnlyExport = (id: string) =>
+                          id === "whatsapp" || id === "email";
                         return (
-                          <div className="no-print flex flex-wrap items-center gap-2 border-b border-hairline pb-4">
+                          <div className="no-print flex flex-wrap items-center gap-1.5 border-b border-hairline pb-4">
                             <Button
                               type="button"
                               variant="prominent"
                               size="small"
                               tint="var(--accent-primary)"
+                              disabled={
+                                noQuestionsSelected &&
+                                isQuestionOnlyExport(primaryExport.id)
+                              }
                               onClick={() =>
                                 handleCopy(
                                   primaryExport.id,
@@ -1979,8 +2068,12 @@ export function WorkspaceClient() {
                               <button
                                 key={opt.id}
                                 type="button"
+                                disabled={
+                                  noQuestionsSelected &&
+                                  isQuestionOnlyExport(opt.id)
+                                }
                                 onClick={() => handleCopy(opt.id, opt.content)}
-                                className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                                className="tactile-btn inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-45"
                               >
                                 {copiedTarget === opt.id
                                   ? opt.copiedLabel
@@ -2004,10 +2097,12 @@ export function WorkspaceClient() {
                                     .replace(/[^a-z0-9]+/g, "-")
                                     .replace(/(^-|-$)/g, "") || "brief"
                                 }.md`;
+                                document.body.appendChild(a);
                                 a.click();
-                                URL.revokeObjectURL(url);
+                                document.body.removeChild(a);
+                                setTimeout(() => URL.revokeObjectURL(url), 1000);
                               }}
-                              className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                              className="tactile-btn inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
                             >
                               <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
                               Download .md
@@ -2016,7 +2111,7 @@ export function WorkspaceClient() {
                             <button
                               type="button"
                               onClick={() => window.print()}
-                              className="tactile-btn ml-auto inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-3 py-2 text-xs font-medium text-ink-secondary hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                              className="tactile-btn ml-auto inline-flex items-center gap-1 rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs font-medium text-ink-secondary hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
                             >
                               <Printer className="h-3.5 w-3.5" strokeWidth={1.5} />
                               Print / PDF
@@ -2105,8 +2200,8 @@ export function WorkspaceClient() {
                               setCustomQuestionText("");
                             }
                           }}
-                          placeholder="Add a custom client clarification question..."
-                          className="flex-1 rounded-lg border border-strong bg-surface px-3 py-1.5 text-xs text-ink"
+                          placeholder="Add a custom question..."
+                          className="min-w-0 flex-1 rounded-lg border border-strong bg-surface px-3 py-1.5 text-xs text-ink"
                         />
                         <button
                           type="button"
@@ -2348,6 +2443,7 @@ export function WorkspaceClient() {
         onImportText={(imported) => {
           updateRawText(imported);
           setCompiledBrief(null);
+          setAllowedPiiValues(new Set());
           setIsEditingRaw(true);
         }}
       />

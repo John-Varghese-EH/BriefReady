@@ -14,6 +14,31 @@ function statusTag(status: string): string {
   }
 }
 
+function singleLine(text: string): string {
+  return text.replace(/[\r\n]+/g, " ").trim();
+}
+
+function escapeWhatsAppBold(text: string): string {
+  return singleLine(text).replace(/\*/g, "");
+}
+
+function formatMarkdownInlineCode(text: string): string {
+  const clean = singleLine(text);
+  // Use an adaptive backtick fence longer than any consecutive backtick run in clean
+  const runs = clean.match(/`+/g);
+  const maxRun = runs ? Math.max(...runs.map((r) => r.length)) : 0;
+  const fence = "`".repeat(maxRun + 1);
+  const pad = clean.startsWith("`") || clean.endsWith("`") ? " " : "";
+  return `${fence}${pad}"${clean}"${pad}${fence}`;
+}
+
+function safePillarLabel(pillar: string): string {
+  const meta = (PILLAR_META as Record<string, { label: string } | undefined>)[
+    pillar
+  ];
+  return meta?.label ?? pillar;
+}
+
 export function formatWhatsAppQuestions(
   brief: CompiledBrief,
   selectedIds?: Set<string>
@@ -22,11 +47,17 @@ export function formatWhatsAppQuestions(
     ? brief.questions.filter((q) => selectedIds.has(q.id))
     : brief.questions;
 
+  const title = escapeWhatsAppBold(brief.projectTitle);
+
+  if (chosen.length === 0) {
+    return `Hi! Thanks for sharing the details for *${title}*. All primary requirements are confirmed with no open clarification questions right now. I will send over the milestone plan and estimate next.`;
+  }
+
   const p0 = chosen.filter((q) => q.priority === "P0");
   const p1 = chosen.filter((q) => q.priority === "P1");
 
   const lines: string[] = [
-    `Hi! Thanks for sharing the details for *${brief.projectTitle}*.`,
+    `Hi! Thanks for sharing the details for *${title}*.`,
     `To give you an accurate quote and timeline, could you confirm these quick points?`,
     "",
   ];
@@ -34,7 +65,7 @@ export function formatWhatsAppQuestions(
   if (p0.length > 0) {
     lines.push("*Quote Blockers (P0):*");
     p0.forEach((q, idx) => {
-      lines.push(`${idx + 1}. ${q.question}`);
+      lines.push(`${idx + 1}. ${singleLine(q.question)}`);
     });
     lines.push("");
   }
@@ -42,7 +73,7 @@ export function formatWhatsAppQuestions(
   if (p1.length > 0) {
     lines.push("*Alignment Clarifications (P1):*");
     p1.forEach((q, idx) => {
-      lines.push(`${idx + 1}. ${q.question}`);
+      lines.push(`${idx + 1}. ${singleLine(q.question)}`);
     });
     lines.push("");
   }
@@ -60,22 +91,40 @@ export function formatEmailQuestions(
     ? brief.questions.filter((q) => selectedIds.has(q.id))
     : brief.questions;
 
+  const title = singleLine(brief.projectTitle);
+  const sig =
+    typeof emailSignature === "string" && emailSignature.trim()
+      ? emailSignature.trim()
+      : "Best regards,";
+
+  if (chosen.length === 0) {
+    return [
+      `Subject: Confirmed scope summary: ${title}`,
+      "",
+      "Hi,",
+      "",
+      `Thank you for sending over your requirements for ${title}. All key scope pillars are confirmed with no open clarification questions at this stage. I will follow up shortly with the milestone plan and estimate.`,
+      "",
+      sig,
+    ].join("\n");
+  }
+
   const p0 = chosen.filter((q) => q.priority === "P0");
   const p1 = chosen.filter((q) => q.priority === "P1");
 
   const lines: string[] = [
-    `Subject: Quick clarifications before quoting: ${brief.projectTitle}`,
+    `Subject: Quick clarifications before quoting: ${title}`,
     "",
     "Hi,",
     "",
-    `Thank you for sending over your requirements for ${brief.projectTitle}. Before I finalize the estimate and delivery schedule, could you clarify the items below?`,
+    `Thank you for sending over your requirements for ${title}. Before I finalize the estimate and delivery schedule, could you clarify the items below?`,
     "",
   ];
 
   if (p0.length > 0) {
     lines.push("Priority Clarifications (Required for Estimate):");
     p0.forEach((q, idx) => {
-      lines.push(`  ${idx + 1}. ${q.question}`);
+      lines.push(`  ${idx + 1}. ${singleLine(q.question)}`);
     });
     lines.push("");
   }
@@ -83,39 +132,47 @@ export function formatEmailQuestions(
   if (p1.length > 0) {
     lines.push("Alignment Details:");
     p1.forEach((q, idx) => {
-      lines.push(`  ${idx + 1}. ${q.question}`);
+      lines.push(`  ${idx + 1}. ${singleLine(q.question)}`);
     });
     lines.push("");
   }
 
-  lines.push(emailSignature.trim() || "Best regards,");
+  lines.push(sig);
   return lines.join("\n");
 }
 
 export function formatMarkdownBrief(brief: CompiledBrief): string {
+  const quotedSummary = brief.summary
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+
   const lines: string[] = [
-    `# ${brief.projectTitle}`,
+    `# ${singleLine(brief.projectTitle)}`,
     "",
-    `**Readiness Score:** ${brief.readinessScore}% | **Verification Mode:** ${brief.providerLabel}`,
+    `**Readiness Score:** ${brief.readinessScore}% | **Verification Mode:** ${singleLine(brief.providerLabel)}`,
     "",
-    `> ${brief.summary}`,
+    quotedSummary,
     "",
     "## Scope & Evidence Breakdown",
     "",
   ];
 
   for (const item of brief.items) {
-    const pillarLabel = PILLAR_META[item.pillar].label;
-    lines.push(`- **[${statusTag(item.status)}] ${pillarLabel} (${item.label}):** ${item.claim}`);
+    const pillarLabel = safePillarLabel(item.pillar);
+    lines.push(
+      `- **[${statusTag(item.status)}] ${pillarLabel} (${singleLine(item.label)}):** ${singleLine(item.claim)}`
+    );
     if (item.verbatimQuote) {
       const quoteLabel =
         item.status === "user_confirmed"
           ? "Original source quote (before manual override)"
           : "Receipt";
-      lines.push(`  - ${quoteLabel}: \`"${item.verbatimQuote}"\``);
+      lines.push(`  - ${quoteLabel}: ${formatMarkdownInlineCode(item.verbatimQuote)}`);
     }
     if (item.riskNote && item.status !== "confirmed") {
-      lines.push(`  - Note: ${item.riskNote}`);
+      lines.push(`  - Note: ${singleLine(item.riskNote)}`);
     }
   }
 
@@ -129,19 +186,23 @@ export function formatMarkdownBrief(brief: CompiledBrief): string {
         : chk.status === "confirmed"
           ? " _(Confirmed)_"
           : " _(Blocked - To be confirmed)_";
-    lines.push(`- [${mark}] ${chk.title}${suffix}`);
+    lines.push(`- [${mark}] ${singleLine(chk.title)}${suffix}`);
   }
 
   if (brief.contradictions.length > 0) {
     lines.push("", "## Contradiction Alerts", "");
     for (const c of brief.contradictions) {
-      lines.push(`- **${c.title}:** ${c.description} (\`"${c.quoteA}"\` vs \`"${c.quoteB}"\`)`);
+      lines.push(
+        `- **${singleLine(c.title)}:** ${singleLine(c.description)} (${formatMarkdownInlineCode(c.quoteA)} vs ${formatMarkdownInlineCode(c.quoteB)})`
+      );
     }
   }
 
-  lines.push("", "## Open Client Questions", "");
-  for (const q of brief.questions) {
-    lines.push(`- [ ] **[${q.priority}]** ${q.question}`);
+  if (brief.questions.length > 0) {
+    lines.push("", "## Open Client Questions", "");
+    for (const q of brief.questions) {
+      lines.push(`- [ ] **[${q.priority}]** ${singleLine(q.question)}`);
+    }
   }
 
   return lines.join("\n");
@@ -150,8 +211,8 @@ export function formatMarkdownBrief(brief: CompiledBrief): string {
 export function formatEditableBriefAndChecklist(brief: CompiledBrief): string {
   const checklist = brief.checklist ?? buildDeliverablesChecklist(brief.items);
   const lines: string[] = [
-    `PROJECT BRIEF: ${brief.projectTitle}`,
-    `Readiness: ${brief.readinessScore}% (${brief.providerLabel})`,
+    `PROJECT BRIEF: ${singleLine(brief.projectTitle)}`,
+    `Readiness: ${brief.readinessScore}% (${singleLine(brief.providerLabel)})`,
     "",
     brief.summary,
     "",
@@ -159,16 +220,16 @@ export function formatEditableBriefAndChecklist(brief: CompiledBrief): string {
   ];
 
   for (const item of brief.items) {
-    const pillarLabel = PILLAR_META[item.pillar].label;
+    const pillarLabel = safePillarLabel(item.pillar);
     lines.push(
-      `- [${statusTag(item.status)}] ${pillarLabel} (${item.label}): ${item.claim}`
+      `- [${statusTag(item.status)}] ${pillarLabel} (${singleLine(item.label)}): ${singleLine(item.claim)}`
     );
     if (item.verbatimQuote) {
       const quoteLabel =
         item.status === "user_confirmed"
           ? "Original source quote (before manual override)"
           : "Client quote";
-      lines.push(`  ${quoteLabel}: "${item.verbatimQuote}"`);
+      lines.push(`  ${quoteLabel}: "${singleLine(item.verbatimQuote)}"`);
     }
   }
 
@@ -181,29 +242,40 @@ export function formatEditableBriefAndChecklist(brief: CompiledBrief): string {
         : chk.status === "confirmed"
           ? "Ready"
           : "Blocked: To be confirmed";
-    lines.push(`${box} ${chk.title} (${state})`);
+    lines.push(`${box} ${singleLine(chk.title)} (${state})`);
   }
 
   return lines.join("\n");
 }
 
 export function formatJiraTasks(brief: CompiledBrief): string {
+  const checklist = brief.checklist ?? buildDeliverablesChecklist(brief.items);
   const lines: string[] = [
-    `### Epic: ${brief.projectTitle} (Readiness: ${brief.readinessScore}%)`,
+    `### Epic: ${singleLine(brief.projectTitle)} (Readiness: ${brief.readinessScore}%)`,
     "",
   ];
 
-  brief.items.forEach((item, idx) => {
-    const check = item.status === "confirmed" || item.status === "user_confirmed" ? "x" : " ";
+  checklist.forEach((chk, idx) => {
+    const check = chk.status === "done" ? "x" : " ";
+    const stateLabel =
+      chk.status === "done"
+        ? "Done"
+        : chk.status === "confirmed"
+          ? "Ready"
+          : "Blocked - To be confirmed";
     lines.push(
-      `- [${check}] **TASK-${idx + 1} [${item.label}]**: ${item.claim} _(${statusTag(item.status)})_`
+      `- [${check}] **TASK-${idx + 1} [${safePillarLabel(chk.pillar)}]**: ${singleLine(chk.title)} _(${stateLabel})_`
     );
   });
 
-  lines.push("", "### Discovery & Client Sign-Off Blockers");
-  brief.questions.forEach((q: ClientQuestion, idx: number) => {
-    lines.push(`- [ ] **DISC-${idx + 1} [${q.priority}]**: ${q.question}`);
-  });
+  if (brief.questions.length > 0) {
+    lines.push("", "### Discovery & Client Sign-Off Blockers");
+    brief.questions.forEach((q: ClientQuestion, idx: number) => {
+      lines.push(
+        `- [ ] **DISC-${idx + 1} [${q.priority}]**: ${singleLine(q.question)}`
+      );
+    });
+  }
 
   return lines.join("\n");
 }

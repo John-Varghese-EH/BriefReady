@@ -24,6 +24,13 @@ export interface VerifiedBriefItem {
   quoteSpan: TextSpan | null;
   riskNote: string | null;
   downgradedFromAi: boolean;
+  originalBeforeOverride?: {
+    claim: string;
+    status: EvidenceStatus;
+    verbatimQuote: string | null;
+    quoteSpan: TextSpan | null;
+    riskNote: string | null;
+  };
 }
 
 export interface ContradictionAlert {
@@ -123,8 +130,13 @@ function normalizeWithMap(raw: string): {
       }
       prevWasSpace = true;
     } else {
-      normalized += ch;
-      indexMap.push(i);
+      // Lowercase character-by-character so multi-code-unit case-folding (e.g. 'İ')
+      // keeps normalized indices strictly aligned with indexMap.
+      const lowered = ch.toLowerCase();
+      for (let j = 0; j < lowered.length; j++) {
+        normalized += lowered[j];
+        indexMap.push(i);
+      }
       prevWasSpace = false;
     }
   }
@@ -137,35 +149,109 @@ function normalizeWithMap(raw: string): {
   return { normalized, indexMap };
 }
 
+function isWordBoundaryMatch(sourceText: string, start: number, end: number): boolean {
+  const firstChar = sourceText[start] ?? "";
+  const lastChar = sourceText[end - 1] ?? "";
+  const before = start > 0 ? sourceText[start - 1] : "";
+  const after = end < sourceText.length ? sourceText[end] : "";
+  const startsWord = /[A-Za-z0-9_]/.test(firstChar);
+  const endsWord = /[A-Za-z0-9_]/.test(lastChar);
+  if (startsWord && before && /[A-Za-z0-9_]/.test(before)) return false;
+  if (endsWord && after && /[A-Za-z0-9_]/.test(after)) return false;
+  return true;
+}
+
 export function findQuoteOffsets(
   sourceText: string,
-  quote: string | null | undefined
+  quote: string | null | undefined,
+  hintSpan?: TextSpan | null
 ): { start: number; end: number; matchedText: string } | null {
   if (!quote || !sourceText) return null;
   const trimmed = quote.trim();
   if (trimmed.length < 2) return null;
 
-  const exactIdx = sourceText.indexOf(trimmed);
-  if (exactIdx !== -1) {
+  // 1. Honor verified pre-grounded span hint when it matches the quote exactly
+  if (
+    hintSpan &&
+    Number.isInteger(hintSpan.start) &&
+    Number.isInteger(hintSpan.end) &&
+    hintSpan.start >= 0 &&
+    hintSpan.end <= sourceText.length &&
+    hintSpan.end > hintSpan.start
+  ) {
+    const hintedSlice = sourceText.slice(hintSpan.start, hintSpan.end);
+    if (
+      hintedSlice === trimmed ||
+      hintedSlice.toLowerCase() === trimmed.toLowerCase()
+    ) {
+      return {
+        start: hintSpan.start,
+        end: hintSpan.end,
+        matchedText: hintedSlice,
+      };
+    }
+  }
+
+  // 2. Exact match (preferring whole-word boundary matches so "site" never hits "onsite")
+  let firstExact = -1;
+  let searchFrom = 0;
+  while (searchFrom <= sourceText.length - trimmed.length) {
+    const idx = sourceText.indexOf(trimmed, searchFrom);
+    if (idx === -1) break;
+    if (firstExact === -1) firstExact = idx;
+    if (isWordBoundaryMatch(sourceText, idx, idx + trimmed.length)) {
+      return {
+        start: idx,
+        end: idx + trimmed.length,
+        matchedText: sourceText.slice(idx, idx + trimmed.length),
+      };
+    }
+    searchFrom = idx + 1;
+  }
+  if (firstExact !== -1) {
     return {
-      start: exactIdx,
-      end: exactIdx + trimmed.length,
-      matchedText: sourceText.slice(exactIdx, exactIdx + trimmed.length),
+      start: firstExact,
+      end: firstExact + trimmed.length,
+      matchedText: sourceText.slice(firstExact, firstExact + trimmed.length),
     };
   }
 
+  // 3. Case- and whitespace-normalized match
   const { normalized: normSource, indexMap } = normalizeWithMap(sourceText);
   const { normalized: normQuote } = normalizeWithMap(trimmed);
   if (normQuote.length < 2) return null;
 
-  const normIdx = normSource.toLowerCase().indexOf(normQuote.toLowerCase());
-  if (normIdx === -1) return null;
+  let firstNormIdx = -1;
+  let normSearchFrom = 0;
+  while (normSearchFrom <= normSource.length - normQuote.length) {
+    const idx = normSource.indexOf(normQuote, normSearchFrom);
+    if (idx === -1) break;
+    if (firstNormIdx === -1) firstNormIdx = idx;
+    const s = indexMap[idx];
+    const eRaw = indexMap[idx + normQuote.length - 1];
+    if (
+      Number.isInteger(s) &&
+      Number.isInteger(eRaw) &&
+      eRaw + 1 > s &&
+      isWordBoundaryMatch(sourceText, s, eRaw + 1)
+    ) {
+      return {
+        start: s,
+        end: eRaw + 1,
+        matchedText: sourceText.slice(s, eRaw + 1),
+      };
+    }
+    normSearchFrom = idx + 1;
+  }
 
-  const start = indexMap[normIdx];
-  const lastNormPos = normIdx + normQuote.length - 1;
-  const end = indexMap[lastNormPos] + 1;
+  if (firstNormIdx === -1) return null;
 
-  if (start === undefined || end === undefined || end <= start) return null;
+  const start = indexMap[firstNormIdx];
+  const lastNormPos = firstNormIdx + normQuote.length - 1;
+  const endBase = indexMap[lastNormPos];
+  if (!Number.isInteger(start) || !Number.isInteger(endBase)) return null;
+  const end = endBase + 1;
+  if (end <= start || end > sourceText.length) return null;
 
   return {
     start,
@@ -215,17 +301,43 @@ export function detectContradictions(sourceText: string): ContradictionAlert[] {
   for (const rule of CONTRADICTION_RULES) {
     const matchA = rule.patternA.exec(sourceText);
     const matchB = rule.patternB.exec(sourceText);
-    if (matchA && matchB) {
-      alerts.push({
-        id: rule.id,
-        title: rule.title,
-        description: rule.description,
-        quoteA: matchA[0],
-        spanA: { start: matchA.index, end: matchA.index + matchA[0].length },
-        quoteB: matchB[0],
-        spanB: { start: matchB.index, end: matchB.index + matchB[0].length },
-      });
+    if (!matchA || !matchB) continue;
+
+    // Exclude asset-sharing context like "can share logos this week" from rush-deadline alerts
+    if (rule.id === "contradiction-rush-vs-heavy") {
+      const beforeA = sourceText.slice(
+        Math.max(0, matchA.index - 36),
+        matchA.index
+      );
+      if (
+        /\b(?:share|send|provide|supply|upload|email)\s+(?:our\s+|the\s+|some\s+)?(?:logos?|assets?|brand|copy|photos?|files?|figma|content)\s*$/i.test(
+          beforeA
+        )
+      ) {
+        continue;
+      }
     }
+
+    // Exclude hourly/daily/monthly rates like "under $200/hr" from low-budget-project alerts
+    if (rule.id === "contradiction-budget-vs-enterprise") {
+      const afterA = sourceText.slice(
+        matchA.index + matchA[0].length,
+        Math.min(sourceText.length, matchA.index + matchA[0].length + 18)
+      );
+      if (/^\s*(?:\/|\bper\s+)(?:hr|hour|day|wk|week|mo|month)\b/i.test(afterA)) {
+        continue;
+      }
+    }
+
+    alerts.push({
+      id: rule.id,
+      title: rule.title,
+      description: rule.description,
+      quoteA: matchA[0],
+      spanA: { start: matchA.index, end: matchA.index + matchA[0].length },
+      quoteB: matchB[0],
+      spanB: { start: matchB.index, end: matchB.index + matchB[0].length },
+    });
   }
 
   return alerts;
@@ -353,6 +465,7 @@ export function verifyAndCompileBrief(params: {
   mode?: "ai_verified" | "offline_deterministic";
   providerLabel?: string;
   fallbackReason?: string;
+  preGroundedSpans?: ReadonlyMap<string, TextSpan>;
 }): CompiledBrief {
   const {
     sourceText,
@@ -361,15 +474,32 @@ export function verifyAndCompileBrief(params: {
     mode = "ai_verified",
     providerLabel = "Gemini Helium",
     fallbackReason,
+    preGroundedSpans,
   } = params;
 
   let downgradedHallucinations = 0;
+  const seenItemIds = new Set<string>();
+  const ensureUniqueItemId = (rawId: string, fallbackPrefix: string): string => {
+    const base = rawId.trim() || fallbackPrefix;
+    if (!seenItemIds.has(base)) {
+      seenItemIds.add(base);
+      return base;
+    }
+    let suffix = 2;
+    while (seenItemIds.has(`${base}-${suffix}`)) {
+      suffix += 1;
+    }
+    const unique = `${base}-${suffix}`;
+    seenItemIds.add(unique);
+    return unique;
+  };
 
   const verifiedItems: VerifiedBriefItem[] = extraction.items.map(
     (item, idx) => {
+      const id = ensureUniqueItemId(item.id || "", `item-${idx}`);
       if (item.status === "missing") {
         return {
-          id: item.id || `item-${idx}`,
+          id,
           pillar: item.pillar,
           label: item.label,
           claim: "To be confirmed",
@@ -383,11 +513,12 @@ export function verifyAndCompileBrief(params: {
         };
       }
 
-      const matched = findQuoteOffsets(sourceText, item.verbatimQuote);
+      const hintSpan = preGroundedSpans?.get(item.id || id) ?? null;
+      const matched = findQuoteOffsets(sourceText, item.verbatimQuote, hintSpan);
       if (!matched) {
         downgradedHallucinations += 1;
         return {
-          id: item.id || `item-${idx}`,
+          id,
           pillar: item.pillar,
           label: item.label,
           claim: "To be confirmed",
@@ -401,7 +532,7 @@ export function verifyAndCompileBrief(params: {
       }
 
       return {
-        id: item.id || `item-${idx}`,
+        id,
         pillar: item.pillar,
         label: item.label,
         claim: item.claim,
@@ -414,11 +545,11 @@ export function verifyAndCompileBrief(params: {
     }
   );
 
-  // Guarantee all 6 pillars are represented
+  // Guarantee all 6 pillars are represented with unique IDs
   for (const pillar of PILLAR_KEYS) {
     if (!verifiedItems.some((item) => item.pillar === pillar)) {
       verifiedItems.push({
-        id: `missing-${pillar}`,
+        id: ensureUniqueItemId(`missing-${pillar}`, `missing-${pillar}`),
         pillar,
         label: DEFAULT_PILLAR_LABELS[pillar],
         claim: "To be confirmed",
@@ -434,7 +565,26 @@ export function verifyAndCompileBrief(params: {
   const contradictions = detectContradictions(sourceText);
   const { score, pillars } = computeReadinessScore(verifiedItems);
 
-  const questions: ClientQuestion[] = [...extraction.questions];
+  const seenQuestionIds = new Set<string>();
+  const ensureUniqueQuestionId = (rawId: string, idx: number): string => {
+    const base = rawId.trim() || `q-${idx}`;
+    if (!seenQuestionIds.has(base)) {
+      seenQuestionIds.add(base);
+      return base;
+    }
+    let suffix = 2;
+    while (seenQuestionIds.has(`${base}-${suffix}`)) {
+      suffix += 1;
+    }
+    const unique = `${base}-${suffix}`;
+    seenQuestionIds.add(unique);
+    return unique;
+  };
+
+  const questions: ClientQuestion[] = extraction.questions.map((q, idx) => ({
+    ...q,
+    id: ensureUniqueQuestionId(q.id, idx),
+  }));
   for (const item of verifiedItems) {
     if (questions.length >= 7) break;
     if (
@@ -443,7 +593,7 @@ export function verifyAndCompileBrief(params: {
     ) {
       const fallbackQ = DEFAULT_PILLAR_QUESTIONS[item.pillar];
       questions.push({
-        id: `q-${item.pillar}`,
+        id: ensureUniqueQuestionId(`q-${item.pillar}`, questions.length),
         priority: fallbackQ.priority,
         pillar: item.pillar,
         question: fallbackQ.question,
@@ -569,13 +719,20 @@ export function buildOfflineDeterministicBrief(
   );
   if (deliverableMatch) {
     const quote = deliverableMatch[0];
+    const hyphenNumMatch = /(\d+)-page/i.exec(quote);
+    const hasPositiveHyphenCount =
+      Boolean(hyphenNumMatch) &&
+      Number.parseInt(hyphenNumMatch![1], 10) > 0 &&
+      !(pageCountInfo && !pageCountInfo.isExact);
+    const pageInfoNum = pageCountInfo
+      ? Number.parseInt(pageCountInfo.text.match(/\d+/)?.[0] ?? "0", 10)
+      : 0;
     const hasExactCount =
-      (/\d+-page/i.test(quote) && !(pageCountInfo && !pageCountInfo.isExact)) ||
-      Boolean(pageCountInfo?.isExact);
-    const isSpecific = hasExactCount || Boolean(platformMatch);
+      hasPositiveHyphenCount ||
+      (Boolean(pageCountInfo?.isExact) && pageInfoNum > 0);
     const hasElastic = lexicalMatches.some((m) => m.category === "elastic_scope");
     const isConfirmed =
-      isSpecific && !hasElastic && !(pageCountInfo && !pageCountInfo.isExact);
+      hasExactCount && !hasElastic && !(pageCountInfo && !pageCountInfo.isExact);
     items.push({
       id: "det-deliverables",
       pillar: "deliverables",
@@ -736,7 +893,9 @@ export function buildOfflineDeterministicBrief(
     );
   const ownershipLex = lexicalMatches.find((m) => m.category === "ownership");
   if (ownershipPhraseMatch) {
+    const isDeferredToStudio = /^you handle\b/i.test(ownershipPhraseMatch[0]);
     const isClientProvided =
+      !isDeferredToStudio &&
       /figma|assets?|design|brand|logos|(?:client|our team|we)\s+(?:will\s+)?(?:provide|supply|share|send)s?/i.test(
         ownershipPhraseMatch[0]
       );
@@ -772,31 +931,30 @@ export function buildOfflineDeterministicBrief(
     });
   }
 
-  // 4. Constraints (Budget: scored multi-candidate extraction so UI example prices like
-  //    "nightly rate (₹3,499 / night)" never override an actual "my budget is around 25000 rupees")
-  const UNIT = "(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)";
-  const CUR_PREFIX = "(?:₹|\\$|€|£|rs\\.?|inr|usd|eur|gbp)";
+  // 4. Constraints (Budget: scored multi-candidate extraction with strict word boundaries)
+  const UNIT = "(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)\\b";
+  const CUR_PREFIX = "(?:₹|\\$|€|£|\\b(?:rs\\.?|inr|usd|eur|gbp)\\b)";
   const CUR_SUFFIX =
-    "(?:rupees|rupee|rs\\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp|\\/-)";
-  const NUM = "\\d[\\d,]*(?:\\.\\d+)?";
-  const RATE = "(?:\\s?(?:\\/\\s*(?:hr|hour|mo|month|wk|week|project)|per\\s+(?:hour|month|week)))?";
+    "(?:\\b(?:rupees|rupee|rs\\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp)\\b|\\/-)";
+  const NUM = "\\d+(?:,\\d{2,3})*(?:\\.\\d+)?";
+  const RATE = "(?:\\s?(?:\\/\\s*(?:hr|hour|mo|month|wk|week|project)|per\\s+(?:hour|month|week))\\b)?";
 
   const budgetPatterns = [
     new RegExp(
-      `(?:${CUR_PREFIX}\\s?)?${NUM}\\s?${UNIT}?\\s*(?:-|to)\\s*(?:${CUR_PREFIX}\\s?)?${NUM}\\s?(?:${UNIT}\\s*)?(?:${CUR_SUFFIX})?${RATE}`,
+      `(?<![\\d,])(?:${CUR_PREFIX}\\s?)?${NUM}(?:\\s?${UNIT})?\\s*(?:-|to)\\s*(?:${CUR_PREFIX}\\s?)?${NUM}(?:\\s?${UNIT})?(?:\\s*${CUR_SUFFIX})?${RATE}`,
       "gi"
     ),
     new RegExp(`${CUR_PREFIX}\\s?${NUM}(?:\\s?${UNIT})?${RATE}`, "gi"),
-    new RegExp(`\\b${NUM}\\s?(?:${UNIT}\\s*)?${CUR_SUFFIX}${RATE}`, "gi"),
-    new RegExp(`\\b${NUM}\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand)\\b${RATE}`, "gi"),
+    new RegExp(`(?<![\\d,])${NUM}(?:\\s?${UNIT})?\\s*${CUR_SUFFIX}${RATE}`, "gi"),
+    new RegExp(`(?<![\\d,])${NUM}\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand)\\b${RATE}`, "gi"),
     new RegExp(
-      `\\b(?:budget|price|cost|spend|cap|rate|fee|fees|charges?|retainer|pricing)(?:\\s+(?:is|around|roughly|approx(?:imately)?|of|under|max|up to))?\\s*[:=]?\\s*(?:${CUR_PREFIX}\\s?)?${NUM}(?:\\s?${UNIT})?(?:\\s?${CUR_SUFFIX})?${RATE}`,
+      `\\b(?:budget|price|cost|spend|cap|rate|fee|fees|charges?|retainer|pricing)(?:\\s+(?:is|around|roughly|approx(?:imately)?|of|under|max|up\\s+to)){0,2}\\s*[:=]?\\s*(?:${CUR_PREFIX}\\s?)?${NUM}(?:\\s?${UNIT})?(?:\\s*${CUR_SUFFIX})?${RATE}`,
       "gi"
     ),
   ];
 
   const rangeHasCurrencyOrUnit = (s: string) =>
-    new RegExp(`${CUR_PREFIX}|${CUR_SUFFIX}|\\d\\s?${UNIT}\\b`, "i").test(s);
+    new RegExp(`${CUR_PREFIX}|${CUR_SUFFIX}|\\d\\s?${UNIT}`, "i").test(s);
 
   interface BudgetCandidate {
     raw: string;
@@ -809,21 +967,30 @@ export function buildOfflineDeterministicBrief(
   for (let i = 0; i < budgetPatterns.length; i++) {
     for (const m of sourceText.matchAll(budgetPatterns[i])) {
       if (m.index === undefined) continue;
-      const raw = m[0].trim();
+      // Strip trailing punctuation like commas or periods from budget quotes
+      const raw = m[0].trim().replace(/[,.;:!?]+$/, "").trim();
+      if (!raw) continue;
       if (i === 0 && !rangeHasCurrencyOrUnit(raw)) continue;
 
-      const before = sourceText.slice(Math.max(0, m.index - 28), m.index);
-      const after = sourceText.slice(
-        m.index + m[0].length,
-        Math.min(sourceText.length, m.index + m[0].length + 24)
+      const beforeRaw = sourceText.slice(Math.max(0, m.index - 40), m.index);
+      const before = beforeRaw.split(/[.!?\n]/).pop() ?? "";
+      const afterRaw = sourceText.slice(
+        m.index + raw.length,
+        Math.min(sourceText.length, m.index + raw.length + 24)
       );
+      const after = afterRaw.split(/[.!?\n]/)[0] ?? "";
 
       let score = 1;
       if (i === 0) score += 2; // range
-      if (/\b(?:budget|cost|spend|cap|quote|estimate|total\s+fee|rate|fee|fees|charges?|retainer|pricing)\b/i.test(before)) {
-        score += 10;
-      }
-      if (/\b(?:budget|cost|spend|cap|quote|estimate|rate|fee|fees|charges?|retainer|pricing)\b/i.test(raw)) {
+      if (i <= 3) score += 1; // prefer clean currency-only quotes over keyword-prefixed fallback matches
+      const hasBudgetContext =
+        /\b(?:budget|cost|spend|cap|quote|estimate|total\s+fee|rate|fee|fees|charges?|retainer|pricing)\b/i.test(
+          before
+        ) ||
+        /\b(?:budget|cost|spend|cap|quote|estimate|rate|fee|fees|charges?|retainer|pricing)\b/i.test(
+          raw
+        );
+      if (hasBudgetContext) {
         score += 10;
       }
       if (/\b(?:nightly\s+rate|daily\s+rate|example|sample|listing|placeholder|unit\s+price)\b/i.test(before)) {
@@ -835,7 +1002,7 @@ export function buildOfflineDeterministicBrief(
       budgetCandidates.push({
         raw,
         index: m.index,
-        length: m[0].length,
+        length: raw.length,
         score,
       });
     }
@@ -854,14 +1021,25 @@ export function buildOfflineDeterministicBrief(
   if (budgetMatch && bestBudget) {
     const rawBudget = bestBudget.raw;
     const isLikelyUiExample = bestBudget.score <= 0;
-    const prefixStart = Math.max(0, bestBudget.index - 20);
+    const prefixStart = Math.max(0, bestBudget.index - 24);
     const prefix = sourceText.slice(prefixStart, bestBudget.index);
+    const numericVal = Number.parseFloat(
+      (rawBudget.match(/\d[\d,]*(?:\.\d+)?/)?.[0] ?? "0").replace(/,/g, "")
+    );
+    const isZeroOrNegative =
+      !Number.isFinite(numericVal) ||
+      numericVal <= 0 ||
+      /-\s*$/.test(prefix);
     const isApprox =
       isLikelyUiExample ||
-      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up to|under|max)\s*$/i.test(
+      isZeroOrNegative ||
+      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up\s+to|under|max|maximum|at\s+most|at\s+least|minimum)\s*$/i.test(
         prefix
       ) ||
-      /\b(?:to|-)\b/i.test(rawBudget);
+      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up\s+to|under|max|maximum|at\s+most|at\s+least|minimum)\b/i.test(
+        rawBudget
+      ) ||
+      /(?:\bto\b|-)/i.test(rawBudget);
     items.push({
       id: "det-constraints",
       pillar: "constraints",
@@ -877,30 +1055,51 @@ export function buildOfflineDeterministicBrief(
       },
       riskNote: isLikelyUiExample
         ? "Detected a currency/rate mention that appears inside UI or sample copy. Confirm the actual project budget before quoting."
-        : isApprox
-          ? "Budget is stated as an approximate figure or range without confirming tax, hosting, or hard cap."
-          : null,
+        : isZeroOrNegative
+          ? "Zero or negative budget figure stated. Confirm real commercial budget before starting."
+          : isApprox
+            ? "Budget is stated as an approximate figure or range without confirming tax, hosting, or hard cap."
+            : null,
       downgradedFromAi: false,
     });
   }
 
-  // 5. Exact Deadline & Relative Urgency (flag conflicting urgency even if a date is given)
-  const exactDateMatch =
-    /\b(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s+\d{4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/i.exec(
-      sourceText
-    );
+  // 5. Exact Deadline & Relative Urgency (strict month names + valid day/month ranges)
+  const MONTH_NAMES =
+    "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)";
+  const exactDateRe = new RegExp(
+    `\\b(?:(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?\\s+${MONTH_NAMES}(?:,?\\s+\\d{4})?|${MONTH_NAMES}\\s+(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])|(?:0?[1-9]|[12]\\d|3[01])[/-](?:0?[1-9]|1[0-2])[/-]\\d{2,4})\\b`,
+    "gi"
+  );
+  let exactDateMatch: { text: string; index: number } | null = null;
+  for (const dm of sourceText.matchAll(exactDateRe)) {
+    if (dm.index === undefined) continue;
+    const candidate = dm[0];
+    // Avoid matching English modal verb "may 2 ..." (e.g. "we may 2 weeks later") unless formatted as a real date
+    if (/^may\s+\d{1,2}$/i.test(candidate)) {
+      const afterDate = sourceText.slice(
+        dm.index + candidate.length,
+        dm.index + candidate.length + 14
+      );
+      if (/^\s+(?:weeks?|days?|months?|hours?|pages?|users?|people)\b/i.test(afterDate)) {
+        continue;
+      }
+    }
+    exactDateMatch = { text: candidate, index: dm.index };
+    break;
+  }
   const urgencyMatch = lexicalMatches.find((m) => m.category === "urgency");
   if (exactDateMatch) {
     items.push({
       id: "det-deadline",
       pillar: "exact_deadline",
       label: "Target Calendar Date",
-      claim: `Target date mentioned: ${exactDateMatch[0]}`,
+      claim: `Target date mentioned: ${exactDateMatch.text}`,
       status: "confirmed",
-      verbatimQuote: exactDateMatch[0],
+      verbatimQuote: exactDateMatch.text,
       quoteSpan: {
         start: exactDateMatch.index,
-        end: exactDateMatch.index + exactDateMatch[0].length,
+        end: exactDateMatch.index + exactDateMatch.text.length,
       },
       riskNote: null,
       downgradedFromAi: false,
@@ -1004,7 +1203,7 @@ export function buildOfflineDeterministicBrief(
         id: `q-${pillar}`,
         pillar,
         priority: "P0",
-        question: `You mentioned both "${urgencyMatch.term}" and "${exactDateMatch[0]}". Which single calendar date is the hard launch deadline, and is it dependent on asset delivery?`,
+        question: `You mentioned both "${urgencyMatch.term}" and "${exactDateMatch.text}". Which single calendar date is the hard launch deadline, and is it dependent on asset delivery?`,
         rationale: "Multiple timeline phrases appear in the message.",
       });
       continue;
@@ -1028,7 +1227,14 @@ export function buildOfflineDeterministicBrief(
 
   const confirmedCount = items.filter((i) => i.status === "confirmed").length;
   const unclearCount = items.filter((i) => i.status === "unclear").length;
-  const summary = `Parsed ${items.length} grounded scope items (${confirmedCount} confirmed, ${unclearCount} unclear) and flagged ${lexicalMatches.length} risk phrases across 6 pillars.`;
+  const summary = `Parsed ${items.length} grounded scope ${items.length === 1 ? "item" : "items"} (${confirmedCount} confirmed, ${unclearCount} unclear) and flagged ${lexicalMatches.length} risk ${lexicalMatches.length === 1 ? "phrase" : "phrases"} across 6 pillars.`;
+
+  const preGroundedSpans = new Map<string, TextSpan>();
+  for (const item of items) {
+    if (item.quoteSpan) {
+      preGroundedSpans.set(item.id, item.quoteSpan);
+    }
+  }
 
   const extraction: BriefExtraction = {
     projectTitle,
@@ -1052,6 +1258,7 @@ export function buildOfflineDeterministicBrief(
     mode: "offline_deterministic",
     providerLabel: "Deterministic Engine",
     fallbackReason,
+    preGroundedSpans,
   });
 }
 
@@ -1142,10 +1349,13 @@ export function compileHybridBrief(params: {
   for (const dq of detBaseline.questions) {
     if (questions.length >= 7) break;
     if (dq.id.startsWith("q-contradiction-")) continue;
-    const item = mergedItems.find((i) => i.pillar === dq.pillar);
+    const hasOpenPillarItem = mergedItems.some(
+      (i) =>
+        i.pillar === dq.pillar &&
+        (i.status === "missing" || i.status === "unclear")
+    );
     if (
-      item &&
-      (item.status === "missing" || item.status === "unclear") &&
+      hasOpenPillarItem &&
       !questions.some(
         (q) => q.pillar === dq.pillar && !q.id.startsWith("q-contradiction-")
       )
@@ -1182,6 +1392,20 @@ export function applyManualOverride(
   const updatedItems: VerifiedBriefItem[] = brief.items.map((item) => {
     if (item.id !== itemId) return item;
     if (!trimmed || trimmed.toLowerCase() === "to be confirmed") {
+      // Restore the pre-override extraction (e.g. an Unclear spec with its receipt)
+      // when resetting an overridden item, instead of wiping it down to Missing.
+      if (item.originalBeforeOverride) {
+        const orig = item.originalBeforeOverride;
+        return {
+          ...item,
+          claim: orig.claim,
+          status: orig.status,
+          verbatimQuote: orig.verbatimQuote,
+          quoteSpan: orig.quoteSpan,
+          riskNote: orig.riskNote,
+          originalBeforeOverride: undefined,
+        };
+      }
       return {
         ...item,
         claim: "To be confirmed",
@@ -1189,13 +1413,23 @@ export function applyManualOverride(
         quoteSpan: null,
         verbatimQuote: null,
         riskNote: "Reset to To be confirmed. Confirm with client before quoting.",
+        originalBeforeOverride: undefined,
       };
     }
+    const preservedOriginal =
+      item.originalBeforeOverride ?? {
+        claim: item.claim,
+        status: item.status,
+        verbatimQuote: item.verbatimQuote,
+        quoteSpan: item.quoteSpan,
+        riskNote: item.riskNote,
+      };
     return {
       ...item,
       claim: trimmed,
       status: "user_confirmed",
       riskNote: "Confirmed manually by user override.",
+      originalBeforeOverride: preservedOriginal,
     };
   });
 
@@ -1228,7 +1462,7 @@ export function applyManualOverride(
         ...chk,
         title: wasEditedTitle
           ? chk.title
-          : isResolved
+          : isResolved || updatedItem.status === "unclear"
             ? `${updatedItem.label}: ${updatedItem.claim}`
             : `${updatedItem.label}: To be confirmed`,
         isTitleEdited: wasEditedTitle ? true : chk.isTitleEdited,

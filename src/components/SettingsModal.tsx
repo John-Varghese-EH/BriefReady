@@ -70,6 +70,13 @@ export function SettingsModal({
     preferences.customRiskTerms.join(", ")
   );
   const [draftByok, setDraftByok] = useState<ByokSettings>(byokSettings);
+  const [providerKeys, setProviderKeys] = useState<
+    Record<"gemini" | "groq" | "openrouter", string>
+  >(() => ({
+    gemini: byokSettings.mode === "gemini" ? byokSettings.apiKey : "",
+    groq: byokSettings.mode === "groq" ? byokSettings.apiKey : "",
+    openrouter: byokSettings.mode === "openrouter" ? byokSettings.apiKey : "",
+  }));
   const [testingKey, setTestingKey] = useState(false);
   const [keyTestResult, setKeyTestResult] = useState<{
     ok: boolean;
@@ -155,8 +162,9 @@ export function SettingsModal({
   const handleSaveAll = () => {
     const parsedTerms = customTermsInput
       .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
+      .map((t) => t.trim().slice(0, 80))
+      .filter(Boolean)
+      .slice(0, 50);
     const normalizedModel =
       draftByok.mode === "demo"
         ? "gemini-helium"
@@ -168,7 +176,7 @@ export function SettingsModal({
     onSavePreferences({ ...draftPrefs, customRiskTerms: parsedTerms });
     onSaveByok({
       ...draftByok,
-      apiKey: draftByok.apiKey.trim(),
+      apiKey: draftByok.mode === "demo" ? "" : draftByok.apiKey.trim(),
       model: normalizedModel,
     });
     onOpenChange(false);
@@ -199,7 +207,7 @@ export function SettingsModal({
               <Dialog.Title className="truncate text-[15px] font-semibold tracking-tight text-ink sm:text-sm">
                 Settings &amp; Connectors
               </Dialog.Title>
-              <Dialog.Description className="truncate text-[11px] text-ink-secondary">
+              <Dialog.Description className="text-[11px] leading-snug text-ink-secondary">
                 Workspace defaults, AI providers, and outbound connectors.
               </Dialog.Description>
             </div>
@@ -215,10 +223,10 @@ export function SettingsModal({
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:min-h-[420px] md:flex-row">
-            {/* iOS horizontal pill rail on mobile / macOS sidebar on md+ */}
+            {/* Clean 2x2 grid on mobile (zero offscreen clipping) / macOS sidebar on md+ */}
             <nav
               aria-label="Settings sections"
-              className="no-scrollbar flex shrink-0 flex-nowrap gap-1.5 overflow-x-auto border-b border-hairline bg-subtle/35 px-3.5 py-2.5 md:w-52 md:flex-col md:gap-1 md:overflow-x-visible md:border-b-0 md:border-r md:p-2.5"
+              className="grid shrink-0 grid-cols-2 gap-1.5 border-b border-hairline bg-subtle/35 px-3 py-2.5 md:flex md:w-52 md:flex-col md:gap-1 md:border-b-0 md:border-r md:p-2.5"
             >
               {NAV_ITEMS.map(({ id, label, Icon }) => {
                 const active = tab === id;
@@ -227,15 +235,15 @@ export function SettingsModal({
                     key={id}
                     type="button"
                     onClick={() => setTab(id)}
-                    className={`tactile-btn flex shrink-0 items-center justify-between gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-left text-xs font-medium md:rounded-lg md:px-3 ${
+                    className={`tactile-btn flex min-w-0 items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 text-left text-[11px] font-medium md:rounded-lg md:px-3 md:text-xs ${
                       active
                         ? "bg-accent text-accent-ink shadow-xs"
                         : "bg-surface/60 text-ink-secondary hover:bg-subtle hover:text-ink md:bg-transparent"
                     }`}
                   >
-                    <span className="flex items-center gap-1.5 md:gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 md:gap-2">
                       <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-                      <span>{label}</span>
+                      <span className="truncate">{label}</span>
                     </span>
                     {id === "ai" && byokWarning && (
                       <span
@@ -335,7 +343,7 @@ export function SettingsModal({
                                 .value as DefaultExportFormat,
                             })
                           }
-                          className="rounded-lg border border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+                          className="shrink-0 whitespace-nowrap rounded-lg border border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
                         >
                           <option value="whatsapp">WhatsApp</option>
                           <option value="email">Email</option>
@@ -361,7 +369,7 @@ export function SettingsModal({
                               scopeProfile: e.target.value as ScopeProfile,
                             })
                           }
-                          className="rounded-lg border border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+                          className="shrink-0 whitespace-nowrap rounded-lg border border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
                         >
                           <option value="general">General Studio</option>
                           <option value="web_saas">Web &amp; SaaS</option>
@@ -476,6 +484,7 @@ export function SettingsModal({
                                 setDraftByok({
                                   ...draftByok,
                                   mode: "demo",
+                                  apiKey: "",
                                   model: "gemini-helium",
                                 });
                               } else {
@@ -483,6 +492,8 @@ export function SettingsModal({
                                 setDraftByok({
                                   ...draftByok,
                                   mode: item.id,
+                                  // Never carry an API key from another provider across tabs
+                                  apiKey: providerKeys[item.id],
                                   model: models[0],
                                 });
                               }
@@ -569,7 +580,15 @@ export function SettingsModal({
                             value={draftByok.apiKey}
                             onChange={(e) => {
                               invalidateKeyTest();
-                              setDraftByok({ ...draftByok, apiKey: e.target.value });
+                              const nextKey = e.target.value;
+                              if (draftByok.mode !== "demo") {
+                                const mode = draftByok.mode;
+                                setProviderKeys((prev) => ({
+                                  ...prev,
+                                  [mode]: nextKey,
+                                }));
+                              }
+                              setDraftByok({ ...draftByok, apiKey: nextKey });
                             }}
                             placeholder="Paste provider API key"
                             className="flex-1 rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
@@ -697,7 +716,8 @@ export function SettingsModal({
               {tab === "privacy" && (
                 <div className="space-y-4">
                   <div className="rounded-xl border border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)] p-4 text-xs text-[var(--ev-confirmed-ink)]">
-                    <strong>Zero Server-Side Retention:</strong> Client messages, `.zip` archives, and BYOK API keys are never logged or stored in any database.
+                    <strong>Zero Server-Side Retention:</strong> Client messages,{" "}
+                    <code className="font-mono">.zip</code> archives, and BYOK API keys are never logged or stored in any database.
                   </div>
 
                   <div className="rounded-xl border border-hairline bg-subtle/40 p-4">

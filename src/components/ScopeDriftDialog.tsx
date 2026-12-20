@@ -9,7 +9,7 @@ import {
   GitCompareArrows,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   analyzeScopeDrift,
   formatChangeOrderMessage,
@@ -43,6 +43,13 @@ export function ScopeDriftDialog({
 }: ScopeDriftDialogProps) {
   const [followUpText, setFollowUpText] = useState("");
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const report = useMemo(
     () => analyzeScopeDrift(baselineText, followUpText),
@@ -54,7 +61,8 @@ export function ScopeDriftDialog({
     try {
       await navigator.clipboard.writeText(message);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
     }

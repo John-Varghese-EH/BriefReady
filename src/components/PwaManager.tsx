@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, WifiOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -12,6 +12,7 @@ export function PwaManager() {
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isOffline, setIsOffline] = useState(false);
+  const promptingRef = useRef(false);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -53,9 +54,17 @@ export function PwaManager() {
         <button
           type="button"
           onClick={async () => {
-            await installPrompt.prompt();
-            await installPrompt.userChoice;
-            setInstallPrompt(null);
+            if (promptingRef.current) return;
+            promptingRef.current = true;
+            try {
+              await installPrompt.prompt();
+              await installPrompt.userChoice;
+            } catch {
+              // Ignore browser prompt rejections
+            } finally {
+              promptingRef.current = false;
+              setInstallPrompt(null);
+            }
           }}
           className="tactile-btn inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-surface/90 text-xs font-medium text-ink hover:border-strong sm:w-auto sm:px-3 focus-visible:ring-2 focus-visible:ring-accent"
         >

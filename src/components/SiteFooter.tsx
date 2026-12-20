@@ -21,7 +21,7 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
               <BrandMark size={28} />
               <span>BriefReady</span>
             </Link>
-            <p className="mt-2.5 max-w-sm text-xs leading-relaxed text-ink-secondary line-clamp-2 sm:mt-3 sm:line-clamp-none">
+            <p className="mt-2.5 max-w-sm text-xs leading-relaxed text-ink-secondary sm:mt-3">
               Evidence-first project brief compiler for freelancers and studios. Every confirmed specification is anchored to a verbatim client receipt, and unstated details stay locked as{" "}
               <code className="font-mono text-ink">To be confirmed</code>.
             </p>

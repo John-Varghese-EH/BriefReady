@@ -127,13 +127,13 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  // Read request nonce header so Next.js dynamically binds per-request CSP nonces
+  await headers();
 
   return (
     <html
       lang="en"
       suppressHydrationWarning
-      data-nonce={nonce}
       className={`${instrumentSerif.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
     >
       <body className="min-h-screen bg-canvas text-ink selection:bg-accent selection:text-accent-ink">

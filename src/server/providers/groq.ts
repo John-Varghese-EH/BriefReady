@@ -6,6 +6,7 @@ import {
   ProviderResult,
   classifyRateLimitKind,
   parseExtractionJson,
+  sanitizeHeaderApiKey,
   withRpmBackoff,
 } from "./types";
 
@@ -33,6 +34,11 @@ export async function runGroqExtraction(
   requestedModel?: string | null,
   scopeProfile?: ScopeProfile
 ): Promise<ProviderResult> {
+  const cleanKey = sanitizeHeaderApiKey(apiKey);
+  if (!cleanKey) {
+    throw new ProviderError("Invalid Groq API key.", 401, "auth");
+  }
+
   const model = resolveGroqModel(requestedModel);
   const systemInstruction = buildSystemInstruction(scopeProfile);
   const supportsStrict = model.startsWith("openai/gpt-oss");
@@ -50,26 +56,40 @@ export async function runGroqExtraction(
     : { type: "json_object" };
 
   return withRpmBackoff(async () => {
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        response_format: responseFormat,
-        messages: [
-          { role: "system", content: systemInstruction },
-          {
-            role: "user",
-            content: wrapUntrustedClientMessage(clientMessage),
-          },
-        ],
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${cleanKey}`,
+        },
+        signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          response_format: responseFormat,
+          messages: [
+            { role: "system", content: systemInstruction },
+            {
+              role: "user",
+              content: wrapUntrustedClientMessage(clientMessage),
+            },
+          ],
+        }),
+      });
+    } catch (err) {
+      const isTimeout =
+        err instanceof Error &&
+        (err.name === "TimeoutError" || err.name === "AbortError");
+      throw new ProviderError(
+        isTimeout
+          ? "Groq request timed out."
+          : "Unable to reach Groq API.",
+        isTimeout ? 504 : 502,
+        "network"
+      );
+    }
 
     if (!res.ok) {
       const bodyText = await res.text().catch(() => "");
@@ -89,9 +109,21 @@ export async function runGroqExtraction(
       );
     }
 
-    const data = (await res.json()) as {
+    let data: {
       choices?: Array<{ message?: { content?: string } }>;
     };
+    try {
+      data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+    } catch {
+      throw new ProviderError(
+        "Groq returned a non-JSON response.",
+        502,
+        "network"
+      );
+    }
+
     const content = data.choices?.[0]?.message?.content;
     if (!content) {
       throw new ProviderError("Groq returned an empty response.", 502, "network");
@@ -110,17 +142,33 @@ export async function testGroqConnection(
   apiKey: string,
   requestedModel?: string | null
 ): Promise<{ ok: boolean; message: string }> {
+  const cleanKey = sanitizeHeaderApiKey(apiKey);
+  if (!cleanKey) {
+    return { ok: false, message: "Invalid Groq API key format." };
+  }
   const model = resolveGroqModel(requestedModel);
-  const res = await fetch("https://api.groq.com/openai/v1/models", {
-    headers: { Authorization: `Bearer ${apiKey}` },
-    signal: AbortSignal.timeout(10000),
-  });
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: { Authorization: `Bearer ${cleanKey}` },
+      signal: AbortSignal.timeout(10000),
+    });
 
-  if (res.ok) {
-    return { ok: true, message: `Groq key verified (${model}).` };
+    if (res.ok) {
+      return { ok: true, message: `Groq key verified (${model}).` };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, message: "Invalid Groq API key." };
+    }
+    return { ok: false, message: `Groq returned HTTP ${res.status}.` };
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error &&
+      (err.name === "TimeoutError" || err.name === "AbortError");
+    return {
+      ok: false,
+      message: isTimeout
+        ? "Groq connection check timed out."
+        : "Unable to reach Groq API.",
+    };
   }
-  if (res.status === 401 || res.status === 403) {
-    return { ok: false, message: "Invalid Groq API key." };
-  }
-  return { ok: false, message: `Groq returned HTTP ${res.status}.` };
 }

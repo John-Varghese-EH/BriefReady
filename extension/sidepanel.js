@@ -40,36 +40,59 @@ const VAGUE_RULES = [
   { term: "etc", reason: "Open-ended scope list." },
 ];
 
-const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const EMAIL_RE = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>()]+/gi;
-const PHONE_RE = /(?<!\d)(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?)?\d{4,5}[\s.-]?\d{4,5}(?!\d)/g;
-const ADDRESS_RE = /(?:^|\n)[ \t]*(?:(?:shipping|billing|office|postal|mailing|home)[ \t]+)?address[ \t]*[:=-][ \t]*([^\n]{6,140})/gi;
-const COLOR_RE = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|(?:rgba?|hsla?|oklch)\(\s*[^)\n]{3,48}\)/gi;
-const FONT_DECL_RE = /\b(?:font(?:-family)?|typeface)\s*[:=-]\s*['"]?([A-Za-z][A-Za-z0-9\s-]{1,32}?)(?=['"\n,;/()]|$)/gi;
+const PHONE_RE = /(?<!\d)(?:\+\d{1,3}[\s.-]?(?:\(?\d{1,4}\)?[\s.-]?){2,4}\d{2,5}|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[\s.-]\d{3}[\s.-]\d{4}|\d{5}[\s.-]\d{5,6}|\d{10})(?!\d)/g;
+const ADDRESS_RE = /(?:(?:^|\n)[ \t]*(?:(?:shipping|billing|office|postal|mailing|home|street)[ \t]+)?address|\b(?:shipping|billing|office|postal|mailing|home|street)[ \t]+address)[ \t]*[:=-][ \t]*([^\n]{6,})/gi;
+const COLOR_RE = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?|oklch)\(\s*[\d.,%+\-\s/a-z]{3,48}\)/gi;
+const FONT_DECL_RE = /\b(?:font(?:-family)?|typeface)\s*[:=]\s*['"]?([A-Za-z][A-Za-z0-9\s-]{1,32}?)(?=['"\n,;/()]|$)/gi;
 const FONT_SUFFIX_RE = /\b(?:(?:[A-Z][A-Za-z0-9-]*\s+){0,2}(?:Sans|Serif|Mono|Display|Grotesk|Neue|Inter|Roboto|Poppins|Montserrat|Satoshi|Manrope|Outfit|Geist))\b/g;
 
-function detectPiiItems(text) {
-  const found = [];
-  for (const m of text.matchAll(EMAIL_RE)) {
-    found.push({ kind: "Email", value: m[0], tokenPrefix: "EMAIL" });
+function detectPiiSpans(text) {
+  const spans = [];
+  if (text.includes("@")) {
+    for (const m of text.matchAll(EMAIL_RE)) {
+      if (m.index !== undefined) {
+        spans.push({ kind: "Email", value: m[0], tokenPrefix: "EMAIL", start: m.index, end: m.index + m[0].length });
+      }
+    }
   }
   for (const m of text.matchAll(URL_RE)) {
-    found.push({ kind: "Link", value: m[0], tokenPrefix: "URL" });
+    if (m.index !== undefined) {
+      const cleaned = m[0].replace(/[.,;:!?'"`]+$/, "");
+      if (cleaned.length >= 4) {
+        spans.push({ kind: "Link", value: cleaned, tokenPrefix: "URL", start: m.index, end: m.index + cleaned.length });
+      }
+    }
   }
   for (const m of text.matchAll(PHONE_RE)) {
-    const digits = m[0].replace(/\D/g, "");
-    if (digits.length >= 10 && digits.length <= 13) {
-      found.push({ kind: "Phone", value: m[0], tokenPrefix: "PHONE" });
+    if (m.index !== undefined) {
+      const raw = m[0];
+      const digits = raw.replace(/\D/g, "");
+      const hasPlus = raw.startsWith("+");
+      const before = text.slice(Math.max(0, m.index - 10), m.index);
+      const isCurrency = /[₹$€£¥]\s*$/.test(before) || (!hasPlus && /^\d+000\s*-\s*\d+000$/.test(raw));
+      if (!isCurrency && digits.length <= 15 && (hasPlus ? digits.length >= 8 : digits.length >= 10)) {
+        spans.push({ kind: "Phone", value: raw, tokenPrefix: "PHONE", start: m.index, end: m.index + raw.length });
+      }
     }
   }
   for (const m of text.matchAll(ADDRESS_RE)) {
     const val = m[1] ? m[1].trim() : "";
-    if (val && !/^\[(?:ADDRESS|EMAIL|PHONE|URL)_\d+\]$/i.test(val)) {
-      found.push({ kind: "Address", value: val, tokenPrefix: "ADDRESS" });
+    if (m.index !== undefined && val && !/^\[(?:ADDRESS|EMAIL|PHONE|URL)_\d+\]$/i.test(val)) {
+      const valOffset = m[0].lastIndexOf(val);
+      if (valOffset >= 0) {
+        const start = m.index + valOffset;
+        spans.push({ kind: "Address", value: val, tokenPrefix: "ADDRESS", start, end: start + val.length });
+      }
     }
   }
+  return spans;
+}
+
+function detectPiiItems(text) {
   const seen = new Set();
-  return found.filter((item) => {
+  return detectPiiSpans(text).filter((item) => {
     if (seen.has(item.value)) return false;
     seen.add(item.value);
     return true;
@@ -78,16 +101,38 @@ function detectPiiItems(text) {
 
 function maskTextWithAllowlist(text, enabled, allowedSet) {
   if (!enabled) return { masked: text, count: 0, items: [] };
+  const allSpans = detectPiiSpans(text);
   const items = detectPiiItems(text);
-  let masked = text;
+
+  // Span-based non-overlapping replacement (filter allowlist BEFORE deduplication)
+  const filtered = allSpans
+    .filter((s) => !allowedSet.has(s.value))
+    .sort((a, b) => (a.start !== b.start ? a.start - b.start : b.end - a.end));
+
+  const nonOverlapping = [];
+  let lastEnd = 0;
+  for (const s of filtered) {
+    if (s.start >= lastEnd) {
+      nonOverlapping.push(s);
+      lastEnd = s.end;
+    }
+  }
+
+  let masked = "";
+  let cursor = 0;
   let count = 0;
   const counters = { EMAIL: 0, URL: 0, PHONE: 0, ADDRESS: 0 };
-  for (const item of items) {
-    if (allowedSet.has(item.value)) continue;
-    counters[item.tokenPrefix] += 1;
+  for (const s of nonOverlapping) {
+    let token;
+    do {
+      counters[s.tokenPrefix] += 1;
+      token = `[${s.tokenPrefix}_${counters[s.tokenPrefix]}]`;
+    } while (text.includes(token));
+    masked += text.slice(cursor, s.start) + token;
+    cursor = s.end;
     count += 1;
-    masked = masked.split(item.value).join(`[${item.tokenPrefix}_${counters[item.tokenPrefix]}]`);
   }
+  masked += text.slice(cursor);
   return { masked, count, items };
 }
 
@@ -115,21 +160,22 @@ function runAudit(text) {
   const hasBudget = /(?:₹|\$|€|£|rs\.?|inr|usd|rupees|lakhs|budget|rate)/i.test(text);
   const hasDod = /\b(?:\d+\s+revisions?|sign-?off|qa|acceptance|warranty)\b/i.test(text);
 
+  const hasDetailedFeatures = hasFeatures && !/\b(?:etc|and more|full flexibility|simple)\b/i.test(text);
   const pillars = [
-    { name: "Deliverables", state: hasDeliverable ? (lower.includes("simple") ? "warn" : "ok") : "miss", label: hasDeliverable ? (lower.includes("simple") ? "Unclear" : "Found") : "Missing" },
-    { name: "Features", state: hasFeatures ? "warn" : "miss", label: hasFeatures ? "Unclear" : "Missing" },
-    { name: "Assets", state: hasAssets ? "ok" : (lower.includes("you handle") ? "warn" : "miss"), label: hasAssets ? "Found" : (lower.includes("you handle") ? "Unclear" : "Missing") },
-    { name: "Deadline", state: hasDate ? "ok" : (hasVagueDate ? "warn" : "miss"), label: hasDate ? "Found" : (hasVagueDate ? "Unclear" : "Missing") },
-    { name: "Budget", state: hasBudget ? "ok" : "miss", label: hasBudget ? "Found" : "Missing" },
-    { name: "Done Def.", state: hasDod ? "ok" : "miss", label: hasDod ? "Found" : "Missing" },
+    { name: "Deliverables", weight: 20, state: hasDeliverable ? (lower.includes("simple") ? "warn" : "ok") : "miss", label: hasDeliverable ? (lower.includes("simple") ? "Unclear" : "Found") : "Missing" },
+    { name: "Features", weight: 20, state: hasDetailedFeatures ? "ok" : (hasFeatures ? "warn" : "miss"), label: hasDetailedFeatures ? "Found" : (hasFeatures ? "Unclear" : "Missing") },
+    { name: "Assets", weight: 15, state: hasAssets && !lower.includes("you handle") ? "ok" : (lower.includes("you handle") ? "warn" : "miss"), label: hasAssets && !lower.includes("you handle") ? "Found" : (lower.includes("you handle") ? "Unclear" : "Missing") },
+    { name: "Deadline", weight: 15, state: hasDate ? "ok" : (hasVagueDate ? "warn" : "miss"), label: hasDate ? "Found" : (hasVagueDate ? "Unclear" : "Missing") },
+    { name: "Budget", weight: 15, state: hasBudget ? "ok" : "miss", label: hasBudget ? "Found" : "Missing" },
+    { name: "Done Def.", weight: 15, state: hasDod ? "ok" : "miss", label: hasDod ? "Found" : "Missing" },
   ];
 
   let score = 0;
   for (const p of pillars) {
-    if (p.state === "ok") score += 16;
-    else if (p.state === "warn") score += 8;
+    if (p.state === "ok") score += p.weight;
+    else if (p.state === "warn") score += Math.round(p.weight * 0.45);
   }
-  score = Math.min(100, Math.max(8, score));
+  score = Math.min(100, Math.max(0, score));
   const verdict = score >= 75 ? "Safe to Quote" : score >= 45 ? "Conditional Estimate" : "Do Not Quote Yet";
   const summary = `${risks.length} risk ${risks.length === 1 ? "phrase" : "phrases"} flagged across 6 pillars.${design.colors.length || design.fonts.length ? ` Found ${design.colors.length} color and ${design.fonts.length} font tokens.` : ""}`;
 
@@ -384,19 +430,35 @@ function renderAll() {
   }
 }
 
+const copyTimers = new WeakMap();
+
+async function copyTextWithFeedback(triggerBtn, body) {
+  try {
+    await navigator.clipboard.writeText(body);
+    if (!triggerBtn.dataset.origLabel) {
+      triggerBtn.dataset.origLabel = triggerBtn.textContent || "Copy";
+    }
+    triggerBtn.textContent = "Copied!";
+    const existingTimer = copyTimers.get(triggerBtn);
+    if (existingTimer) clearTimeout(existingTimer);
+    const timer = setTimeout(() => {
+      triggerBtn.textContent = triggerBtn.dataset.origLabel || "Copy";
+      copyTimers.delete(triggerBtn);
+      updateDockAction();
+    }, 1400);
+    copyTimers.set(triggerBtn, timer);
+  } catch {
+    // Ignore clipboard rejection in restricted contexts
+  }
+}
+
 async function copyWaQuestions(triggerBtn) {
   if (!latestAudit) return;
   const qs = latestAudit.risks.slice(0, 5).map((r, i) => `${i + 1}. Can you clarify "${r.term}"? (${r.reason})`);
   const body = qs.length > 0
     ? `Hi! Thanks for sharing your requirements. Before I finalize the quote, could you confirm:\n\n${qs.join("\n")}\n\nOnce confirmed, I will share the final estimate.`
     : "Hi! Thanks for sharing your requirements. Could you confirm your exact deadline, budget cap, and revision policy?";
-  await navigator.clipboard.writeText(body);
-  const prev = triggerBtn.textContent;
-  triggerBtn.textContent = "Copied!";
-  setTimeout(() => {
-    triggerBtn.textContent = prev;
-    updateDockAction();
-  }, 1400);
+  await copyTextWithFeedback(triggerBtn, body);
 }
 
 async function copyChangeOrder(triggerBtn) {
@@ -405,13 +467,7 @@ async function copyChangeOrder(triggerBtn) {
   const body = lines.length > 0
     ? `Hi! Thanks for the update. To keep our schedule and quote on track, I flagged a few additions outside our baseline:\n\n${lines.join("\n")}\n\nHappy to include these as a Change Order (+${latestDrift.buffer}% buffer). Would you like a revised quote?`
     : "Hi! Reviewed your update and everything aligns with our agreed baseline.";
-  await navigator.clipboard.writeText(body);
-  const prev = triggerBtn.textContent;
-  triggerBtn.textContent = "Copied!";
-  setTimeout(() => {
-    triggerBtn.textContent = prev;
-    updateDockAction();
-  }, 1400);
+  await copyTextWithFeedback(triggerBtn, body);
 }
 
 scrollContainer.addEventListener("scroll", updateDockAction, { passive: true });
@@ -467,6 +523,7 @@ el("paste-btn").addEventListener("click", async () => {
   try {
     const t = await navigator.clipboard.readText();
     if (t) {
+      allowedPii.clear();
       inputEl.value = t.slice(0, 8000);
       scrollToAudit();
     }
@@ -485,6 +542,7 @@ el("grab-selection-btn").addEventListener("click", async () => {
       });
       const selected = results && results[0] && results[0].result ? String(results[0].result).trim() : "";
       if (selected) {
+        allowedPii.clear();
         inputEl.value = selected.slice(0, 8000);
         scrollToAudit();
         return;
@@ -496,6 +554,7 @@ el("grab-selection-btn").addEventListener("click", async () => {
   try {
     const t = await navigator.clipboard.readText();
     if (t) {
+      allowedPii.clear();
       inputEl.value = t.slice(0, 8000);
       scrollToAudit();
     }
@@ -505,6 +564,7 @@ el("grab-selection-btn").addEventListener("click", async () => {
 });
 
 el("sample-btn").addEventListener("click", () => {
+  allowedPii.clear();
   inputEl.value = SAMPLE_BRIEF;
   scrollToAudit();
 });
@@ -532,10 +592,29 @@ el("save-baseline-btn").addEventListener("click", (e) => {
 el("open-full-btn").addEventListener("click", () => {
   const text = inputEl.value.slice(0, 8000);
   if (!text.trim()) return;
-  const baseUrl = (appUrlEl.value.trim() || "https://briefready.zekoylabs.cv/workspace").replace(/#.*$/, "");
+  const rawUrl = (appUrlEl.value.trim() || "https://briefready.zekoylabs.cv/workspace").replace(/#.*$/, "");
+  let safeUrl = "https://briefready.zekoylabs.cv/workspace";
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      safeUrl = parsed.toString().replace(/#.*$/, "");
+    }
+  } catch {
+    // Fallback to default canonical workspace URL
+  }
   const piiRes = maskTextWithAllowlist(text, piiToggleEl.checked, allowedPii);
-  chrome.tabs.create({ url: `${baseUrl}#import=${toBase64Url(piiRes.masked)}` });
+  chrome.tabs.create({ url: `${safeUrl}#import=${toBase64Url(piiRes.masked)}` });
 });
+
+function consumePendingSelection(text, mode) {
+  if (!text) return;
+  allowedPii.clear();
+  inputEl.value = String(text).slice(0, 8000);
+  const requestedMode = mode === "drift" ? "drift" : "audit";
+  chrome.storage.local.remove([STORAGE_KEY, MODE_KEY]);
+  setMode(requestedMode);
+  scrollToAudit();
+}
 
 chrome.storage.local.get([STORAGE_KEY, MODE_KEY, URL_KEY, BASELINE_KEY, THEME_KEY], (data) => {
   const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -546,12 +625,20 @@ chrome.storage.local.get([STORAGE_KEY, MODE_KEY, URL_KEY, BASELINE_KEY, THEME_KE
     baselineText = data[BASELINE_KEY];
   }
   if (data[STORAGE_KEY]) {
-    inputEl.value = data[STORAGE_KEY];
-    const requestedMode = data[MODE_KEY] === "drift" ? "drift" : "audit";
-    chrome.storage.local.remove([STORAGE_KEY, MODE_KEY]);
-    setMode(requestedMode);
-    scrollToAudit();
+    consumePendingSelection(data[STORAGE_KEY], data[MODE_KEY]);
   } else {
     renderAll();
   }
 });
+
+// React immediately when user invokes context menu while Side Panel is already open
+if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
+    const pendingText = changes[STORAGE_KEY] && changes[STORAGE_KEY].newValue;
+    if (pendingText) {
+      const pendingMode = changes[MODE_KEY] && changes[MODE_KEY].newValue;
+      consumePendingSelection(pendingText, pendingMode);
+    }
+  });
+}

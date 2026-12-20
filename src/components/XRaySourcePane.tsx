@@ -28,7 +28,14 @@ interface HighlightSpan {
   id: string;
   start: number;
   end: number;
-  kind: "confirmed" | "unclear" | "pii" | "color" | "font" | "budget";
+  kind:
+    | "confirmed"
+    | "unclear"
+    | "pii"
+    | "color"
+    | "font"
+    | "budget"
+    | "budget_unclear";
   tooltip: string;
   piiToken?: string;
   colorHex?: string;
@@ -72,6 +79,10 @@ export function XRaySourcePane({
 }: XRaySourcePaneProps) {
   const spanRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const rawTextRef = useRef(rawText);
+  useEffect(() => {
+    rawTextRef.current = rawText;
+  }, [rawText]);
   const [piiReviewOpen, setPiiReviewOpen] = useState(false);
   const [editNudge, setEditNudge] = useState(false);
   const plainClickCountRef = useRef(0);
@@ -244,15 +255,26 @@ export function XRaySourcePane({
 
     const currencySpans: HighlightSpan[] = [];
     const currencyRe =
-      /(?:(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|lakh|lakhs|cr|crore))?|\b\d[\d,]*(?:\.\d+)?\s?(?:k|lakh|lakhs|cr|crore)?\s*(?:rupees|rupee|rs\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp|\/-))/gi;
+      /(?:(?:₹|\$|€|£|\b(?:rs\.?|inr|usd|eur|gbp)\b)\s?\d+(?:,\d{2,3})*(?:\.\d+)?(?:\s?(?:k|lakh|lakhs|cr|crore)\b)?|(?<![\d,])\d+(?:,\d{2,3})*(?:\.\d+)?(?:\s?(?:k|lakh|lakhs|cr|crore)\b)?\s*(?:\b(?:rupees|rupee|rs\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp)\b|\/-))/gi;
+    const unclearBudgetSpans = compiledBrief.items
+      .filter((item) => item.pillar === "constraints" && item.status === "unclear" && item.quoteSpan)
+      .map((item) => item.quoteSpan!);
     for (const m of compiledBrief.sourceText.matchAll(currencyRe)) {
       if (m.index !== undefined) {
+        const cleaned = m[0].replace(/[,.;:!?]+$/, "");
+        if (!cleaned) continue;
+        const spanEnd = m.index + cleaned.length;
+        const overlapsUnclearBudget = unclearBudgetSpans.some(
+          (s) => s.start < spanEnd && s.end > m.index!
+        );
         currencySpans.push({
-          id: `cur-${m.index}-${m.index + m[0].length}`,
+          id: `cur-${m.index}-${spanEnd}`,
           start: m.index,
-          end: m.index + m[0].length,
-          kind: "budget",
-          tooltip: `Currency / rate figure: ${m[0].trim()}`,
+          end: spanEnd,
+          kind: overlapsUnclearBudget ? "budget_unclear" : "budget",
+          tooltip: overlapsUnclearBudget
+            ? `Unclear or approximate budget figure: ${cleaned.trim()}`
+            : `Currency / rate figure: ${cleaned.trim()}`,
         });
       }
     }
@@ -285,7 +307,23 @@ export function XRaySourcePane({
     }
     const buildAliasMap = (spans: HighlightSpan[]): Record<string, string> => {
       const map: Record<string, string> = {};
-      for (const target of contradictionTargets) {
+      const allTargets: Array<{ id: string; start: number; end: number }> = [
+        ...contradictionTargets,
+      ];
+      for (const item of compiledBrief.items) {
+        if (
+          item.quoteSpan &&
+          item.quoteSpan.end > item.quoteSpan.start &&
+          item.quoteSpan.end <= compiledBrief.sourceText.length
+        ) {
+          allTargets.push({
+            id: `item-${item.id}`,
+            start: item.quoteSpan.start,
+            end: item.quoteSpan.end,
+          });
+        }
+      }
+      for (const target of allTargets) {
         const direct = spans.find((s) => s.id === target.id);
         if (direct) {
           map[target.id] = direct.id;
@@ -617,7 +655,7 @@ export function XRaySourcePane({
             <div
               onClick={handleAnnotatedClick}
               onDoubleClick={handleAnnotatedDoubleClick}
-              className="min-h-0 flex-1 cursor-text overflow-y-auto whitespace-pre-wrap rounded-xl border border-hairline/60 bg-subtle/25 p-3.5 pb-28 text-sm leading-7 text-ink lg:pb-3.5"
+              className="min-h-0 flex-1 cursor-text overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-xl border border-hairline/60 bg-subtle/25 p-3.5 pb-28 text-sm leading-7 text-ink lg:pb-3.5"
             >
               {(() => {
                 const text = compiledBrief.sourceText;
@@ -645,16 +683,18 @@ export function XRaySourcePane({
 
                   const baseClass =
                     span.kind === "color" || span.kind === "font"
-                      ? "bg-subtle/90 text-ink border border-hairline rounded-md px-1 font-mono text-[12px]"
+                      ? "bg-subtle/95 text-ink border border-strong/70 rounded-md px-1 font-mono text-[12px]"
                       : span.kind === "budget"
                         ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border border-[var(--ev-confirmed-border)] rounded-md px-1 font-mono text-[12px]"
-                        : span.kind === "pii"
-                          ? isPiiAllowedForApi
-                            ? "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border border-dashed border-[var(--ev-unclear-border)] rounded-md px-1"
-                            : "bg-[var(--ev-override-bg)] text-[var(--ev-override-ink)] border border-dashed border-[var(--ev-override-border)] rounded-md px-1"
-                          : span.kind === "confirmed"
-                            ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border-b-2 border-[#10B981]"
-                            : "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border-b-2 border-[#F59E0B]";
+                        : span.kind === "budget_unclear"
+                          ? "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border border-[var(--ev-unclear-border)] rounded-md px-1 font-mono text-[12px]"
+                          : span.kind === "pii"
+                            ? isPiiAllowedForApi
+                              ? "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border border-dashed border-[var(--ev-unclear-border)] rounded-md px-1"
+                              : "bg-[var(--ev-override-bg)] text-[var(--ev-override-ink)] border border-dashed border-[var(--ev-override-border)] rounded-md px-1"
+                            : span.kind === "confirmed"
+                              ? "bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)] border-b-2 border-[#10B981]"
+                              : "bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)] border-b-2 border-[#F59E0B]";
 
                   nodes.push(
                     <Tooltip.Root key={span.id}>
@@ -682,7 +722,7 @@ export function XRaySourcePane({
                           {span.kind === "color" && span.colorHex && (
                             <span
                               aria-hidden="true"
-                              className="mr-1 inline-block h-2.5 w-2.5 rounded-[3px] border border-black/15 align-middle"
+                              className="mr-1 inline-block h-2.5 w-2.5 rounded-[3px] border border-ink/30 align-middle"
                               style={{ backgroundColor: span.colorHex }}
                             />
                           )}
@@ -766,16 +806,19 @@ export function XRaySourcePane({
               aria-label="Raw client message input"
               className="min-h-0 h-full w-full flex-1 resize-none rounded-xl border border-hairline bg-subtle/50 p-3.5 pb-28 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-strong focus:bg-surface focus-visible:ring-2 focus-visible:ring-accent lg:pb-14"
             />
-            <div className="absolute bottom-16 left-3 z-20 lg:bottom-3">
+            <div className="absolute bottom-[5.5rem] left-3 z-20 lg:bottom-3">
               <SourceAttachMenu
                 byokSettings={byokSettings}
                 onOpenChatImport={onOpenImport}
                 onInsertText={(inserted, mode) => {
+                  const latestText = rawTextRef.current;
                   const next =
-                    mode === "replace" || !rawText.trim()
+                    mode === "replace" || !latestText.trim()
                       ? inserted
-                      : `${rawText.trimEnd()}\n${inserted}`;
-                  onChangeText(next.slice(0, 8000));
+                      : `${latestText.trimEnd()}\n${inserted}`;
+                  const bounded = next.slice(0, 8000);
+                  rawTextRef.current = bounded;
+                  onChangeText(bounded);
                   requestAnimationFrame(() => textareaRef.current?.focus());
                 }}
               />
