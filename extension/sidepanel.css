@@ -560,6 +560,7 @@ textarea:focus {
   font-size: 14px;
   font-weight: 600;
   margin-top: 2px;
+  overflow-wrap: anywhere;
 }
 
 .score-pill {
@@ -594,6 +595,7 @@ textarea:focus {
   margin: 8px 0 0;
   font-size: 11px;
   color: var(--ink-secondary);
+  overflow-wrap: anywhere;
 }
 
 .pillars-grid {
@@ -646,12 +648,14 @@ textarea:focus {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   font-family: ui-monospace, SFMono-Regular, monospace;
   font-size: 10px;
   border: 1px solid var(--border-hairline);
   background: var(--bg-surface);
   border-radius: 6px;
   padding: 2px 6px;
+  overflow-wrap: anywhere;
 }
 
 .swatch {
@@ -684,6 +688,8 @@ textarea:focus {
   color: var(--warn-ink);
   padding: 6px 8px;
   font-size: 11px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .risk-item.high {
@@ -816,6 +822,49 @@ textarea:focus {
 .dock-cta:disabled {
   opacity: 0.42;
   cursor: not-allowed;
+}
+
+.btn-accent-full:disabled,
+.btn-secondary-full:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mt-10 {
+  margin-top: 10px;
+}
+
+.status-banner {
+  border-radius: 9px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  padding: 5px 8px;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.url-status {
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--warn-ink);
+}
+
+.baseline-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ghost-clear {
+  color: var(--ink-muted);
+  font-size: 10px;
+}
+
+.contradictions-box {
+  margin-top: 10px;
 }
 
 .hidden {

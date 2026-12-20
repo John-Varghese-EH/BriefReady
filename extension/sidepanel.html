@@ -37,6 +37,7 @@
           <span class="mono micro">Zero server retention</span>
         </div>
         <input id="app-url" type="url" value="https://briefready.zekoylabs.cv/workspace" />
+        <div id="url-status" class="url-status hidden" role="status" aria-live="polite"></div>
       </section>
 
       <main id="main-scroll" class="main-scroll">
@@ -63,6 +64,8 @@
             <button id="clear-btn" type="button" class="pill-chip pill-clear">Clear</button>
           </div>
 
+          <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
           <div id="pii-bar" class="pii-bar hidden">
             <span id="pii-summary" class="pii-summary"></span>
             <button id="pii-review-btn" type="button" class="pii-review-btn">Review</button>
@@ -77,7 +80,10 @@
           ></textarea>
 
           <div class="source-footer">
-            <button id="save-baseline-btn" type="button" class="ghost-link">Pin as Drift Baseline</button>
+            <div class="baseline-controls">
+              <button id="save-baseline-btn" type="button" class="ghost-link">Pin as Drift Baseline</button>
+              <button id="clear-baseline-btn" type="button" class="ghost-link ghost-clear hidden" title="Unpin baseline">Clear</button>
+            </div>
             <button id="run-audit-btn" type="button" class="inline-audit-btn">
               Audit Below ↓
             </button>
@@ -124,6 +130,11 @@
                 <div id="fonts-row" class="chips"></div>
               </div>
 
+              <div id="contradictions-box" class="contradictions-box hidden">
+                <div class="eyebrow">Scope Contradictions</div>
+                <ul id="contradictions-list" class="risk-list"></ul>
+              </div>
+
               <div class="section-head">
                 <span class="eyebrow">Flagged Scope Risks</span>
                 <span id="risk-count" class="mono micro">0</span>
@@ -146,7 +157,7 @@
               </div>
               <p id="drift-note" class="summary"></p>
               <ul id="drift-list" class="risk-list"></ul>
-              <button id="copy-change-order-btn" type="button" class="btn-accent-full" style="margin-top:10px">
+              <button id="copy-change-order-btn" type="button" class="btn-accent-full mt-10" disabled>
                 Copy Change Order Reply
               </button>
             </div>
