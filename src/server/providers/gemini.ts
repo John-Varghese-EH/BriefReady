@@ -8,6 +8,7 @@ import {
   type RateLimitKind,
   classifyRateLimitKind,
   parseExtractionJson,
+  sanitizeHeaderApiKey,
   withRpmBackoff,
 } from "./types";
 
@@ -45,7 +46,7 @@ export function resolveGeminiModel(requested?: string | null): GeminiModel {
 }
 
 export function sanitizeApiKey(rawKey: string): string {
-  return rawKey.trim().replace(/^["']+|["']+$/g, "").trim();
+  return sanitizeHeaderApiKey(rawKey);
 }
 
 export function extractGeminiStatusCode(err: unknown): number {
@@ -123,6 +124,19 @@ export function classifyGeminiError(
     };
   }
 
+  if (
+    (err instanceof Error &&
+      (err.name === "TimeoutError" || err.name === "AbortError")) ||
+    lower.includes("timed out") ||
+    lower.includes("timeout")
+  ) {
+    return {
+      status: 504,
+      kind: "network",
+      userMessage: `Gemini request timed out with ${MODEL_DISPLAY_NAMES[model]}. Please retry or switch models.`,
+    };
+  }
+
   return {
     status,
     kind: "network",
@@ -180,7 +194,17 @@ export async function runGeminiExtraction(
 ): Promise<ProviderResult> {
   const model = resolveGeminiModel(requestedModel);
   const cleanKey = sanitizeApiKey(apiKey);
-  const client = new GoogleGenAI({ apiKey: cleanKey });
+  if (!cleanKey) {
+    throw new ProviderError(
+      "Invalid or unauthorized Gemini API key. Verify your key at aistudio.google.com/apikey.",
+      401,
+      "auth"
+    );
+  }
+  const client = new GoogleGenAI({
+    apiKey: cleanKey,
+    httpOptions: { timeout: 25_000 },
+  });
   const schema = getBriefExtractionJsonSchema();
   const prompt = wrapUntrustedClientMessage(clientMessage);
   const systemInstruction = buildSystemInstruction(scopeProfile);
@@ -232,10 +256,13 @@ export async function testGeminiConnection(
   const model = resolveGeminiModel(requestedModel);
   const cleanKey = sanitizeApiKey(apiKey);
   if (!cleanKey) {
-    return { ok: false, message: "Please enter a Gemini API key first." };
+    return { ok: false, message: "Please enter a valid Gemini API key first." };
   }
 
-  const client = new GoogleGenAI({ apiKey: cleanKey });
+  const client = new GoogleGenAI({
+    apiKey: cleanKey,
+    httpOptions: { timeout: 10_000 },
+  });
   try {
     const interaction = await client.interactions.create({
       model,

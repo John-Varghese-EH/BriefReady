@@ -5,18 +5,25 @@ import {
   compileHybridBrief,
 } from "@/domain/verifier";
 import { scanAmbiguities } from "@/domain/scanner";
-import { checkFreeTierRateLimit } from "@/server/rate-limit";
+import { checkEndpointRateLimit, checkFreeTierRateLimit } from "@/server/rate-limit";
 import {
   DEFAULT_GEMINI_MODEL,
   runGeminiExtraction,
 } from "@/server/providers/gemini";
 import { runGroqExtraction } from "@/server/providers/groq";
 import { runOpenRouterExtraction } from "@/server/providers/openrouter";
-import { ProviderError, parseProviderId } from "@/server/providers/types";
+import {
+  ProviderError,
+  hasInvalidApiKeyChars,
+  parseProviderId,
+  sanitizeHeaderApiKey,
+} from "@/server/providers/types";
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, private",
 };
+
+const MAX_ANALYZE_REQUEST_BYTES = 48 * 1024;
 
 const AnalyzeRequestSchema = z.object({
   text: z.string().trim().min(1, "Client message cannot be empty.").max(8000, "Message exceeds 8,000-character limit."),
@@ -25,13 +32,28 @@ const AnalyzeRequestSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > MAX_ANALYZE_REQUEST_BYTES) {
+    return NextResponse.json(
+      { error: "Request payload exceeds size limit." },
+      { status: 413, headers: NO_STORE_HEADERS }
+    );
+  }
+
   let body: unknown;
   try {
-    body = await request.json();
+    const rawBody = await request.text();
+    if (Buffer.byteLength(rawBody, "utf8") > MAX_ANALYZE_REQUEST_BYTES) {
+      return NextResponse.json(
+        { error: "Request payload exceeds size limit." },
+        { status: 413, headers: NO_STORE_HEADERS }
+      );
+    }
+    body = JSON.parse(rawBody);
   } catch {
     return NextResponse.json(
       { error: "Invalid JSON request body." },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
@@ -53,11 +75,36 @@ export async function POST(request: NextRequest) {
   const lexicalMatches = scanAmbiguities(clientMessage, customRiskTerms);
 
   // Ephemeral BYOK headers, never logged or persisted
-  const byokKey = request.headers.get("x-byok-key")?.trim().slice(0, 512) || "";
+  const rawByokHeader = request.headers.get("x-byok-key");
+  if (hasInvalidApiKeyChars(rawByokHeader)) {
+    return NextResponse.json(
+      { error: "API key contains invalid characters. Paste a clean ASCII key." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+  const byokKey = sanitizeHeaderApiKey(rawByokHeader);
   const rawProvider = parseProviderId(request.headers.get("x-byok-provider"));
   const byokModel = request.headers.get("x-byok-model")?.trim().slice(0, 128) || null;
 
   const isByok = byokKey.length > 0;
+
+  if (isByok) {
+    // High-ceiling BYOK rate limit prevents abuse via arbitrary dummy x-byok-key headers
+    const byokRate = await checkEndpointRateLimit(
+      request.headers,
+      "analyze-byok",
+      40,
+      60_000
+    );
+    if (!byokRate.allowed) {
+      const offline = buildOfflineDeterministicBrief(
+        clientMessage,
+        "Request rate limit reached. Switched to Offline Deterministic Scanner.",
+        customRiskTerms
+      );
+      return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
+    }
+  }
 
   if (!isByok) {
     const rate = await checkFreeTierRateLimit(request.headers);

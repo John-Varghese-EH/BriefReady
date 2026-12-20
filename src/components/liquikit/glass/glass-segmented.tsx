@@ -105,6 +105,9 @@ export function GlassSegmented({
 								type="radio"
 								name={groupName}
 								value={item.value}
+								aria-label={
+									typeof item.label === "string" ? item.label : item.value
+								}
 								checked={index === selectedIndex}
 								disabled={disabled}
 								className="glass-segmented__input"

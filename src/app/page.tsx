@@ -218,7 +218,7 @@ export default async function HomePage() {
               <span>Download Extension</span>
             </a>
           </div>
-          <p className="mt-3 text-xs text-ink-muted [[data-theme=dark]_&]:[text-shadow:0_1px_12px_rgba(0,0,0,0.9)]">
+          <p className="mt-3 inline-block rounded-full bg-canvas/75 px-3 py-1 text-xs font-medium text-ink-secondary backdrop-blur-sm [[data-theme=dark]_&]:bg-canvas/55 [[data-theme=dark]_&]:text-ink/85">
             No login required. Client-side PII protection. Free tier or BYOK.
           </p>
         </div>

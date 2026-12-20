@@ -47,6 +47,13 @@
 	user-select: none;
 }
 
+@media (max-width: 639px) {
+	.glass-segmented__option {
+		padding: 0 11px;
+		font-size: 12px;
+	}
+}
+
 .glass-segmented__row:not([data-highlighted])
 	.glass-segmented__option[data-selected] {
 	opacity: calc(1 - var(--segment-rest, 0));

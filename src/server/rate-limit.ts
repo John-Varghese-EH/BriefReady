@@ -51,7 +51,8 @@ function checkMemoryRateLimit(
   const now = Date.now();
   const cutoff = now - windowMs;
 
-  if (memoryBuckets.size > MAX_MEMORY_BUCKETS) {
+  if (memoryBuckets.size >= MAX_MEMORY_BUCKETS) {
+    // 1. Prune expired buckets first
     for (const [k, bucket] of memoryBuckets.entries()) {
       const active = bucket.timestamps.filter((t) => t > cutoff);
       if (active.length === 0) {
@@ -60,6 +61,14 @@ function checkMemoryRateLimit(
         bucket.timestamps = active;
       }
       if (memoryBuckets.size <= MAX_MEMORY_BUCKETS * 0.8) break;
+    }
+    // 2. If still at capacity under high-cardinality traffic, evict oldest entries (FIFO)
+    if (memoryBuckets.size >= MAX_MEMORY_BUCKETS) {
+      const targetSize = Math.floor(MAX_MEMORY_BUCKETS * 0.8);
+      for (const oldestKey of memoryBuckets.keys()) {
+        memoryBuckets.delete(oldestKey);
+        if (memoryBuckets.size <= targetSize) break;
+      }
     }
   }
 

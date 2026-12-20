@@ -30,12 +30,21 @@ export function assessCommercialRisk(
     };
   }
 
-  if (brief.readinessScore < 80 || unclearCount > 0) {
+  if (
+    brief.readinessScore < 80 ||
+    missingCount > 0 ||
+    unclearCount > 0 ||
+    customFlagCount > 0
+  ) {
+    const openCount = missingCount + unclearCount;
     return {
       verdict: "Conditional Estimate Only",
       riskLevel: "moderate",
       recommendedBufferPct: 15,
-      summary: `Core direction is visible, but ${missingCount + unclearCount} open items should be listed as explicit assumptions or To be confirmed.`,
+      summary:
+        openCount > 0
+          ? `Core direction is visible, but ${openCount} open ${openCount === 1 ? "item" : "items"} should be listed as explicit assumptions or To be confirmed.`
+          : `${customFlagCount} custom red-flag ${customFlagCount === 1 ? "term was" : "terms were"} detected. Confirm terms before locking fixed pricing.`,
     };
   }
 

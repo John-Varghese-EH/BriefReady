@@ -157,7 +157,7 @@ export function FeatureShowcaseCards() {
             <button
               type="button"
               onClick={() => setVerifiedOnly(false)}
-              className={`min-h-[32px] rounded-full px-3 py-1 text-[11px] font-medium transition ${
+              className={`min-h-[32px] whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-medium transition ${
                 !verifiedOnly
                   ? "bg-accent text-accent-ink shadow-xs"
                   : "text-ink-secondary hover:text-ink"
@@ -168,7 +168,7 @@ export function FeatureShowcaseCards() {
             <button
               type="button"
               onClick={() => setVerifiedOnly(true)}
-              className={`min-h-[32px] rounded-full px-3 py-1 text-[11px] font-medium transition ${
+              className={`min-h-[32px] whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-medium transition ${
                 verifiedOnly
                   ? "bg-accent text-accent-ink shadow-xs"
                   : "text-ink-secondary hover:text-ink"

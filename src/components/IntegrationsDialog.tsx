@@ -78,7 +78,15 @@ export function IntegrationsDialog({
     );
     const subject = `Quick clarifications before quoting: ${brief.projectTitle}`;
     const body = full.replace(/^Subject:.*\n\n?/, "");
-    const url = `mailto:${encodeURIComponent(emailTo.trim())}?subject=${encodeURIComponent(
+    // Preserve literal '@' in RFC 6068 mailto addr-spec so mail clients parse recipients
+    const rawEmail = emailTo.trim();
+    const encodedEmail = rawEmail
+      ? rawEmail
+          .split("@")
+          .map((part) => encodeURIComponent(part))
+          .join("@")
+      : "";
+    const url = `mailto:${encodedEmail}?subject=${encodeURIComponent(
       subject
     )}&body=${encodeURIComponent(body)}`;
     window.location.href = url;
@@ -93,20 +101,26 @@ export function IntegrationsDialog({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          webhookUrl: effectiveWebhookUrl.trim(),
+          webhookUrl: effectiveWebhookUrl.trim().slice(0, 500),
           provider: webhookProvider,
-          projectTitle: brief.projectTitle,
-          summary: brief.summary,
-          readinessScore: brief.readinessScore,
-          providerLabel: brief.providerLabel,
+          projectTitle: brief.projectTitle.slice(0, 200),
+          summary: brief.summary.slice(0, 1000),
+          readinessScore: Math.min(100, Math.max(0, Math.round(brief.readinessScore))),
+          providerLabel: brief.providerLabel.slice(0, 120),
           p0Questions: brief.questions
             .filter((q) => q.priority === "P0")
-            .map((q) => q.question),
-          contradictions: brief.contradictions.map((c) => c.title),
-          markdownBrief: formatMarkdownBrief(brief),
+            .slice(0, 10)
+            .map((q) => q.question.slice(0, 500)),
+          contradictions: brief.contradictions
+            .slice(0, 10)
+            .map((c) => c.title.slice(0, 500)),
+          markdownBrief: formatMarkdownBrief(brief).slice(0, 16000),
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
       if (!res.ok) {
         setWebhookStatus({
           ok: false,
@@ -129,7 +143,13 @@ export function IntegrationsDialog({
   };
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) setWebhookStatus(null);
+        onOpenChange(nextOpen);
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45 backdrop-blur-sm" />
         <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] border border-hairline/90 bg-surface/95 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-ink shadow-[0_-16px_50px_-12px_rgba(0,0,0,0.28)] backdrop-blur-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[86vh] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[24px] sm:p-6 sm:shadow-[0_24px_70px_-16px_rgba(0,0,0,0.35)] squircle-card focus:outline-none">
@@ -225,7 +245,10 @@ export function IntegrationsDialog({
                       <button
                         key={p}
                         type="button"
-                        onClick={() => setWebhookProvider(p)}
+                        onClick={() => {
+                          setWebhookStatus(null);
+                          setWebhookProvider(p);
+                        }}
                         className={`tactile-btn rounded-md border px-2 py-0.5 text-[11px] font-medium uppercase ${
                           webhookProvider === p
                             ? "border-accent bg-accent text-accent-ink"

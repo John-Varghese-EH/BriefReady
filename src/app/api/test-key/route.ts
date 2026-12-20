@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { testGeminiConnection } from "@/server/providers/gemini";
 import { testGroqConnection } from "@/server/providers/groq";
 import { testOpenRouterConnection } from "@/server/providers/openrouter";
-import { parseProviderId } from "@/server/providers/types";
+import {
+  hasInvalidApiKeyChars,
+  parseProviderId,
+  sanitizeHeaderApiKey,
+} from "@/server/providers/types";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 
 const NO_STORE_HEADERS = {
@@ -18,7 +22,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const apiKey = request.headers.get("x-byok-key")?.trim().slice(0, 512) || "";
+  const rawApiKey = request.headers.get("x-byok-key");
+  if (hasInvalidApiKeyChars(rawApiKey)) {
+    return NextResponse.json(
+      { ok: false, message: "API key contains invalid characters. Paste a clean ASCII key." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+  const apiKey = sanitizeHeaderApiKey(rawApiKey);
   const provider = parseProviderId(request.headers.get("x-byok-provider"));
   const model = request.headers.get("x-byok-model")?.trim().slice(0, 128) || null;
 

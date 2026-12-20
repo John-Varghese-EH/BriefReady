@@ -19,11 +19,37 @@ export interface DesignTokensResult {
   uiComponents: string[];
 }
 
+// Strict hex (3/6/8) or word-bounded CSS color functions with numeric/unit arguments only
 const COLOR_RE =
-  /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|(?:rgba?|hsla?|oklch|oklab|lch|lab)\(\s*[^)\n]{3,64}\)/gi;
+  /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|\b(?:rgba?|hsla?|oklch|oklab|lch|lab)\(\s*[\d.,%+\-\s/a-z]{3,56}\)/gi;
+
+const SAFE_CSS_COLOR_ARGS_RE =
+  /^(?:rgba?|hsla?|oklch|oklab|lch|lab)\(\s*(?:\d+(?:\.\d+)?|\.\d+)(?:%|deg|rad|grad|turn)?(?:\s*,\s*|\s+)(?:\d+(?:\.\d+)?|\.\d+)%?(?:\s*,\s*|\s+)(?:\d+(?:\.\d+)?|\.\d+)(?:%|deg|rad|grad|turn)?(?:\s*(?:,|\/)\s*(?:\d+(?:\.\d+)?|\.\d+)%?)?\s*\)$/i;
+
+const TICKET_PREFIX_RE =
+  /\b(?:ticket|issue|order|room|ext|invoice|pr|bug|item|no\.?|number|step|page|chapter|line|error|http)\s*$/i;
 
 const FONT_CLASSIFICATION_SUFFIX =
   "(?:Sans|Serif|Mono|Display|Grotesk|Grotesque|Condensed|Slab|Script|Rounded|Neue|Geist|Inter|Roboto|Poppins|Lato|Open Sans|Montserrat|Avenir|Futura|Georgia|Helvetica|Verdana|Tahoma|Times|Courier|Arial|Satoshi|Manrope|Outfit|Fraunces|Figtree|Switzer|Syne|Nunito|Raleway|Merriweather|Work Sans|Bricolage)";
+
+// Words that are common in ordinary English prose when appearing alone without font context
+const AMBIGUOUS_SINGLE_FONT_WORDS = new Set([
+  "display",
+  "times",
+  "georgia",
+  "courier",
+  "outfit",
+  "script",
+  "rounded",
+  "slab",
+  "condensed",
+  "sans",
+  "serif",
+  "mono",
+]);
+
+const FONT_CONTEXT_RE =
+  /(?:(?<!-)\bfont(?!-(?:thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b)|\b(?:typeface|typography|heading|headings|body)\b|(?<!font-)\b(?:regular|medium|semibold|bold|italic)\b|\b\d{2}px\b|\b[1-9]00\b)/i;
 
 const FONT_WEIGHT_WORD =
   "(?:Thin|ExtraLight|UltraLight|Light|Regular|Normal|Medium|SemiBold|Semi-Bold|Bold|ExtraBold|UltraBold|Black|Heavy|Italic)";
@@ -130,6 +156,7 @@ const FONT_STOP_WORDS = new Set([
   "use",
   "using",
   "plus",
+  "retina",
 ]);
 
 function normalizeFontCandidate(raw: string): string | null {
@@ -175,15 +202,21 @@ export function extractDesignTokens(sourceText: string): DesignTokensResult {
     };
   }
 
-  // 1. Colors (Hex 3/6/8 + functional CSS colors)
+  // 1. Colors (Hex 3/6/8 + strictly validated functional CSS colors)
   const colors: ColorTokenMatch[] = [];
   for (const m of sourceText.matchAll(COLOR_RE)) {
     if (m.index === undefined) continue;
     const raw = m[0];
-    // Skip short hex codes immediately attached to words/digits like "#1234"
     if (raw.startsWith("#")) {
       const before = sourceText[m.index - 1];
       if (before && /[A-Za-z0-9]/.test(before)) continue;
+      // Avoid matching issue/ticket/invoice numbers like "Ticket #404" or "Issue #123"
+      if (raw.length === 4) {
+        const prefixWindow = sourceText.slice(Math.max(0, m.index - 16), m.index);
+        if (TICKET_PREFIX_RE.test(prefixWindow)) continue;
+      }
+    } else if (!SAFE_CSS_COLOR_ARGS_RE.test(raw)) {
+      continue;
     }
     colors.push({
       start: m.index,
@@ -199,18 +232,26 @@ export function extractDesignTokens(sourceText: string): DesignTokensResult {
   const pushFont = (start: number, raw: string) => {
     const name = normalizeFontCandidate(raw);
     if (!name) return;
-    const offset = raw.indexOf(name);
-    const actualStart = start + (offset >= 0 ? offset : 0);
+    // Match the normalized words back onto raw with flexible whitespace so
+    // multi-space raw spans like "Plus   Jakarta   Sans" map exact offsets
+    const escapedPattern = name
+      .split(" ")
+      .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("\\s+");
+    const exactMatch = new RegExp(escapedPattern, "i").exec(raw);
+    const actualStart = start + (exactMatch ? exactMatch.index : 0);
+    const actualLen = exactMatch ? exactMatch[0].length : name.length;
     fontCandidates.push({
       start: actualStart,
-      end: actualStart + name.length,
+      end: actualStart + actualLen,
       name,
     });
   };
 
   // A) Explicit declarations: "font: Satoshi", "font-family: 'IBM Plex Sans'", "typeface: Neue Haas"
+  //    Uses ':' or '=' only (never '-') so CSS utilities like "font-semibold" are excluded.
   const explicitRe =
-    /\b(?:font(?:-family)?|typeface)\s*[:=-]\s*['"]?([A-Za-z][A-Za-z0-9\s-]{1,36}?)(?=['"\n,;/()]|$)/gi;
+    /\b(?:font(?:-family)?|typeface)\s*[:=]\s*['"]?([A-Za-z][A-Za-z0-9\s-]{1,36}?)(?=['"\n,;/()]|$)/gi;
   for (const m of sourceText.matchAll(explicitRe)) {
     if (m.index === undefined || !m[1]) continue;
     const valOffset = m[0].indexOf(m[1]);
@@ -233,8 +274,27 @@ export function extractDesignTokens(sourceText: string): DesignTokensResult {
   );
   for (const m of sourceText.matchAll(suffixRe)) {
     if (m.index === undefined) continue;
-    // Skip words like "Inter" inside longer lowercase sentences unless capitalized or near font context
     if (m[0].length < 3) continue;
+    const normalized = normalizeFontCandidate(m[0]);
+    if (!normalized) continue;
+    if (
+      !normalized.includes(" ") &&
+      AMBIGUOUS_SINGLE_FONT_WORDS.has(normalized.toLowerCase())
+    ) {
+      const beforeClause =
+        sourceText
+          .slice(Math.max(0, m.index - 40), m.index)
+          .split(/[.!?\n]/)
+          .pop() ?? "";
+      const afterClause =
+        sourceText
+          .slice(
+            m.index + m[0].length,
+            Math.min(sourceText.length, m.index + m[0].length + 40)
+          )
+          .split(/[.!?\n]/)[0] ?? "";
+      if (!FONT_CONTEXT_RE.test(`${beforeClause} ${afterClause}`)) continue;
+    }
     pushFont(m.index, m[0]);
   }
 

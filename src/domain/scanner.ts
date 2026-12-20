@@ -238,10 +238,11 @@ export function scanAmbiguities(
   for (const rule of allRules) {
     for (const term of rule.terms) {
       const escaped = escapeRegex(term);
-      const endsWithPunct = /[^a-zA-Z0-9]$/.test(term);
-      const pattern = endsWithPunct
-        ? new RegExp(`\\b${escaped}`, "gi")
-        : new RegExp(`\\b${escaped}\\b`, "gi");
+      const startsWithAsciiWord = /^[a-zA-Z0-9_]/.test(term);
+      const endsWithAsciiWord = /[a-zA-Z0-9_]$/.test(term);
+      const prefix = startsWithAsciiWord ? "\\b" : "(?<![\\p{L}\\p{N}_])";
+      const suffix = endsWithAsciiWord ? "\\b" : "(?![\\p{L}\\p{N}_])";
+      const pattern = new RegExp(`${prefix}${escaped}${suffix}`, "giu");
 
       let match: RegExpExecArray | null;
       while ((match = pattern.exec(text)) !== null) {

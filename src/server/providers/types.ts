@@ -10,26 +10,65 @@ export function parseProviderId(raw: string | null | undefined): ProviderId {
   return "gemini";
 }
 
+export function sanitizeHeaderApiKey(rawKey: string | null | undefined): string {
+  const cleaned = (rawKey ?? "")
+    .trim()
+    .replace(/^["'\u201C\u201D\u2018\u2019]+|["'\u201C\u201D\u2018\u2019]+$/g, "")
+    .trim()
+    .slice(0, 512);
+  // HTTP Authorization headers must contain printable ASCII only (no control chars or non-ISO-8859-1)
+  if (!cleaned || /[^\x21-\x7E]/.test(cleaned)) {
+    return "";
+  }
+  return cleaned;
+}
+
+export function hasInvalidApiKeyChars(rawKey: string | null | undefined): boolean {
+  const cleaned = (rawKey ?? "")
+    .trim()
+    .replace(/^["'\u201C\u201D\u2018\u2019]+|["'\u201C\u201D\u2018\u2019]+$/g, "")
+    .trim();
+  return cleaned.length > 0 && /[^\x21-\x7E]/.test(cleaned);
+}
+
 export function parseExtractionJson(
   rawText: string,
   providerName: string
 ): BriefExtraction {
-  const cleaned = rawText
+  const stripped = rawText
+    .trim()
+    // Strip reasoning tags emitted by models like qwen3.8 or OpenRouter reasoning models
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
 
-  try {
-    const parsed = JSON.parse(cleaned);
-    return BriefExtractionSchema.parse(parsed);
-  } catch {
-    throw new ProviderError(
-      `${providerName} returned an invalid structured response.`,
-      502,
-      "bad_request"
-    );
+  const tryParse = (candidate: string): BriefExtraction | null => {
+    try {
+      const parsed = JSON.parse(candidate);
+      return BriefExtractionSchema.parse(parsed);
+    } catch {
+      return null;
+    }
+  };
+
+  const direct = tryParse(stripped);
+  if (direct) return direct;
+
+  // Fallback: extract outermost JSON object when model wraps JSON in prose
+  const firstBrace = stripped.indexOf("{");
+  const lastBrace = stripped.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    const extracted = tryParse(stripped.slice(firstBrace, lastBrace + 1));
+    if (extracted) return extracted;
   }
+
+  throw new ProviderError(
+    `${providerName} returned an invalid structured response.`,
+    502,
+    "bad_request"
+  );
 }
 
 export type RateLimitKind = "rpm" | "tpm" | "rpd" | "auth" | "bad_request" | "network";

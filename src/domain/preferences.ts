@@ -58,14 +58,87 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
 
 const STORAGE_PREFS_KEY = "briefready:prefs:v1";
 
+const VALID_EXPORT_FORMATS = new Set<DefaultExportFormat>([
+  "whatsapp",
+  "email",
+  "markdown",
+  "jira",
+]);
+const VALID_SCOPE_PROFILES = new Set<ScopeProfile>([
+  "general",
+  "web_saas",
+  "mobile_app",
+  "ecommerce",
+  "brand_design",
+]);
+
+function cloneDefaultPreferences(): AppPreferences {
+  return {
+    ...DEFAULT_PREFERENCES,
+    customRiskTerms: [...DEFAULT_PREFERENCES.customRiskTerms],
+  };
+}
+
 export function loadPreferences(): AppPreferences {
-  if (typeof window === "undefined") return DEFAULT_PREFERENCES;
+  const defaults = cloneDefaultPreferences();
+  if (typeof window === "undefined") return defaults;
   try {
     const raw = localStorage.getItem(STORAGE_PREFS_KEY);
-    if (!raw) return DEFAULT_PREFERENCES;
-    return { ...DEFAULT_PREFERENCES, ...(JSON.parse(raw) as Partial<AppPreferences>) };
+    if (!raw) return defaults;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return defaults;
+    }
+    const rec = parsed as Record<string, unknown>;
+    return {
+      defaultPiiMasking:
+        typeof rec.defaultPiiMasking === "boolean"
+          ? rec.defaultPiiMasking
+          : defaults.defaultPiiMasking,
+      autoSaveDrafts:
+        typeof rec.autoSaveDrafts === "boolean"
+          ? rec.autoSaveDrafts
+          : defaults.autoSaveDrafts,
+      defaultExportFormat:
+        typeof rec.defaultExportFormat === "string" &&
+        VALID_EXPORT_FORMATS.has(rec.defaultExportFormat as DefaultExportFormat)
+          ? (rec.defaultExportFormat as DefaultExportFormat)
+          : defaults.defaultExportFormat,
+      scopeProfile:
+        typeof rec.scopeProfile === "string" &&
+        VALID_SCOPE_PROFILES.has(rec.scopeProfile as ScopeProfile)
+          ? (rec.scopeProfile as ScopeProfile)
+          : defaults.scopeProfile,
+      customRiskTerms: Array.isArray(rec.customRiskTerms)
+        ? rec.customRiskTerms
+            .filter((t): t is string => typeof t === "string")
+            .map((t) => t.trim().slice(0, 80))
+            .filter(Boolean)
+            .slice(0, 50)
+        : defaults.customRiskTerms,
+      defaultCountryCode:
+        typeof rec.defaultCountryCode === "string"
+          ? rec.defaultCountryCode.replace(/\D/g, "").slice(0, 4)
+          : defaults.defaultCountryCode,
+      emailSignature:
+        typeof rec.emailSignature === "string"
+          ? rec.emailSignature.slice(0, 200)
+          : defaults.emailSignature,
+      slackWebhookUrl:
+        typeof rec.slackWebhookUrl === "string"
+          ? rec.slackWebhookUrl
+          : defaults.slackWebhookUrl,
+      discordWebhookUrl:
+        typeof rec.discordWebhookUrl === "string"
+          ? rec.discordWebhookUrl
+          : defaults.discordWebhookUrl,
+      customWebhookUrl:
+        typeof rec.customWebhookUrl === "string"
+          ? rec.customWebhookUrl
+          : defaults.customWebhookUrl,
+    };
   } catch {
-    return DEFAULT_PREFERENCES;
+    return defaults;
   }
 }
 

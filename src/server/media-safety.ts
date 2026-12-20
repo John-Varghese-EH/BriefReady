@@ -12,11 +12,15 @@ export const ALLOWED_AUDIO_MIMES = new Set([
   "audio/x-wav",
   "audio/wave",
   "audio/mp4",
+  "video/mp4",
   "audio/x-m4a",
   "audio/m4a",
   "audio/ogg",
+  "application/ogg",
+  "audio/opus",
   "audio/webm",
   "audio/flac",
+  "audio/x-flac",
   "video/webm",
 ]);
 
@@ -25,6 +29,7 @@ export const ALLOWED_AUDIO_EXTENSIONS = new Set([
   "wav",
   "m4a",
   "ogg",
+  "opus",
   "webm",
   "flac",
   "mp4",
@@ -39,8 +44,9 @@ export function isValidImageMagicBytes(
   mimeType: string
 ): boolean {
   if (bytes.length < 12) return false;
+  const normalizedMime = mimeType.split(";")[0].trim().toLowerCase();
 
-  switch (mimeType) {
+  switch (normalizedMime) {
     case "image/png":
       return (
         bytes[0] === 0x89 &&
@@ -85,6 +91,7 @@ const EXT_TO_AUDIO_FORMAT: Record<string, AudioFormat> = {
   mp3: "mp3",
   wav: "wav",
   ogg: "ogg",
+  opus: "ogg",
   flac: "flac",
   webm: "webm",
   m4a: "mp4",
@@ -98,13 +105,40 @@ const MIME_TO_AUDIO_FORMAT: Record<string, AudioFormat> = {
   "audio/x-wav": "wav",
   "audio/wave": "wav",
   "audio/ogg": "ogg",
+  "application/ogg": "ogg",
+  "audio/opus": "ogg",
   "audio/flac": "flac",
+  "audio/x-flac": "flac",
   "audio/webm": "webm",
   "video/webm": "webm",
   "audio/mp4": "mp4",
+  "video/mp4": "mp4",
   "audio/x-m4a": "mp4",
   "audio/m4a": "mp4",
 };
+
+const FORMAT_DEFAULT_EXT: Record<AudioFormat, string> = {
+  mp3: "mp3",
+  wav: "wav",
+  ogg: "ogg",
+  flac: "flac",
+  webm: "webm",
+  mp4: "m4a",
+};
+
+export function resolveSafeAudioFilename(
+  originalName: string,
+  detectedFormat: AudioFormat
+): string {
+  const cleaned = originalName.trim().replace(/^.*[/\\]/, "");
+  const ext = cleaned.includes(".")
+    ? cleaned.split(".").pop()?.trim().toLowerCase() ?? ""
+    : "";
+  if (ext && EXT_TO_AUDIO_FORMAT[ext] === detectedFormat) {
+    return cleaned;
+  }
+  return `voice-note.${FORMAT_DEFAULT_EXT[detectedFormat]}`;
+}
 
 export function detectAudioFormatFromBytes(bytes: Uint8Array): AudioFormat | null {
   if (bytes.length < 4) return null;

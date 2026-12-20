@@ -21,6 +21,7 @@ export function ChatImportDialog({
   onImportText,
 }: ChatImportDialogProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const parseGenRef = useRef(0);
   const [thread, setThread] = useState<ParsedChatThread | null>(null);
   const [selectedParticipants, setSelectedParticipants] = useState<string[]>(
     []
@@ -30,6 +31,7 @@ export function ChatImportDialog({
   const [parsing, setParsing] = useState(false);
 
   const handleFile = async (file: File) => {
+    const gen = ++parseGenRef.current;
     setParsing(true);
     setError(null);
     try {
@@ -38,15 +40,19 @@ export function ChatImportDialog({
       }
       const buffer = await file.arrayBuffer();
       const parsed = await parseChatArchiveBuffer(buffer, file.name);
+      if (gen !== parseGenRef.current) return;
       setThread(parsed);
       setSelectedParticipants(parsed.participants);
     } catch (err) {
+      if (gen !== parseGenRef.current) return;
       setError(
         err instanceof Error ? err.message : "Could not parse chat archive."
       );
       setThread(null);
     } finally {
-      setParsing(false);
+      if (gen === parseGenRef.current) {
+        setParsing(false);
+      }
     }
   };
 
@@ -119,6 +125,7 @@ export function ChatImportDialog({
                 className="hidden"
                 onChange={(e) => {
                   const picked = e.target.files?.[0];
+                  e.target.value = "";
                   if (picked) void handleFile(picked);
                 }}
               />

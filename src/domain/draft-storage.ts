@@ -101,19 +101,39 @@ function listActiveDeleteIdsForHash(
 }
 
 function isSavedDraftRecord(value: unknown): value is SavedDraft {
-  if (!value || typeof value !== "object") return false;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const rec = value as Record<string, unknown>;
+  if (
+    typeof rec.id !== "string" ||
+    typeof rec.title !== "string" ||
+    typeof rec.rawText !== "string" ||
+    typeof rec.updatedAt !== "string" ||
+    !rec.brief ||
+    typeof rec.brief !== "object" ||
+    Array.isArray(rec.brief)
+  ) {
+    return false;
+  }
+  const briefRec = rec.brief as Record<string, unknown>;
   return (
-    typeof rec.id === "string" &&
-    typeof rec.title === "string" &&
-    typeof rec.rawText === "string" &&
-    typeof rec.updatedAt === "string" &&
-    Boolean(rec.brief && typeof rec.brief === "object")
+    Array.isArray(briefRec.items) &&
+    Array.isArray(briefRec.pillars) &&
+    Array.isArray(briefRec.questions) &&
+    Array.isArray(briefRec.contradictions) &&
+    Array.isArray(briefRec.lexicalMatches)
   );
 }
 
 function compareDraftRecency(a: SavedDraft, b: SavedDraft): number {
-  const diff = (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0);
+  const aMs =
+    typeof a.updatedAtMs === "number" && Number.isFinite(a.updatedAtMs)
+      ? a.updatedAtMs
+      : 0;
+  const bMs =
+    typeof b.updatedAtMs === "number" && Number.isFinite(b.updatedAtMs)
+      ? b.updatedAtMs
+      : 0;
+  const diff = bMs - aMs;
   if (diff !== 0) return diff;
   return b.id.localeCompare(a.id);
 }
@@ -381,20 +401,41 @@ export function saveDraftCoordinated(
     }
 
     // Write to a unique per-revision key so concurrent saves (even for the
-    // same rawText) never overwrite each other's contents.
+    // same rawText) never overwrite each other's contents. On QuotaExceededError,
+    // prune stale/superseded revisions and retry once.
     const revisionKey = `${STORAGE_DRAFT_ITEM_PREFIX}${hash}:${entry.id}`;
-    storage.setItem(
-      revisionKey,
-      JSON.stringify({
-        ...entry,
-        seenClearIds: Array.isArray(entry.seenClearIds)
-          ? entry.seenClearIds
-          : [],
-        seenDeleteIds: Array.isArray(entry.seenDeleteIds)
-          ? entry.seenDeleteIds
-          : [],
-      })
-    );
+    const serialized = JSON.stringify({
+      ...entry,
+      seenClearIds: Array.isArray(entry.seenClearIds)
+        ? entry.seenClearIds
+        : [],
+      seenDeleteIds: Array.isArray(entry.seenDeleteIds)
+        ? entry.seenDeleteIds
+        : [],
+    });
+    try {
+      storage.setItem(revisionKey, serialized);
+    } catch {
+      const { candidatesByText: preCandidates, allV2Keys: preV2Keys } =
+        collectValidDraftCandidates(storage);
+      const keepKeys = new Set(
+        Array.from(preCandidates.values())
+          .sort((a, b) => compareDraftRecency(a.draft, b.draft))
+          .slice(0, Math.max(0, MAX_SAVED_DRAFTS - 1))
+          .map((c) => c.key)
+          .filter((k): k is string => Boolean(k))
+      );
+      for (const key of preV2Keys) {
+        if (!keepKeys.has(key)) {
+          try {
+            storage.removeItem(key);
+          } catch {
+            // Continue freeing space
+          }
+        }
+      }
+      storage.setItem(revisionKey, serialized);
+    }
 
     // Re-check frontiers right after writing to immediately clean up if a
     // concurrent clear or delete landed mid-save without Web Locks.

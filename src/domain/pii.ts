@@ -20,18 +20,73 @@ interface RawPiiMatch {
   end: number;
 }
 
-const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+// Lookbehind prevents quadratic backtracking across dotted runs without '@'
+const EMAIL_RE =
+  /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>()]+/gi;
+// Covers E.164 international (+1-555-234-5678, +44 7700 900077, +91 98765 43210),
+// North American 3-3-4 ((415) 555-0192, 415-555-0192), UK (07700 900077), and 10-digit formats
 const PHONE_RE =
-  /(?<!\d)(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?)?\d{4,5}[\s.-]?\d{4,5}(?!\d)/g;
+  /(?<!\d)(?:\+\d{1,3}[\s.-]?(?:\(?\d{1,4}\)?[\s.-]?){2,4}\d{2,5}|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[\s.-]\d{3}[\s.-]\d{4}|\d{5}[\s.-]\d{5,6}|\d{10})(?!\d)/g;
 const ADDRESS_RE =
-  /(?:^|\n)[ \t]*(?:(?:shipping|billing|office|postal|mailing|home)[ \t]+)?address[ \t]*[:=-][ \t]*([^\n]{6,140})/gi;
+  /\b(?:(?:shipping|billing|office|postal|mailing|home|street)[ \t]+)?address[ \t]*[:=-][ \t]*([^\n;]{6,}?)(?=(?:[ \t]*,[ \t]*(?:(?:and|or)[ \t]+)?(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.)|[ \t]*[;\n]|$))/gi;
 
-function isLikelyPhone(candidate: string): boolean {
-  const digits = candidate.replace(/\D/g, "");
-  if (digits.length < 10 || digits.length > 13) return false;
-  // Avoid matching pure currency numbers or years without separators/prefix
-  if (/^\d{4}$/.test(candidate.trim())) return false;
+function trimUrlMatch(raw: string): string {
+  let result = raw;
+  // Strip trailing sentence punctuation and unmatched closing brackets
+  while (result.length > 0) {
+    const last = result[result.length - 1];
+    if (/[.,;:!?'"`]/.test(last)) {
+      result = result.slice(0, -1);
+      continue;
+    }
+    if (last === ")" && (result.match(/\(/g)?.length ?? 0) < (result.match(/\)/g)?.length ?? 0)) {
+      result = result.slice(0, -1);
+      continue;
+    }
+    if (last === "]" && (result.match(/\[/g)?.length ?? 0) < (result.match(/\]/g)?.length ?? 0)) {
+      result = result.slice(0, -1);
+      continue;
+    }
+    if (last === "}" && (result.match(/\{/g)?.length ?? 0) < (result.match(/\}/g)?.length ?? 0)) {
+      result = result.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  return result;
+}
+
+function isLikelyPhone(
+  candidate: string,
+  sourceText: string,
+  startIndex: number
+): boolean {
+  const trimmed = candidate.trim();
+  const digits = trimmed.replace(/\D/g, "");
+  // ITU-T E.164 allows up to 15 digits; require >= 10 digits unless prefixed with '+'
+  const hasPlus = trimmed.startsWith("+");
+  if (digits.length > 15) return false;
+  if (hasPlus ? digits.length < 8 : digits.length < 10) return false;
+
+  // Reject currency-prefixed or currency-suffixed ranges (e.g. "₹15000-25000", "25000-50000 rupees")
+  const before = sourceText.slice(Math.max(0, startIndex - 12), startIndex);
+  const after = sourceText.slice(
+    startIndex + candidate.length,
+    Math.min(sourceText.length, startIndex + candidate.length + 20)
+  );
+  if (/[₹$€£¥]\s*$/.test(before) || /\b(?:rs\.?|inr|usd|eur|gbp)\s*$/i.test(before)) {
+    return false;
+  }
+  if (/^\s*(?:rupees?|inr|usd|eur|gbp|dollars?|euros?|pounds?|\/(?:mo|month|yr|year|hr|hour|night))\b/i.test(after)) {
+    return false;
+  }
+
+  // Reject bare round-thousand numeric ranges like "15000-25000" or "25000-50000"
+  if (!hasPlus && /^\d+000\s*-\s*\d+000$/.test(trimmed)) {
+    return false;
+  }
+
   return true;
 }
 
@@ -52,30 +107,38 @@ export function maskPii(
 
   const rawMatches: RawPiiMatch[] = [];
 
-  for (const match of originalText.matchAll(EMAIL_RE)) {
-    if (match.index !== undefined) {
-      rawMatches.push({
-        kind: "EMAIL",
-        original: match[0],
-        start: match.index,
-        end: match.index + match[0].length,
-      });
+  if (originalText.includes("@")) {
+    for (const match of originalText.matchAll(EMAIL_RE)) {
+      if (match.index !== undefined) {
+        rawMatches.push({
+          kind: "EMAIL",
+          original: match[0],
+          start: match.index,
+          end: match.index + match[0].length,
+        });
+      }
     }
   }
 
   for (const match of originalText.matchAll(URL_RE)) {
     if (match.index !== undefined) {
-      rawMatches.push({
-        kind: "URL",
-        original: match[0],
-        start: match.index,
-        end: match.index + match[0].length,
-      });
+      const cleanedUrl = trimUrlMatch(match[0]);
+      if (cleanedUrl.length >= 4) {
+        rawMatches.push({
+          kind: "URL",
+          original: cleanedUrl,
+          start: match.index,
+          end: match.index + cleanedUrl.length,
+        });
+      }
     }
   }
 
   for (const match of originalText.matchAll(PHONE_RE)) {
-    if (match.index !== undefined && isLikelyPhone(match[0])) {
+    if (
+      match.index !== undefined &&
+      isLikelyPhone(match[0], originalText, match.index)
+    ) {
       rawMatches.push({
         kind: "PHONE",
         original: match[0],
@@ -105,14 +168,20 @@ export function maskPii(
     }
   }
 
-  rawMatches.sort((a, b) => {
+  // Filter out allowlisted values BEFORE overlap resolution so allowlisting a
+  // containing address never swallows and leaks an inner email, URL, or phone.
+  const filteredMatches = allowedSet
+    ? rawMatches.filter((m) => !allowedSet.has(m.original))
+    : rawMatches;
+
+  filteredMatches.sort((a, b) => {
     if (a.start !== b.start) return a.start - b.start;
     return b.end - a.end;
   });
 
   const nonOverlapping: RawPiiMatch[] = [];
   let lastEnd = 0;
-  for (const m of rawMatches) {
+  for (const m of filteredMatches) {
     if (m.start >= lastEnd) {
       nonOverlapping.push(m);
       lastEnd = m.end;
@@ -125,11 +194,12 @@ export function maskPii(
   let origCursor = 0;
 
   for (const m of nonOverlapping) {
-    if (allowedSet && allowedSet.has(m.original)) {
-      continue;
-    }
-    counters[m.kind] += 1;
-    const token = `[${m.kind}_${counters[m.kind]}]`;
+    let token: string;
+    do {
+      counters[m.kind] += 1;
+      token = `[${m.kind}_${counters[m.kind]}]`;
+    } while (originalText.includes(token));
+
     maskedText += originalText.slice(origCursor, m.start);
     const maskedStart = maskedText.length;
     maskedText += token;
@@ -159,11 +229,17 @@ export function unmaskText(
   text: string,
   replacements: PiiReplacement[]
 ): string {
-  let result = text;
+  if (!text || replacements.length === 0) return text;
+  const tokenMap = new Map<string, string>();
   for (const rep of replacements) {
-    result = result.split(rep.token).join(rep.original);
+    tokenMap.set(rep.token, rep.original);
   }
-  return result;
+  // Single-pass regex replacement prevents cascading expansion when an original
+  // value itself happens to contain another placeholder string.
+  return text.replace(
+    /\[(?:EMAIL|URL|PHONE|ADDRESS)_\d+\]/g,
+    (match) => tokenMap.get(match) ?? match
+  );
 }
 
 function mapMaskedPosToOriginal(
