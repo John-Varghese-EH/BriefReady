@@ -15,19 +15,31 @@ const FAQ_ITEMS = [
     id: "privacy",
     question: "Is client data or my API key ever saved?",
     answer:
-      "No. Emails, phone numbers, and URLs are masked locally in your browser before analysis, and optional BYOK keys are sent only per HTTPS request with zero server-side logging or retention.",
+      "No. Emails, phone numbers, URLs, and labeled addresses are masked locally in your browser before analysis, and optional BYOK keys are sent only per HTTPS request with zero server-side logging or retention.",
   },
   {
     id: "whatsapp",
     question: "Can I import exported WhatsApp chats?",
     answer:
-      "Yes. Exported .zip, .txt, and .eml threads unpack locally in your browser with sender filtering so you can compile multi-message client threads in seconds.",
+      "Yes. Exported .zip, .txt, .md, .eml, and .json threads unpack locally in your browser with sender filtering so you can compile multi-message client threads in seconds.",
   },
   {
     id: "offline",
     question: "What happens if the free-tier API hits a rate limit?",
     answer:
-      "BriefReady automatically degrades to its deterministic Stage 1 scanner and heuristic question generator so your workspace never breaks or stalls.",
+      "BriefReady automatically degrades to its deterministic Stage 1 scanner, scored budget detector, and structural design-token extractor so your workspace never stalls.",
+  },
+  {
+    id: "drift",
+    question: "How does Scope Drift & Change Order Mode work?",
+    answer:
+      "Open Compare Scope Drift on any compiled brief and paste a follow-up client message. BriefReady highlights new capabilities, third-party integrations, deadline shifts, budget changes, and design tokens outside your baseline and generates a copy-ready Change Order reply.",
+  },
+  {
+    id: "share",
+    question: "Can I share a compiled brief without creating an account?",
+    answer:
+      "Yes. Click Share Proof Link to encode a compact snapshot directly inside the URL fragment (#brief=...). Nothing is uploaded to a database.",
   },
 ] as const;
 

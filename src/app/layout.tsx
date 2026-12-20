@@ -45,30 +45,44 @@ const APP_URL = getAppUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
+  applicationName: "BriefReady",
+  authors: [{ name: "Zekoy Labs", url: APP_URL }],
+  creator: "John Varghese (J0X)",
+  publisher: "Zekoy Labs",
+  category: "productivity",
   title: {
     default: "BriefReady: Evidence-First Project Brief Compiler",
     template: "%s | BriefReady",
   },
   description:
-    "Compile raw WhatsApp chats, emails, and client notes into quote-grounded project briefs with verbatim quote verification, local PII protection, and prioritized client questions.",
+    "Turn raw WhatsApp chats, emails, screenshots, and voice notes into quote-grounded project briefs. Verbatim quote verification, local PII masking, scope drift diffs, and zero server storage.",
   keywords: [
+    "BriefReady",
+    "Zekoy Labs",
+    "evidence-first project brief compiler",
     "project brief compiler",
     "freelance scope audit",
+    "scope creep detector",
+    "change order generator",
     "requirements verification",
     "client brief generator",
-    "scope creep prevention",
+    "WhatsApp chat to project brief",
+    "zero-retention PII masking",
     "BYOK AI workspace",
+    "Gemini project brief tool",
+    "Groq brief analyzer",
   ],
   alternates: {
     canonical: "/",
   },
   openGraph: {
     type: "website",
-    url: "/",
+    locale: "en_US",
+    url: APP_URL,
     siteName: "BriefReady",
     title: "BriefReady: Evidence-First Project Brief Compiler",
     description:
-      "Turn vague client messages into verified project briefs. Every confirmed spec is anchored to a verbatim quote.",
+      "Turn vague client messages into verified project briefs. Every confirmed spec is anchored to a verbatim quote with local PII protection.",
     images: [
       {
         url: "/og-image.jpg",
@@ -83,12 +97,19 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "BriefReady: Evidence-First Project Brief Compiler",
     description:
-      "Turn vague client messages into verified project briefs with verbatim quote verification and local PII masking.",
+      "Turn vague client messages into verified project briefs with verbatim quote verification, scope drift diffs, and local PII masking.",
     images: ["/og-image.jpg"],
   },
   robots: {
     index: true,
     follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
   },
   icons: {
     icon: "/icon.svg",

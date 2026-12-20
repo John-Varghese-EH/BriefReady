@@ -50,12 +50,12 @@ describe("Commercial Risk Assessor & Custom Watchlist", () => {
     expect(ecomPrompt).toContain("STUDIO PROFILE (E-Commerce)");
   });
 
-  it("resolves default app URL to http://localhost:3000 when env vars are unset", () => {
+  it("resolves default app URL to https://briefready.zekoylabs.cv when env vars are unset", () => {
     const prev = process.env.NEXT_PUBLIC_APP_URL;
     delete process.env.NEXT_PUBLIC_APP_URL;
     try {
       if (!process.env.VERCEL_PROJECT_PRODUCTION_URL && !process.env.VERCEL_URL) {
-        expect(getAppUrl()).toBe("http://localhost:3000");
+        expect(getAppUrl()).toBe("https://briefready.zekoylabs.cv");
       }
     } finally {
       if (prev !== undefined) process.env.NEXT_PUBLIC_APP_URL = prev;

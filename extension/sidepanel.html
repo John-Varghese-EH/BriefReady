@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BriefReady</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <div class="topbar-wrap">
+        <header class="topbar liquid-glass">
+          <div class="brand">
+            <img src="icons/icon.svg" alt="BriefReady" width="24" height="24" class="brand-logo" />
+            <span class="brand-name">BriefReady</span>
+          </div>
+          <div class="topbar-actions">
+            <button id="theme-btn" type="button" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+              </svg>
+            </button>
+            <button id="settings-btn" type="button" class="icon-btn" title="Workspace URL settings" aria-label="Toggle settings">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
+          </div>
+        </header>
+      </div>
+
+      <section id="settings-drawer" class="settings-drawer liquid-glass hidden">
+        <div class="row-between">
+          <label for="app-url" class="field-label">Workspace URL</label>
+          <span class="mono micro">Zero server retention</span>
+        </div>
+        <input id="app-url" type="url" value="https://briefready.zekoylabs.cv/workspace" />
+      </section>
+
+      <main id="main-scroll" class="main-scroll">
+        <!-- Source Section (Always on top) -->
+        <section id="section-source" class="card">
+          <div class="card-head">
+            <div class="row-gap">
+              <span class="card-title">Client Message</span>
+              <span id="char-count" class="mono micro">0/8000</span>
+            </div>
+            <label class="switch-wrap" title="Mask PII locally">
+              <span class="switch-label">PII</span>
+              <input id="pii-toggle" type="checkbox" checked class="switch-input" />
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="chip-bar">
+            <button id="grab-selection-btn" type="button" class="pill-chip pill-primary">Grab Selection</button>
+            <button id="paste-btn" type="button" class="pill-chip">Paste</button>
+            <button id="sample-btn" type="button" class="pill-chip">Sample</button>
+            <button id="clear-btn" type="button" class="pill-chip pill-clear">Clear</button>
+          </div>
+
+          <div id="pii-bar" class="pii-bar hidden">
+            <span id="pii-summary" class="pii-summary"></span>
+            <button id="pii-review-btn" type="button" class="pii-review-btn">Review</button>
+          </div>
+          <div id="pii-list" class="pii-list hidden"></div>
+
+          <textarea
+            id="message-input"
+            rows="6"
+            placeholder="Highlight a message in WhatsApp Web, Gmail, or Slack and click Grab Selection, or paste here..."
+          ></textarea>
+
+          <div class="source-footer">
+            <button id="save-baseline-btn" type="button" class="ghost-link">Pin as Drift Baseline</button>
+            <button id="run-audit-btn" type="button" class="inline-audit-btn">
+              Audit Below ↓
+            </button>
+          </div>
+        </section>
+
+        <!-- Audit Section (Directly below Source on the same page) -->
+        <section id="section-audit" class="audit-section">
+          <div id="audit-empty" class="card empty-card">
+            <div class="eyebrow">Ready</div>
+            <p class="empty-copy">
+              Paste or grab a client message above, then click <strong>Audit</strong> to inspect verified pillars, risk flags, design tokens, and PII protection right here.
+            </p>
+          </div>
+
+          <div id="audit-panel" class="hidden">
+            <div class="mode-switch liquid-glass-subtle" role="tablist" aria-label="Audit mode">
+              <button id="mode-audit-btn" type="button" class="mode-pill active" role="tab" aria-selected="true">Scope Audit</button>
+              <button id="mode-drift-btn" type="button" class="mode-pill" role="tab" aria-selected="false">Drift Check</button>
+            </div>
+
+            <div id="audit-content" class="card audit-card">
+              <div class="score-head">
+                <div>
+                  <div class="eyebrow">Commercial Verdict</div>
+                  <div id="verdict-text" class="verdict">Ready to audit</div>
+                </div>
+                <div class="score-pill">
+                  <span id="score-value" class="mono score">0%</span>
+                </div>
+              </div>
+
+              <div class="meter-track" aria-hidden="true">
+                <div id="meter-fill" class="meter-fill"></div>
+              </div>
+
+              <div id="summary-text" class="summary"></div>
+
+              <div id="pillars-grid" class="pillars-grid"></div>
+
+              <div id="tokens-card" class="tokens-box hidden">
+                <div class="eyebrow">Detected Design Tokens</div>
+                <div id="colors-row" class="chips"></div>
+                <div id="fonts-row" class="chips"></div>
+              </div>
+
+              <div class="section-head">
+                <span class="eyebrow">Flagged Scope Risks</span>
+                <span id="risk-count" class="mono micro">0</span>
+              </div>
+              <ul id="risk-list" class="risk-list"></ul>
+
+              <div class="action-grid">
+                <button id="copy-wa-inline-btn" type="button" class="btn-secondary-full">Copy WA Questions</button>
+                <button id="open-full-btn" type="button" class="btn-accent-full">Open Full Audit</button>
+              </div>
+            </div>
+
+            <div id="drift-content" class="card audit-card hidden">
+              <div class="row-between">
+                <div>
+                  <div class="eyebrow">Scope Drift Comparator</div>
+                  <div id="drift-verdict" class="verdict">No Drift Detected</div>
+                </div>
+                <span id="drift-buffer" class="mono buffer-badge hidden">+0%</span>
+              </div>
+              <p id="drift-note" class="summary"></p>
+              <ul id="drift-list" class="risk-list"></ul>
+              <button id="copy-change-order-btn" type="button" class="btn-accent-full" style="margin-top:10px">
+                Copy Change Order Reply
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <div class="dock-spacer" aria-hidden="true"></div>
+      </main>
+
+      <!-- Floating Apple Liquid Glass Split-Pill Dock -->
+      <nav class="floating-dock" aria-label="Quick navigation and action">
+        <div class="dock-segment liquid-glass">
+          <button id="jump-source-btn" type="button" class="dock-tab active">Source</button>
+          <button id="jump-audit-btn" type="button" class="dock-tab">Audit</button>
+        </div>
+
+        <button id="dock-action-btn" type="button" class="dock-cta">
+          Audit Brief
+        </button>
+      </nav>
+    </div>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

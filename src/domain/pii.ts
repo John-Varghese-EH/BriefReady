@@ -87,7 +87,11 @@ export function maskPii(
 
   for (const match of originalText.matchAll(ADDRESS_RE)) {
     const value = match[1]?.trim();
-    if (match.index !== undefined && value) {
+    if (
+      match.index !== undefined &&
+      value &&
+      !/^\[(?:ADDRESS|EMAIL|PHONE|URL)_\d+\]$/i.test(value)
+    ) {
       const valueOffset = match[0].lastIndexOf(value);
       if (valueOffset >= 0) {
         const start = match.index + valueOffset;

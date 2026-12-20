@@ -18,6 +18,14 @@ describe("Hybrid Dual-Engine Verification & Enhanced Scanners", () => {
     expect(unmaskText(masked.maskedText, masked.replacements)).toBe(raw);
   });
 
+  it("does not re-mask already masked placeholder tokens like [ADDRESS_5]", () => {
+    const raw =
+      "phone no. [PHONE_3]\nemail - [EMAIL_1]\naddress - [ADDRESS_5]";
+    const masked = maskPii(raw);
+    expect(masked.maskedCount).toBe(0);
+    expect(masked.maskedText).toBe(raw);
+  });
+
   it("allows specific user-approved URLs through PII masking while still protecting other PII", () => {
     const raw =
       "Design ref: https://figma.com/file/abc and contact alice@example.com or 9876543210.";

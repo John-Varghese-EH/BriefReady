@@ -1,0 +1,27 @@
+# BriefReady
+
+> BriefReady is a free, zero-login, evidence-first project brief compiler by Zekoy Labs. It transforms raw client chats, emails, WhatsApp exports, screenshots, and voice notes into quote-grounded project briefs where every confirmed specification is anchored to a verbatim source quote.
+
+## Canonical URL
+- Home: https://briefready.zekoylabs.cv/
+- Workspace: https://briefready.zekoylabs.cv/workspace
+- Privacy Policy: https://briefready.zekoylabs.cv/privacy
+- Terms of Service: https://briefready.zekoylabs.cv/terms
+- Cookie Policy: https://briefready.zekoylabs.cv/cookies
+- Disclaimer: https://briefready.zekoylabs.cv/disclaimer
+- Source Code: https://github.com/John-Varghese-EH/BriefReady
+
+## Core Capabilities
+- **Verbatim Quote Grounding ("No Receipt, No Fact"):** Every extracted requirement must match an exact substring in the client message. Unverified claims are automatically downgraded to `To be confirmed`.
+- **Hybrid Dual-Engine Verification:** Combines LLM structured extraction (Gemini 3.5 Flash-Lite, Groq LPU Strict JSON, or OpenRouter ZDR) with a pure TypeScript deterministic scanner so audits never fail on HTTP 429 or missing API keys.
+- **Client-Side PII Scrubber with Per-Item API Access:** Masks emails, phone numbers, URLs, and labeled street addresses locally in the browser before transmission. Users can explicitly toggle individual items (`Masked` vs `Sent to AI`) in the Review API access tray.
+- **Structural Design-Token Detection:** Automatically extracts hex, RGB, HSL, and OKLCH colors, font families, and UI component patterns with live inline swatches.
+- **Scored Budget & Rate Detection:** Distinguishes real project budgets (`₹45,000`, `25000 rupees`, `2 lakhs`, `$1.5k/month`, ranges) from UI example copy (such as nightly rates).
+- **Scope Drift & Change Order Mode:** Compares follow-up client messages against a baseline brief to detect new capabilities, integrations, deadline shifts, budget changes, and design additions, generating a ready-to-send Change Order reply.
+- **Zero-Server Shareable Proof Links:** Encodes compiled brief snapshots into the URL fragment (`#brief=...`) so briefs can be shared without any database or account.
+- **Multi-Modal Input (`+` Menu):** Supports zero-key live browser Voice Dictation, audio/voice-note transcription via Groq Whisper (`whisper-large-v3-turbo`), screenshot OCR via Gemini Vision, and local `.zip`/`.txt`/`.md`/`.eml`/`.json` chat import.
+- **Browser Extension (Manifest V3 Side Panel):** Audits highlighted client chats directly inside WhatsApp Web, Gmail, Slack, Upwork, or Fiverr with local PII masking and one-click handoff to `/workspace`.
+
+## Pricing & Privacy
+- **Price:** Free ($0) with built-in demo tier, offline deterministic engine, and Bring-Your-Own-Key (BYOK) support.
+- **Data Retention:** Zero server-side message storage. Zero logging or persistence of user BYOK API keys.

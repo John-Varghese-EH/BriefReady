@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "BriefReady",
+  "version": "1.1.0",
+  "description": "Audit client chats from WhatsApp Web, Gmail, Slack, or Upwork inside a local-first Side Panel. Verifies scope, masks PII, detects colors, fonts, and scope drift.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "contextMenus",
+    "storage"
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Audit with BriefReady",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}

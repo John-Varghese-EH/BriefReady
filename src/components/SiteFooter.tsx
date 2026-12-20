@@ -1,5 +1,6 @@
 "use client";
 
+import { Download } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandMark } from "./BrandMark";
@@ -32,6 +33,14 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
               >
                 Open Workspace
               </Link>
+              <a
+                href="/downloads/briefready-extension.zip"
+                download="briefready-extension.zip"
+                className="tactile-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <Download className="h-3.5 w-3.5 text-ink-secondary" strokeWidth={1.6} />
+                <span>Extension</span>
+              </a>
             </div>
           </div>
 
@@ -97,6 +106,15 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
                   <Link href="/workspace" className="transition hover:text-ink">
                     Slack &amp; Discord Hooks
                   </Link>
+                </li>
+                <li>
+                  <a
+                    href="/downloads/briefready-extension.zip"
+                    download="briefready-extension.zip"
+                    className="transition hover:text-ink"
+                  >
+                    Browser Extension (.zip)
+                  </a>
                 </li>
               </ul>
             </div>

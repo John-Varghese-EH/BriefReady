@@ -9,6 +9,8 @@ import {
   Copy,
   Download,
   Edit2,
+  GitCompareArrows,
+  Link2,
   MoreHorizontal,
   Plug,
   Printer,
@@ -43,6 +45,11 @@ import {
   loadPreferences,
   savePreferences,
 } from "@/domain/preferences";
+import {
+  buildShareHash,
+  parseImportHash,
+  parseShareHash,
+} from "@/domain/share-link";
 import { SAMPLE_BRIEFS } from "@/domain/samples";
 import { scanAmbiguities } from "@/domain/scanner";
 import { PILLAR_META } from "@/domain/schemas";
@@ -55,6 +62,7 @@ import { BrandMark } from "./BrandMark";
 import { ChatImportDialog } from "./ChatImportDialog";
 import { EvidenceBadge } from "./EvidenceBadge";
 import { IntegrationsDialog } from "./IntegrationsDialog";
+import { ScopeDriftDialog } from "./ScopeDriftDialog";
 import { PwaManager } from "./PwaManager";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
 import { ThemeSwitcher } from "./ThemeSwitcher";
@@ -191,6 +199,7 @@ export function WorkspaceClient() {
   const [draftsMenuOpen, setDraftsMenuOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
+  const [scopeDriftOpen, setScopeDriftOpen] = useState(false);
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [byokSettings, setByokSettings] = useState<ByokSettings>(DEFAULT_BYOK);
   const [savedDrafts, setSavedDrafts] = useState<SavedDraft[]>([]);
@@ -216,12 +225,31 @@ export function WorkspaceClient() {
         if (draftsRaw) {
           setSavedDrafts(JSON.parse(draftsRaw) as SavedDraft[]);
         }
-        const params = new URLSearchParams(window.location.search);
-        const sampleParam = params.get("sample");
-        if (sampleParam) {
-          const found = SAMPLE_BRIEFS.find((s) => s.id === sampleParam);
-          if (found) {
-            setRawText(found.text);
+        const hash = window.location.hash;
+        const sharedBrief = parseShareHash(hash);
+        if (sharedBrief) {
+          setRawText(sharedBrief.sourceText);
+          setCompiledBrief(sharedBrief);
+          setSelectedQuestionIds(
+            new Set(sharedBrief.questions.map((q) => q.id))
+          );
+          setIsEditingRaw(false);
+          setMobilePane("audit");
+        } else {
+          const importedText = parseImportHash(hash);
+          if (importedText) {
+            setRawText(importedText);
+            setIsEditingRaw(true);
+            setMobilePane("source");
+          } else {
+            const params = new URLSearchParams(window.location.search);
+            const sampleParam = params.get("sample");
+            if (sampleParam) {
+              const found = SAMPLE_BRIEFS.find((s) => s.id === sampleParam);
+              if (found) {
+                setRawText(found.text);
+              }
+            }
           }
         }
       } catch {
@@ -742,6 +770,7 @@ export function WorkspaceClient() {
               }}
               onAudit={runAudit}
               onOpenImport={() => setImportOpen(true)}
+              byokSettings={byokSettings}
               isAnalyzing={isAnalyzing}
             />
           </div>
@@ -883,6 +912,35 @@ export function WorkspaceClient() {
                         <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                           {compiledBrief.summary}
                         </p>
+                        <div className="no-print mt-3 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setScopeDriftOpen(true)}
+                            className="tactile-btn inline-flex h-7 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-2.5 text-[11px] font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            <GitCompareArrows className="h-3 w-3 text-ink-secondary" strokeWidth={1.6} />
+                            <span>Compare Scope Drift</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const url = `${window.location.origin}${window.location.pathname}${buildShareHash(compiledBrief)}`;
+                              handleCopy("proof-link", url);
+                            }}
+                            className="tactile-btn inline-flex h-7 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-2.5 text-[11px] font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            {copiedTarget === "proof-link" ? (
+                              <Check className="h-3 w-3 text-[#10B981]" strokeWidth={1.75} />
+                            ) : (
+                              <Link2 className="h-3 w-3 text-ink-secondary" strokeWidth={1.6} />
+                            )}
+                            <span>
+                              {copiedTarget === "proof-link"
+                                ? "Proof Link Copied"
+                                : "Share Proof Link"}
+                            </span>
+                          </button>
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-3">
@@ -1561,6 +1619,13 @@ export function WorkspaceClient() {
         brief={compiledBrief}
         selectedQuestionIds={selectedQuestionIds}
         preferences={preferences}
+      />
+
+      <ScopeDriftDialog
+        open={scopeDriftOpen}
+        onOpenChange={setScopeDriftOpen}
+        baselineText={compiledBrief?.sourceText ?? rawText}
+        projectTitle={compiledBrief?.projectTitle ?? "Client Brief"}
       />
 
       {/* Mobile Transparent Floating Split-Pill (iOS Liquid Glass) */}

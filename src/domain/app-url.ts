@@ -8,5 +8,5 @@ export function getAppUrl(): string {
   const vercelUrl = process.env.VERCEL_URL?.trim();
   if (vercelUrl) return `https://${vercelUrl.replace(/\/+$/, "")}`;
 
-  return "http://localhost:3000";
+  return "https://briefready.zekoylabs.cv";
 }

@@ -16,11 +16,13 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { extractDesignTokens } from "@/domain/design-tokens";
 import { maskPii } from "@/domain/pii";
+import type { ByokSettings } from "@/domain/preferences";
 import { SAMPLE_BRIEFS } from "@/domain/samples";
 import { CATEGORY_LABELS } from "@/domain/scanner";
 import type { CompiledBrief } from "@/domain/verifier";
 import { Button } from "./liquikit/button";
 import { GlassSwitch } from "./liquikit/glass";
+import { SourceAttachMenu } from "./SourceAttachMenu";
 
 interface HighlightSpan {
   id: string;
@@ -47,6 +49,7 @@ interface XRaySourcePaneProps {
   onSelectSpan: (itemId: string | null, spanId: string) => void;
   onAudit: () => void;
   onOpenImport: () => void;
+  byokSettings?: ByokSettings;
   isAnalyzing: boolean;
 }
 
@@ -64,6 +67,7 @@ export function XRaySourcePane({
   onSelectSpan,
   onAudit,
   onOpenImport,
+  byokSettings,
   isAnalyzing,
 }: XRaySourcePaneProps) {
   const spanRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -598,25 +602,41 @@ export function XRaySourcePane({
             </div>
           </Tooltip.Provider>
         ) : (
-          <textarea
-            ref={textareaRef}
-            value={rawText}
-            onChange={(e) => onChangeText(e.target.value.slice(0, 8000))}
-            onKeyDown={(e) => {
-              if (
-                (e.metaKey || e.ctrlKey) &&
-                e.key === "Enter" &&
-                rawText.trim() &&
-                !isAnalyzing
-              ) {
-                e.preventDefault();
-                onAudit();
-              }
-            }}
-            placeholder="Paste a raw client WhatsApp chat, email, or discovery note here..."
-            aria-label="Raw client message input"
-            className="min-h-0 h-full w-full flex-1 resize-none rounded-xl border border-hairline bg-subtle/50 p-3.5 pb-28 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-strong focus:bg-surface focus-visible:ring-2 focus-visible:ring-accent lg:pb-3.5"
-          />
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <textarea
+              ref={textareaRef}
+              value={rawText}
+              onChange={(e) => onChangeText(e.target.value.slice(0, 8000))}
+              onKeyDown={(e) => {
+                if (
+                  (e.metaKey || e.ctrlKey) &&
+                  e.key === "Enter" &&
+                  rawText.trim() &&
+                  !isAnalyzing
+                ) {
+                  e.preventDefault();
+                  onAudit();
+                }
+              }}
+              placeholder="Paste a raw client WhatsApp chat, email, or click + for voice, screenshot, or files..."
+              aria-label="Raw client message input"
+              className="min-h-0 h-full w-full flex-1 resize-none rounded-xl border border-hairline bg-subtle/50 p-3.5 pb-14 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-strong focus:bg-surface focus-visible:ring-2 focus-visible:ring-accent"
+            />
+            <div className="absolute bottom-3 left-3 z-20">
+              <SourceAttachMenu
+                byokSettings={byokSettings}
+                onOpenChatImport={onOpenImport}
+                onInsertText={(inserted, mode) => {
+                  const next =
+                    mode === "replace" || !rawText.trim()
+                      ? inserted
+                      : `${rawText.trimEnd()}\n${inserted}`;
+                  onChangeText(next.slice(0, 8000));
+                  requestAnimationFrame(() => textareaRef.current?.focus());
+                }}
+              />
+            </div>
+          </div>
         )}
       </div>
 
