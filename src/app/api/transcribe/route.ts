@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAllowedAudioUpload } from "@/server/media-safety";
+import { checkEndpointRateLimit } from "@/server/rate-limit";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
@@ -6,8 +8,28 @@ const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 export async function POST(request: NextRequest) {
   const byokProvider = request.headers.get("x-byok-provider")?.trim().toLowerCase();
   const byokKey = request.headers.get("x-byok-key")?.trim();
+  const usingByok = byokProvider === "groq" && Boolean(byokKey);
+
+  if (!usingByok) {
+    const rate = await checkEndpointRateLimit(
+      request.headers,
+      "transcribe",
+      10,
+      60_000
+    );
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "Audio transcription rate limit reached. Wait a minute, use Live Dictation, or add your own Groq key in Settings.",
+        },
+        { status: 429, headers: NO_STORE_HEADERS }
+      );
+    }
+  }
+
   const groqKey =
-    (byokProvider === "groq" && byokKey) || process.env.GROQ_API_KEY?.trim();
+    (usingByok ? byokKey : undefined) || process.env.GROQ_API_KEY?.trim();
 
   if (!groqKey) {
     return NextResponse.json(
@@ -44,6 +66,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (!isAllowedAudioUpload(file.name || "", file.type || "")) {
+    return NextResponse.json(
+      { error: "Supported audio formats: MP3, WAV, M4A, OGG, WebM, FLAC." },
+      { status: 415, headers: NO_STORE_HEADERS }
+    );
+  }
+
   try {
     const upstreamForm = new FormData();
     upstreamForm.append("file", file, file.name || "voice-note.webm");
@@ -57,6 +86,7 @@ export async function POST(request: NextRequest) {
         headers: {
           Authorization: `Bearer ${groqKey}`,
         },
+        signal: AbortSignal.timeout(30_000),
         body: upstreamForm,
       }
     );
