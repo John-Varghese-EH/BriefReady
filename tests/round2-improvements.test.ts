@@ -1,9 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   clearDraftsCoordinated,
   createSavedDraftEntry,
   readDraftsSnapshot,
-  resetInTabClearMarkerForTest,
   saveDraftCoordinated,
 } from "@/domain/draft-storage";
 import {
@@ -255,6 +254,21 @@ describe("Round 2 Deliverables Checklist, Inline Editors & Smart Questions", () 
     expect(exactDeliv?.status).toBe("confirmed");
     expect(exactDeliv?.claim).toContain("5 pages");
 
+    // Bounded or approximate counts must preserve the modifier and stay unclear
+    for (const [boundedPrompt, expectedPhrase] of [
+      ["Build a website with up to 5 pages.", "up to 5 pages"],
+      ["Build a website with at least 5 pages.", "at least 5 pages"],
+      ["Build an up to 5-page website.", "up to 5-page"],
+      ["Build a website with 5-8 pages.", "5-8 pages"],
+    ] as const) {
+      const boundedBrief = buildOfflineDeterministicBrief(boundedPrompt);
+      const boundedDeliv = boundedBrief.items.find(
+        (i) => i.pillar === "deliverables"
+      );
+      expect(boundedDeliv?.status).toBe("unclear");
+      expect(boundedDeliv?.claim.toLowerCase()).toContain(expectedPhrase);
+    }
+
     expect(brief.questions.some((q) => q.pillar === "exact_deadline")).toBe(false);
     expect(brief.questions.some((q) => q.pillar === "constraints")).toBe(false);
     expect(brief.questions.some((q) => q.pillar === "definition_of_done")).toBe(false);
@@ -502,11 +516,12 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
     });
     expect(parseShareHash(badContradictionSpanHash)).toBeNull();
 
+    // readinessScore matches the clamped sum (100) so rejection depends specifically on earned > weight
     const impossiblePillarHash = encodeSnapshot({
       version: 1,
       projectTitle: base.projectTitle,
       summary: base.summary,
-      readinessScore: 99,
+      readinessScore: 100,
       providerLabel: "Shared",
       sourceText: base.sourceText,
       items: base.items,
@@ -519,6 +534,25 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
       downgradedHallucinations: 0,
     });
     expect(parseShareHash(impossiblePillarHash)).toBeNull();
+
+    // Partial pillar arrays omitting required pillars must be rejected even if totals match
+    const subsetPillars = base.pillars.slice(0, 3);
+    const subsetEarned = subsetPillars.reduce((sum, p) => sum + p.earned, 0);
+    const partialPillarsHash = encodeSnapshot({
+      version: 1,
+      projectTitle: base.projectTitle,
+      summary: base.summary,
+      readinessScore: subsetEarned,
+      providerLabel: "Shared",
+      sourceText: base.sourceText,
+      items: base.items,
+      contradictions: [],
+      questions: base.questions,
+      pillars: subsetPillars,
+      lexicalMatches: [],
+      downgradedHallucinations: 0,
+    });
+    expect(parseShareHash(partialPillarsHash)).toBeNull();
   });
 
   it("validates PNG, JPEG, GIF, and WebP magic bytes and rejects spoofed image uploads", () => {
@@ -588,29 +622,64 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
     });
     expect(extractClientIp(directHeaders, {})).toBe("anonymous");
 
-    // Unrelated visitors without trusted ingress must not collide on one shared rate-limit bucket
-    const res1 = await checkEndpointRateLimit(directHeaders, "test-untrusted", 1, 60_000, {
-      trustConfig: {},
+    // Without trusted ingress in production, rate-limited endpoints fail closed (even with spoofed localhost host)
+    const spoofedProdHeaders = new Headers({
+      host: "localhost:3000",
+      "x-real-ip": "1.2.3.4",
+      "x-vercel-forwarded-for": "198.51.100.42",
     });
-    const res2 = await checkEndpointRateLimit(directHeaders, "test-untrusted", 1, 60_000, {
-      trustConfig: {},
-    });
-    expect(res1.allowed).toBe(true);
-    expect(res2.allowed).toBe(true);
+    const prodUntrusted = await checkEndpointRateLimit(
+      spoofedProdHeaders,
+      "test-prod-untrusted",
+      5,
+      60_000,
+      { trustConfig: {}, isProduction: true }
+    );
+    expect(prodUntrusted.allowed).toBe(false);
+
+    // Non-localhost staging without trusted ingress also fails closed
+    const stagingUntrusted = await checkEndpointRateLimit(
+      new Headers({ host: "staging.briefready.app" }),
+      "test-staging-untrusted",
+      5,
+      60_000,
+      { trustConfig: {}, isProduction: false }
+    );
+    expect(stagingUntrusted.allowed).toBe(false);
+
+    // Local development on localhost enforces the local memory rate limit without bypassing throttling
+    const localDevHeaders = new Headers({ host: "localhost:3000" });
+    const local1 = await checkEndpointRateLimit(
+      localDevHeaders,
+      "test-local-dev",
+      1,
+      60_000,
+      { trustConfig: {}, isProduction: false }
+    );
+    const local2 = await checkEndpointRateLimit(
+      localDevHeaders,
+      "test-local-dev",
+      1,
+      60_000,
+      { trustConfig: {}, isProduction: false }
+    );
+    expect(local1.allowed).toBe(true);
+    expect(local2.allowed).toBe(false);
 
     // Behind a trusted ingress, per-IP throttling enforces the exact limit
     const trusted1 = await checkEndpointRateLimit(vercelHeaders, "test-trusted-ip", 1, 60_000, {
       trustConfig: { vercel: true },
+      isProduction: true,
     });
     const trusted2 = await checkEndpointRateLimit(vercelHeaders, "test-trusted-ip", 1, 60_000, {
       trustConfig: { vercel: true },
+      isProduction: true,
     });
     expect(trusted1.allowed).toBe(true);
     expect(trusted2.allowed).toBe(false);
   });
 
-  it("coordinates cross-tab draft saves and prevents cleared drafts from reappearing", async () => {
-    resetInTabClearMarkerForTest();
+  it("coordinates independent cross-tab draft saves, deletion tombstones, clear epochs, and storage errors", async () => {
     const map = new Map<string, string>();
     const memoryStorage: Storage = {
       get length() {
@@ -627,29 +696,125 @@ describe("Round 2 Privacy, Share-Link Integrity & Media Security Guards", () => 
       },
     };
 
+    // Load two genuinely separate module instances (simulating two independent browser tabs)
+    vi.resetModules();
+    const tabA = await import("@/domain/draft-storage");
+    vi.resetModules();
+    const tabB = await import("@/domain/draft-storage");
+
     const briefA = buildOfflineDeterministicBrief("Need a bakery website.");
     const briefB = buildOfflineDeterministicBrief("Need a fitness mobile app.");
-    const entryA = createSavedDraftEntry("Need a bakery website.", briefA);
-    const entryB = createSavedDraftEntry("Need a fitness mobile app.", briefB);
+    const entryA = tabA.createSavedDraftEntry(
+      "Need a bakery website.",
+      briefA,
+      undefined,
+      memoryStorage
+    );
+    const entryB = tabB.createSavedDraftEntry(
+      "Need a fitness mobile app.",
+      briefB,
+      undefined,
+      memoryStorage
+    );
 
+    // Concurrent saves from two independent tabs must both persist without overwriting each other
     await Promise.all([
-      saveDraftCoordinated(entryA, memoryStorage),
-      saveDraftCoordinated(entryB, memoryStorage),
+      tabA.saveDraftCoordinated(entryA, memoryStorage),
+      tabB.saveDraftCoordinated(entryB, memoryStorage),
     ]);
     expect(readDraftsSnapshot(memoryStorage).length).toBe(2);
 
-    // A stale save queued BEFORE a clear must not resurrect cleared drafts
-    const staleEntry = createSavedDraftEntry("Old queued draft", briefA);
-    await clearDraftsCoordinated({}, memoryStorage);
-    await saveDraftCoordinated(staleEntry, memoryStorage);
+    // A stale save queued in Tab A BEFORE Tab B clears (even with a future skewed clock) must NOT resurrect drafts
+    const staleBeforeClear = {
+      ...tabA.createSavedDraftEntry(
+        "Old queued draft",
+        briefA,
+        undefined,
+        memoryStorage
+      ),
+      updatedAtMs: Date.now() + 60_000,
+    };
+    await tabB.clearDraftsCoordinated({}, memoryStorage);
+    await tabA.saveDraftCoordinated(staleBeforeClear, memoryStorage);
     expect(readDraftsSnapshot(memoryStorage).length).toBe(0);
 
-    // A fresh save created AFTER the clear succeeds cleanly
-    const freshEntry = createSavedDraftEntry("Fresh draft after clear", briefB);
-    await saveDraftCoordinated(freshEntry, memoryStorage);
-    expect(readDraftsSnapshot(memoryStorage).length).toBe(1);
-    expect(readDraftsSnapshot(memoryStorage)[0].rawText).toBe(
-      "Fresh draft after clear"
+    // A fresh save created AFTER the clear succeeds even with the exact same millisecond timestamp
+    const freshAfterClear = {
+      ...tabB.createSavedDraftEntry(
+        "Fresh draft after clear",
+        briefB,
+        undefined,
+        memoryStorage
+      ),
+      updatedAtMs: staleBeforeClear.updatedAtMs,
+    };
+    await tabB.saveDraftCoordinated(freshAfterClear, memoryStorage);
+    const afterClearList = readDraftsSnapshot(memoryStorage);
+    expect(afterClearList.length).toBe(1);
+    expect(afterClearList[0].rawText).toBe("Fresh draft after clear");
+
+    // A stale save queued in Tab A BEFORE Tab B deletes that draft must NOT resurrect it
+    const staleBeforeDelete = tabA.createSavedDraftEntry(
+      "Fresh draft after clear",
+      briefB,
+      undefined,
+      memoryStorage
     );
+    await tabB.deleteDraftCoordinated(
+      afterClearList[0].id,
+      memoryStorage,
+      afterClearList[0].rawText
+    );
+    await tabA.saveDraftCoordinated(staleBeforeDelete, memoryStorage);
+    expect(readDraftsSnapshot(memoryStorage).length).toBe(0);
+
+    // A new save created AFTER the deletion succeeds cleanly
+    const freshAfterDelete = tabB.createSavedDraftEntry(
+      "Fresh draft after clear",
+      briefB,
+      undefined,
+      memoryStorage
+    );
+    await tabB.saveDraftCoordinated(freshAfterDelete, memoryStorage);
+    expect(readDraftsSnapshot(memoryStorage).length).toBe(1);
+
+    // Storage errors during clear marker write or key removal must propagate (never look successful)
+    const failingMarkerStorage: Storage = {
+      ...memoryStorage,
+      get length() {
+        return map.size;
+      },
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    await expect(
+      clearDraftsCoordinated({}, failingMarkerStorage)
+    ).rejects.toThrow("QuotaExceededError");
+
+    const failingRemoveStorage: Storage = {
+      ...memoryStorage,
+      get length() {
+        return map.size;
+      },
+      removeItem: () => {
+        throw new Error("SecurityError");
+      },
+    };
+    await expect(
+      clearDraftsCoordinated({}, failingRemoveStorage)
+    ).rejects.toThrow("SecurityError");
+
+    // Sanity check direct top-level save/create helpers remain usable
+    const sanityEntry = createSavedDraftEntry(
+      "Sanity draft",
+      briefA,
+      undefined,
+      memoryStorage
+    );
+    await saveDraftCoordinated(sanityEntry, memoryStorage);
+    expect(
+      readDraftsSnapshot(memoryStorage).some((d) => d.rawText === "Sanity draft")
+    ).toBe(true);
   });
 });

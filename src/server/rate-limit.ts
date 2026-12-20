@@ -173,7 +173,11 @@ export async function checkEndpointRateLimit(
   scope: string,
   maxRequests = 10,
   windowMs = 60_000,
-  options?: { failClosedOnRedisError?: boolean; trustConfig?: ClientIpTrustConfig }
+  options?: {
+    failClosedOnRedisError?: boolean;
+    trustConfig?: ClientIpTrustConfig;
+    isProduction?: boolean;
+  }
 ): Promise<{
   allowed: boolean;
   remaining: number;
@@ -183,18 +187,28 @@ export async function checkEndpointRateLimit(
     return { allowed: true, remaining: maxRequests, resetMs: 0 };
   }
 
+  const isProd = options?.isProduction ?? process.env.NODE_ENV === "production";
   const ip = resolveTrustedClientIp(headers, options?.trustConfig);
   if (!ip) {
-    if (process.env.REQUIRE_TRUSTED_CLIENT_IP === "true") {
-      return { allowed: false, remaining: 0, resetMs: windowMs };
+    const host = headers.get("host")?.trim().toLowerCase() ?? "";
+    const isLocalhostDev =
+      !isProd &&
+      process.env.REQUIRE_TRUSTED_CLIENT_IP !== "true" &&
+      /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host);
+
+    if (isLocalhostDev) {
+      return checkMemoryRateLimit(`${scope}:localhost`, maxRequests, windowMs);
     }
+
+    // In production or any non-localhost deployment without a trusted ingress IP,
+    // fail closed rather than bypassing throttling or collapsing visitors onto one bucket.
     if (!warnedUntrustedIp && process.env.NODE_ENV !== "test") {
       warnedUntrustedIp = true;
-      console.warn(
-        "[BriefReady] No trusted ingress IP configured; skipping shared per-IP rate limit so visitors do not collide on a single bucket. Configure TRUST_PROXY=true or TRUSTED_PROXY_HEADER behind a reverse proxy."
+      console.error(
+        "[BriefReady] Rejecting rate-limited request: no trusted ingress IP configured. Deploy behind Vercel/Cloudflare/Fly or set TRUST_PROXY=true / TRUSTED_PROXY_HEADER."
       );
     }
-    return { allowed: true, remaining: maxRequests, resetMs: 0 };
+    return { allowed: false, remaining: 0, resetMs: windowMs };
   }
 
   const instance = getRedisLimiter(scope, maxRequests, windowMs);

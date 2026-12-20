@@ -130,7 +130,7 @@ export function classifyGeminiError(
   };
 }
 
-function extractInteractionText(interaction: unknown): string {
+export function extractInteractionText(interaction: unknown): string {
   if (!interaction || typeof interaction !== "object") return "";
   const rec = interaction as {
     output_text?: unknown;

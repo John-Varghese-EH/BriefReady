@@ -84,7 +84,7 @@ const PILLARS: PillarDatum[] = [
 const PROVIDERS = [
   {
     id: "gemini",
-    name: "Gemini 3.5 Flash-Lite",
+    name: "Gemini Helium",
     tag: "Default Free Tier",
     schema: "Zod v4 JSON Schema",
     boundary: "Server Env / BYOK",

@@ -358,7 +358,7 @@ export function verifyAndCompileBrief(params: {
     extraction,
     lexicalMatches = scanAmbiguities(sourceText),
     mode = "ai_verified",
-    providerLabel = "Gemini 3.5 Flash-Lite",
+    providerLabel = "Gemini Helium",
     fallbackReason,
   } = params;
 
@@ -484,12 +484,12 @@ export function buildOfflineDeterministicBrief(
     /\b(?:\d+-page\s+)?(?:website|web app|mobile app|android app|ios app|landing page|e-?commerce store|marketplace|dashboard|portal|redesign|site)\b/i.exec(
       sourceText
     );
-  const pageCountMatch = (() => {
+  const pageCountInfo = (() => {
     if (!deliverableMatch) return null;
     const matchStart = deliverableMatch.index;
     const matchEnd = matchStart + deliverableMatch[0].length;
     const clauseBeforeRaw = sourceText.slice(Math.max(0, matchStart - 32), matchStart);
-    const clauseAfterRaw = sourceText.slice(matchEnd, Math.min(sourceText.length, matchEnd + 36));
+    const clauseAfterRaw = sourceText.slice(matchEnd, Math.min(sourceText.length, matchEnd + 44));
     const clauseBefore = clauseBeforeRaw.split(/[.!?\n;:,]/).pop() ?? "";
     const clauseAfter = clauseAfterRaw.split(/[.!?\n;:,]/)[0] ?? "";
     const escapedDeliverable = deliverableMatch[0].replace(
@@ -497,21 +497,52 @@ export function buildOfflineDeterministicBrief(
       "\\$&"
     );
     const localClause = `${clauseBefore}${deliverableMatch[0]}${clauseAfter}`;
+
+    const boundedMod =
+      "(?:at\\s+least|up\\s+to|minimum(?:\\s+of)?|max(?:imum)?(?:\\s+of)?|about|around|roughly|nearly)";
+    const exactMod = "(?:exactly|just|only|a\\s+total\\s+of|total\\s+of)";
+    const countExpr = "(\\d+(?:\\s*(?:-|to)\\s*\\d+)?\\s+(?:pages?|screens?|views?))";
+
+    const hyphenatedCount = /(\d+-page)/i.exec(deliverableMatch[0]);
+    if (hyphenatedCount) {
+      const boundedBeforeHyphen = new RegExp(`\\b(${boundedMod})\\s+$`, "i").exec(
+        clauseBefore
+      );
+      if (boundedBeforeHyphen) {
+        return {
+          text: `${boundedBeforeHyphen[1].trim()} ${hyphenatedCount[1].trim()}`,
+          isExact: false,
+        };
+      }
+    }
+
     const afterRe = new RegExp(
-      `${escapedDeliverable}\\s+(?:with|of|having|including|featuring|containing)?\\s*(?:exactly|just|only|a\\s+total\\s+of|total\\s+of|at\\s+least|up\\s+to|minimum(?:\\s+of)?|max(?:imum)?(?:\\s+of)?|about|around|roughly|nearly)?\\s*(\\d+\\s+(?:pages?|screens?|views?))\\b`,
+      `${escapedDeliverable}\\s+(?:with|of|having|including|featuring|containing)?\\s*(?:(${boundedMod})|(${exactMod}))?\\s*${countExpr}\\b`,
       "i"
     );
     const afterMatch = afterRe.exec(localClause);
     if (afterMatch) {
-      return [afterMatch[1]] as unknown as RegExpExecArray;
+      const bounded = afterMatch[1]?.trim();
+      const count = afterMatch[3].trim();
+      const isRange = /(?:-|\bto\b)/i.test(count);
+      return {
+        text: bounded ? `${bounded} ${count}` : count,
+        isExact: !bounded && !isRange,
+      };
     }
     const beforeRe = new RegExp(
-      `\\b(?:(?:exactly|just|only|about|around|roughly)\\s+)?(\\d+\\s+(?:pages?|screens?|views?))\\s+${escapedDeliverable}`,
+      `\\b(?:(${boundedMod})|(${exactMod}))?\\s*${countExpr}\\s+${escapedDeliverable}`,
       "i"
     );
     const beforeMatch = beforeRe.exec(localClause);
     if (beforeMatch) {
-      return [beforeMatch[1]] as unknown as RegExpExecArray;
+      const bounded = beforeMatch[1]?.trim();
+      const count = beforeMatch[3].trim();
+      const isRange = /(?:-|\bto\b)/i.test(count);
+      return {
+        text: bounded ? `${bounded} ${count}` : count,
+        isExact: !bounded && !isRange,
+      };
     }
     return null;
   })();
@@ -520,28 +551,32 @@ export function buildOfflineDeterministicBrief(
   );
   if (deliverableMatch) {
     const quote = deliverableMatch[0];
-    const isSpecific =
-      /\d+-page/i.test(quote) || Boolean(pageCountMatch) || Boolean(platformMatch);
+    const hasExactCount =
+      (/\d+-page/i.test(quote) && !(pageCountInfo && !pageCountInfo.isExact)) ||
+      Boolean(pageCountInfo?.isExact);
+    const isSpecific = hasExactCount || Boolean(platformMatch);
+    const hasElastic = lexicalMatches.some((m) => m.category === "elastic_scope");
+    const isConfirmed =
+      isSpecific && !hasElastic && !(pageCountInfo && !pageCountInfo.isExact);
     items.push({
       id: "det-deliverables",
       pillar: "deliverables",
       label: "Primary Deliverable",
-      claim: pageCountMatch
-        ? `Deliver ${quote.toLowerCase()} (${pageCountMatch[0]} stated${platformMatch ? `, targeting ${platformMatch[0]}` : ""}).`
+      claim: pageCountInfo
+        ? `Deliver ${quote.toLowerCase()} (${pageCountInfo.text} stated${platformMatch ? `, targeting ${platformMatch[0]}` : ""}).`
         : platformMatch
           ? `Deliver ${quote.toLowerCase()} targeting ${platformMatch[0]} (page/screen count unconfirmed).`
           : `Client requested a ${quote.toLowerCase()} (exact page and screen scope unconfirmed).`,
-      status: isSpecific && !lexicalMatches.some((m) => m.category === "elastic_scope")
-        ? "confirmed"
-        : "unclear",
+      status: isConfirmed ? "confirmed" : "unclear",
       verbatimQuote: quote,
       quoteSpan: {
         start: deliverableMatch.index,
         end: deliverableMatch.index + quote.length,
       },
-      riskNote:
-        isSpecific && !lexicalMatches.some((m) => m.category === "elastic_scope")
-          ? null
+      riskNote: isConfirmed
+        ? null
+        : pageCountInfo && !pageCountInfo.isExact
+          ? `Bounded or approximate count ("${pageCountInfo.text}") stated. Confirm the exact page/screen count before quoting.`
           : "Deliverable type is stated, but exact page count, user roles, and edge states are not locked.",
       downgradedFromAi: false,
     });

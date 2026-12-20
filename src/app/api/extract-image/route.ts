@@ -6,6 +6,7 @@ import {
 } from "@/server/media-safety";
 import {
   classifyGeminiError,
+  extractInteractionText,
   resolveGeminiModel,
   sanitizeApiKey,
 } from "@/server/providers/gemini";
@@ -39,8 +40,9 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const geminiKey =
-    (usingByok ? byokKey : undefined) || process.env.GEMINI_API_KEY?.trim();
+  const geminiKey = sanitizeApiKey(
+    (usingByok ? byokKey : process.env.GEMINI_API_KEY) ?? ""
+  );
 
   if (!geminiKey) {
     return NextResponse.json(
@@ -114,7 +116,7 @@ export async function POST(request: NextRequest) {
       ],
     });
 
-    const text = (interaction.output_text ?? "").trim();
+    const text = extractInteractionText(interaction);
     if (!text) {
       return NextResponse.json(
         { error: "No readable text found in this image." },
@@ -129,9 +131,12 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     const model = resolveGeminiModel(usingByok ? byokModel : null);
     const classified = classifyGeminiError(err, model);
+    const responseStatus = [400, 401, 403, 404, 429].includes(classified.status)
+      ? classified.status
+      : 502;
     return NextResponse.json(
       { error: classified.userMessage },
-      { status: classified.status === 401 || classified.status === 429 ? classified.status : 502, headers: NO_STORE_HEADERS }
+      { status: responseStatus, headers: NO_STORE_HEADERS }
     );
   }
 }

@@ -29,11 +29,13 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { extractDesignTokens } from "@/domain/design-tokens";
 import {
-  STORAGE_DRAFTS_KEY,
+  type DraftSaveContext,
   type SavedDraft,
+  captureDraftContext,
   clearDraftsCoordinated,
   createSavedDraftEntry,
   deleteDraftCoordinated,
+  isDraftStorageKey,
   readDraftsSnapshot,
   saveDraftCoordinated,
 } from "@/domain/draft-storage";
@@ -231,6 +233,7 @@ export function WorkspaceClient() {
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const auditGenerationRef = useRef(0);
   const auditAbortRef = useRef<AbortController | null>(null);
+  const draftUiGenRef = useRef(0);
   const rawTextRef = useRef(rawText);
 
   const updateRawText = (nextText: string) => {
@@ -322,14 +325,9 @@ export function WorkspaceClient() {
     };
     window.addEventListener("pointerdown", onPointerDown);
     const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_DRAFTS_KEY) {
-        try {
-          setSavedDrafts(
-            e.newValue ? (JSON.parse(e.newValue) as SavedDraft[]) : []
-          );
-        } catch {
-          // Ignore malformed cross-tab payload
-        }
+      if (isDraftStorageKey(e.key)) {
+        draftUiGenRef.current += 1;
+        setSavedDrafts(readDraftsSnapshot());
       }
     };
     window.addEventListener("storage", onStorage);
@@ -356,30 +354,44 @@ export function WorkspaceClient() {
   const persistDraft = (
     text: string,
     brief: CompiledBrief,
-    explicitSelectedIds?: Set<string>
+    explicitSelectedIds?: Set<string>,
+    contextOverride?: DraftSaveContext
   ) => {
     if (!preferences.autoSaveDrafts) return;
+    const uiGen = draftUiGenRef.current;
     const entry = createSavedDraftEntry(
       text,
       brief,
-      explicitSelectedIds ?? selectedQuestionIds
+      explicitSelectedIds ?? selectedQuestionIds,
+      undefined,
+      contextOverride
     );
     void saveDraftCoordinated(entry)
       .then((next) => {
-        setSavedDrafts(next);
+        if (uiGen === draftUiGenRef.current) {
+          setSavedDrafts(next);
+        }
       })
       .catch(() => {
-        // Handled safely inside draft-storage
+        if (uiGen === draftUiGenRef.current) {
+          setSavedDrafts(readDraftsSnapshot());
+        }
       });
   };
 
-  const deleteSavedDraft = (draftId: string) => {
-    void deleteDraftCoordinated(draftId)
+  const deleteSavedDraft = (draftId: string, draftRawText?: string) => {
+    const uiGen = ++draftUiGenRef.current;
+    void deleteDraftCoordinated(draftId, undefined, draftRawText)
       .then((next) => {
-        setSavedDrafts(next);
+        if (uiGen === draftUiGenRef.current) {
+          setSavedDrafts(next);
+        }
       })
       .catch(() => {
-        setSavedDrafts((prev) => prev.filter((d) => d.id !== draftId));
+        if (uiGen === draftUiGenRef.current) {
+          setSavedDrafts(readDraftsSnapshot());
+          setErrorMessage("Could not delete saved draft from browser storage.");
+        }
       });
   };
 
@@ -397,6 +409,7 @@ export function WorkspaceClient() {
     const controller = new AbortController();
     auditAbortRef.current = controller;
     const generation = ++auditGenerationRef.current;
+    const auditDraftContext = captureDraftContext(submittedText);
 
     setIsAnalyzing(true);
     setErrorMessage(null);
@@ -574,7 +587,12 @@ export function WorkspaceClient() {
       setIsEditingRaw(false);
       setActiveTab("audit");
       setMobilePane("audit");
-      persistDraft(submittedText, restoredBrief, defaultSelected);
+      persistDraft(
+        submittedText,
+        restoredBrief,
+        defaultSelected,
+        auditDraftContext
+      );
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -764,7 +782,7 @@ export function WorkspaceClient() {
                           <button
                             type="button"
                             aria-label={`Delete draft ${d.title}`}
-                            onClick={() => deleteSavedDraft(d.id)}
+                            onClick={() => deleteSavedDraft(d.id, d.rawText)}
                             className="mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface hover:text-[var(--ev-missing-ink)]"
                           >
                             <X className="h-3 w-3" strokeWidth={1.5} />
@@ -2225,11 +2243,27 @@ export function WorkspaceClient() {
         byokSettings={byokSettings}
         onSaveByok={saveByokSettings}
         savedDraftsCount={savedDrafts.length}
-        onClearDrafts={() => {
-          setSavedDrafts([]);
-          void clearDraftsCoordinated().catch(() => {
-            // Handled safely inside draft-storage
-          });
+        onClearDrafts={async () => {
+          // Abort & invalidate any in-flight audit so it cannot save a draft after clear
+          if (auditAbortRef.current) {
+            auditAbortRef.current.abort();
+            auditAbortRef.current = null;
+          }
+          auditGenerationRef.current += 1;
+          setIsAnalyzing(false);
+
+          const uiGen = ++draftUiGenRef.current;
+          try {
+            await clearDraftsCoordinated();
+            if (uiGen === draftUiGenRef.current) {
+              setSavedDrafts([]);
+            }
+          } catch (err) {
+            if (uiGen === draftUiGenRef.current) {
+              setSavedDrafts(readDraftsSnapshot());
+            }
+            throw err;
+          }
         }}
       />
 

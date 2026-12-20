@@ -189,7 +189,11 @@ function validateSharedPillars(rawPillars: unknown): PillarScore[] | null {
     });
   }
 
-  if (totalWeight > 100 || totalEarned > 100) {
+  if (
+    result.length !== PILLAR_KEYS.length ||
+    totalWeight !== 100 ||
+    totalEarned > 100
+  ) {
     return null;
   }
 

@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/TypeScript-Strict-111111?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript Strict" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-111111?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
   <img src="https://img.shields.io/badge/Zod-v4-111111?style=flat-square&logo=zod&logoColor=white" alt="Zod v4" />
-  <img src="https://img.shields.io/badge/Tests-57%2F57_Passing-166534?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-61%2F61_Passing-166534?style=flat-square" alt="Tests Passing" />
   <img src="https://img.shields.io/badge/Chrome_Extension-Manifest_V3-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Manifest V3 Extension" />
   <img src="https://img.shields.io/badge/Privacy-Zero_Retention-0F172A?style=flat-square" alt="Zero Server Retention" />
   <img src="https://img.shields.io/badge/Offline-Deterministic_Scanner-1E293B?style=flat-square" alt="Offline Deterministic Scanner" />
@@ -75,7 +75,7 @@ Every extracted claim passes through a deterministic quote-grounding gate. If a 
 | **Design Token Detection** | Ignores styling specs | Structural extractor for hex/RGB/HSL/OKLCH colors, arbitrary font families, and UI patterns with live inline swatches and `Aa` pills |
 | **Multi-Modal Input (`+` Menu)** | Plain textarea only | Zero-key browser Voice Dictation, Groq Whisper audio transcription, Gemini Vision screenshot OCR, and local `.zip`/`.txt`/`.md`/`.eml`/`.json` import |
 | **Inside Client Chats** | Constant tab switching | **Manifest V3 Side Panel Extension** for WhatsApp Web, Gmail, Slack, Upwork, and Fiverr with one-click `Grab Selection` and handoff |
-| **Provider Flexibility** | Hardcoded single API key | Free demo tier + **BYOK** (Gemini 3.5 Flash-Lite, Gemini 3.8 Flash, Gemini 4 Hydrogen, Groq LPU Strict JSON, OpenRouter ZDR) with zero key logging |
+| **Provider Flexibility** | Hardcoded single API key | Free demo tier + **BYOK** (Gemini Helium, Gemini 4 Hydrogen/Neon/Carbon, Gemini 3.8 Flash, Gemini 3.5 Flash-Lite, Groq LPU Strict JSON, OpenRouter ZDR) with zero key logging |
 
 ---
 
@@ -162,7 +162,7 @@ Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **
 | **Typography** | `Instrument Serif` (hero display), `Plus Jakarta Sans` (UI & headings), `JetBrains Mono` (offsets, receipts, scores) |
 | **Validation & AI** | Zod v4 (`z.toJSONSchema()`), `@google/genai` v3 Interactions API (`gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`), Groq (`openai/gpt-oss-120b` strict JSON, `qwen/qwen3.8-27b`, `whisper-large-v3-turbo`), OpenRouter |
 | **Rate Limiting & Archives** | Upstash Redis (`@upstash/ratelimit`, `@upstash/redis`) with bounded in-memory fallback, `jszip` |
-| **Testing & Quality** | Vitest 5 (`57/57` tests across 7 suites), ESLint 9, `tsc --noEmit` |
+| **Testing & Quality** | Vitest 5 (`61/61` tests across 8 suites), ESLint 9, `tsc --noEmit` |
 | **SEO / GEO / AEO** | Canonical domain `https://briefready.zekoylabs.cv`, `public/llms.txt`, AI-crawler-aware `robots.ts`, `sitemap.xml`, `@graph` JSON-LD (`Organization`, `WebSite`, `SoftwareApplication`, `HowTo`, `FAQPage`), OpenGraph `og-image.jpg` |
 
 ---
@@ -221,7 +221,7 @@ BriefReady/
 │   │   └── app-url.ts           # Canonical production URL resolver
 │   ├── server/                  # Provider adapters (Gemini, Groq, OpenRouter), rate-limit
 │   └── proxy.ts                 # Next.js 16 per-request CSP nonce proxy
-└── tests/                       # 7 Vitest suites (57 tests)
+└── tests/                       # 8 Vitest suites (61 tests)
 ```
 
 ---

@@ -3,19 +3,60 @@ import {
   ALLOWED_GEMINI_MODELS,
   DEFAULT_GEMINI_MODEL,
   classifyGeminiError,
+  extractInteractionText,
   resolveGeminiModel,
   sanitizeApiKey,
 } from "@/server/providers/gemini";
 
+const EXPECTED_GEMINI_MODELS = [
+  "gemini-helium",
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gemini-4-carbon",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+] as const;
+
 describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
-  it("defaults to gemini-helium and resolves all allowed Gemini 4 and 3 models", () => {
+  it("defaults to gemini-helium and resolves every expected Gemini 4 and 3 model", () => {
     expect(DEFAULT_GEMINI_MODEL).toBe("gemini-helium");
     expect(resolveGeminiModel(undefined)).toBe("gemini-helium");
     expect(resolveGeminiModel("unknown-model")).toBe("gemini-helium");
 
-    for (const model of ALLOWED_GEMINI_MODELS) {
+    // Independently verify ALLOWED_GEMINI_MODELS contains the full expected set
+    expect([...ALLOWED_GEMINI_MODELS]).toEqual([...EXPECTED_GEMINI_MODELS]);
+
+    for (const model of EXPECTED_GEMINI_MODELS) {
       expect(resolveGeminiModel(model)).toBe(model);
     }
+  });
+
+  it("extracts text from output_text, outputs, and model_output steps", () => {
+    expect(
+      extractInteractionText({ output_text: "  Hello from output_text  " })
+    ).toBe("Hello from output_text");
+
+    expect(
+      extractInteractionText({
+        outputs: [
+          { type: "text", text: "Line 1\n" },
+          { type: "text", text: "Line 2" },
+        ],
+      })
+    ).toBe("Line 1\nLine 2");
+
+    expect(
+      extractInteractionText({
+        steps: [
+          {
+            type: "model_output",
+            content: [{ type: "text", text: "Extracted OCR text from step" }],
+          },
+        ],
+      })
+    ).toBe("Extracted OCR text from step");
+
+    expect(extractInteractionText({})).toBe("");
   });
 
   it("sanitizes pasted API keys with stray whitespace or surrounding quotes", () => {
@@ -32,6 +73,7 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
       }),
       "gemini-helium"
     );
+    expect(badKey400.status).toBe(400);
     expect(badKey400.kind).toBe("auth");
     expect(badKey400.userMessage).toContain("Invalid or unauthorized Gemini API key");
 
