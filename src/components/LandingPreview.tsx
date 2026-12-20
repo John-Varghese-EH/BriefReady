@@ -68,40 +68,6 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
     setMobileMessageExpanded(false);
   };
 
-  const renderHighlightedSource = () => {
-    const text = compiled.sourceText;
-    const spans = compiled.lexicalMatches.slice(0, 7);
-    const nodes: React.ReactNode[] = [];
-    let cursor = 0;
-
-    for (const span of spans) {
-      if (span.start > cursor) {
-        nodes.push(
-          <span key={`p-${cursor}`}>{text.slice(cursor, span.start)}</span>
-        );
-      }
-      const isFocused =
-        focusedQuoteSpan &&
-        focusedQuoteSpan.start === span.start &&
-        focusedQuoteSpan.end === span.end;
-      nodes.push(
-        <span
-          key={span.id}
-          className={`mx-[1px] rounded-[5px] bg-[var(--ev-unclear-bg)] px-1.5 py-[2px] text-[var(--ev-unclear-ink)] ring-1 ring-inset ring-[var(--ev-unclear-border)] [box-decoration-break:clone] ${
-            isFocused ? "animate-quote-pulse ring-2 ring-ink" : ""
-          }`}
-        >
-          {text.slice(span.start, span.end)}
-        </span>
-      );
-      cursor = span.end;
-    }
-    if (cursor < text.length) {
-      nodes.push(<span key="p-end">{text.slice(cursor)}</span>);
-    }
-    return nodes;
-  };
-
   const highlightSpans = useMemo<PreviewSpan[]>(() => {
     const text = compiled.sourceText;
     const baseCandidates: PreviewSpan[] = [];
@@ -275,6 +241,89 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
     result.sort((a, b) => a.start - b.start);
     return result;
   }, [compiled, piiPreviewEnabled]);
+
+  const renderHighlightedSource = () => {
+    const text = compiled.sourceText;
+    const nodes: React.ReactNode[] = [];
+    let cursor = 0;
+
+    for (const span of highlightSpans) {
+      if (span.start > cursor) {
+        nodes.push(
+          <span key={`p-${cursor}`}>{text.slice(cursor, span.start)}</span>
+        );
+      }
+      const isFocused =
+        focusedQuoteSpan &&
+        span.start < focusedQuoteSpan.end &&
+        span.end > focusedQuoteSpan.start;
+      const focusClass = isFocused ? "animate-quote-pulse ring-2 ring-ink" : "";
+
+      if (span.kind === "pii") {
+        nodes.push(
+          <span
+            key={span.id}
+            title={span.tooltip}
+            className={`mx-[1px] inline-flex items-center gap-1 rounded-md border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-1.5 py-[2px] align-baseline font-mono text-[11px] leading-none text-[#1D4ED8] [box-decoration-break:clone] dark:border-[#60A5FA]/35 dark:bg-[#3B82F6]/20 dark:text-[#93C5FD] ${focusClass}`}
+          >
+            <Lock className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
+            {text.slice(span.start, span.end)}
+          </span>
+        );
+      } else if (span.kind === "color" && span.colorHex) {
+        nodes.push(
+          <span
+            key={span.id}
+            title={span.tooltip}
+            className={`mx-[1px] inline-flex items-center gap-1 rounded-md border border-strong bg-subtle px-1.5 py-[2px] align-baseline font-mono text-[11px] leading-none text-ink [box-decoration-break:clone] ${focusClass}`}
+          >
+            <span
+              aria-hidden="true"
+              className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px] border border-black/15 dark:border-white/25"
+              style={{ backgroundColor: span.colorHex }}
+            />
+            {text.slice(span.start, span.end)}
+          </span>
+        );
+      } else if (span.kind === "font") {
+        nodes.push(
+          <span
+            key={span.id}
+            title={span.tooltip}
+            className={`mx-[1px] inline-flex items-center gap-1 rounded-md border border-strong bg-subtle px-1.5 py-[2px] align-baseline font-mono text-[11px] leading-none text-ink [box-decoration-break:clone] ${focusClass}`}
+          >
+            <Type className="h-2.5 w-2.5 shrink-0 text-ink-secondary" strokeWidth={1.75} />
+            {text.slice(span.start, span.end)}
+          </span>
+        );
+      } else if (span.kind === "budget" || span.kind === "confirmed") {
+        nodes.push(
+          <span
+            key={span.id}
+            title={span.tooltip}
+            className={`mx-[1px] rounded-md bg-[var(--ev-confirmed-bg)] px-1.5 py-[2px] text-[var(--ev-confirmed-ink)] ring-1 ring-inset ring-[var(--ev-confirmed-border)] [box-decoration-break:clone] ${focusClass}`}
+          >
+            {text.slice(span.start, span.end)}
+          </span>
+        );
+      } else {
+        nodes.push(
+          <span
+            key={span.id}
+            title={span.tooltip}
+            className={`mx-[1px] rounded-md bg-[var(--ev-unclear-bg)] px-1.5 py-[2px] text-[var(--ev-unclear-ink)] ring-1 ring-inset ring-[var(--ev-unclear-border)] [box-decoration-break:clone] ${focusClass}`}
+          >
+            {text.slice(span.start, span.end)}
+          </span>
+        );
+      }
+      cursor = span.end;
+    }
+    if (cursor < text.length) {
+      nodes.push(<span key="p-end">{text.slice(cursor)}</span>);
+    }
+    return nodes;
+  };
 
   const content = (
     <>
@@ -526,7 +575,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
                   </span>
                 )}
               </div>
-              <p className="mt-4 text-sm leading-[2] text-ink">
+              <p className="mt-4 whitespace-pre-wrap text-sm leading-[2] text-ink">
                 {renderHighlightedSource()}
               </p>
             </div>

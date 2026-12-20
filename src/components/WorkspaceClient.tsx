@@ -1471,7 +1471,7 @@ export function WorkspaceClient() {
 
                     <Tabs.Content
                       value="audit"
-                      className="space-y-2.5 p-3.5 pb-4 sm:space-y-3 sm:p-5 lg:pb-5"
+                      className="flex-1 space-y-2.5 p-3.5 pb-28 sm:space-y-3 sm:p-5 lg:pb-6"
                     >
                       {(() => {
                         const filteredAuditItems = compiledBrief.items.filter(
@@ -1593,7 +1593,7 @@ export function WorkspaceClient() {
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="brief" className="space-y-4 p-3.5 pb-4 sm:space-y-5 sm:p-5 lg:pb-5">
+                    <Tabs.Content value="brief" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
                       <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
                         <p className="max-w-lg text-xs text-ink-secondary">
                           Unresolved items stay locked as{" "}
@@ -2016,7 +2016,7 @@ export function WorkspaceClient() {
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="export" className="space-y-4 p-3.5 pb-4 sm:space-y-5 sm:p-5 lg:pb-5">
+                    <Tabs.Content value="export" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
                       {(() => {
                         const exportOptions = getExportOptions(
                           compiledBrief,
