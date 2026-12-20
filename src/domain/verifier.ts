@@ -498,7 +498,7 @@ export function buildOfflineDeterministicBrief(
     );
     const localClause = `${clauseBefore}${deliverableMatch[0]}${clauseAfter}`;
     const afterRe = new RegExp(
-      `${escapedDeliverable}\\s+(?:with|of|having|including|featuring|containing)?\\s*(?:about|around|roughly)?\\s*(\\d+\\s+(?:pages?|screens?|views?))\\b`,
+      `${escapedDeliverable}\\s+(?:with|of|having|including|featuring|containing)?\\s*(?:exactly|just|only|a\\s+total\\s+of|total\\s+of|at\\s+least|up\\s+to|minimum(?:\\s+of)?|max(?:imum)?(?:\\s+of)?|about|around|roughly|nearly)?\\s*(\\d+\\s+(?:pages?|screens?|views?))\\b`,
       "i"
     );
     const afterMatch = afterRe.exec(localClause);
@@ -506,7 +506,7 @@ export function buildOfflineDeterministicBrief(
       return [afterMatch[1]] as unknown as RegExpExecArray;
     }
     const beforeRe = new RegExp(
-      `\\b(\\d+\\s+(?:pages?|screens?|views?))\\s+${escapedDeliverable}`,
+      `\\b(?:(?:exactly|just|only|about|around|roughly)\\s+)?(\\d+\\s+(?:pages?|screens?|views?))\\s+${escapedDeliverable}`,
       "i"
     );
     const beforeMatch = beforeRe.exec(localClause);

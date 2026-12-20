@@ -4,6 +4,7 @@ import { Redis } from "@upstash/redis";
 
 const limiters = new Map<string, Ratelimit>();
 let warnedMissingRedis = false;
+let warnedUntrustedIp = false;
 
 interface MemoryBucket {
   timestamps: number[];
@@ -110,14 +111,15 @@ function getRuntimeTrustConfig(): ClientIpTrustConfig {
 }
 
 /**
- * Extracts client IP ONLY from headers guaranteed to be overwritten by the active
- * deployment ingress or explicitly configured trusted proxy. Unverified forwarding
- * headers and unconfigured x-real-ip are ignored to prevent rate-limit evasion.
+ * Resolves a verified client IP ONLY from headers guaranteed to be overwritten
+ * by the active deployment ingress or explicitly configured trusted proxy.
+ * Returns null when no trusted client IP is available so unrelated visitors
+ * are never collapsed into one shared "anonymous" quota.
  */
-export function extractClientIp(
+export function resolveTrustedClientIp(
   headers: Headers,
   config: ClientIpTrustConfig = getRuntimeTrustConfig()
-): string {
+): string | null {
   // 1. Explicitly configured single trusted header (e.g. Nginx x-real-ip)
   if (config.trustedHeader) {
     const raw = headers.get(config.trustedHeader);
@@ -156,8 +158,14 @@ export function extractClientIp(
     }
   }
 
-  // Never trust arbitrary client-supplied x-real-ip or platform headers on direct paths
-  return "anonymous";
+  return null;
+}
+
+export function extractClientIp(
+  headers: Headers,
+  config: ClientIpTrustConfig = getRuntimeTrustConfig()
+): string {
+  return resolveTrustedClientIp(headers, config) ?? "anonymous";
 }
 
 export async function checkEndpointRateLimit(
@@ -165,17 +173,30 @@ export async function checkEndpointRateLimit(
   scope: string,
   maxRequests = 10,
   windowMs = 60_000,
-  options?: { failClosedOnRedisError?: boolean }
+  options?: { failClosedOnRedisError?: boolean; trustConfig?: ClientIpTrustConfig }
 ): Promise<{
   allowed: boolean;
   remaining: number;
   resetMs: number;
 }> {
-  if (process.env.NODE_ENV === "test") {
+  if (process.env.NODE_ENV === "test" && !options?.trustConfig) {
     return { allowed: true, remaining: maxRequests, resetMs: 0 };
   }
 
-  const ip = extractClientIp(headers);
+  const ip = resolveTrustedClientIp(headers, options?.trustConfig);
+  if (!ip) {
+    if (process.env.REQUIRE_TRUSTED_CLIENT_IP === "true") {
+      return { allowed: false, remaining: 0, resetMs: windowMs };
+    }
+    if (!warnedUntrustedIp && process.env.NODE_ENV !== "test") {
+      warnedUntrustedIp = true;
+      console.warn(
+        "[BriefReady] No trusted ingress IP configured; skipping shared per-IP rate limit so visitors do not collide on a single bucket. Configure TRUST_PROXY=true or TRUSTED_PROXY_HEADER behind a reverse proxy."
+      );
+    }
+    return { allowed: true, remaining: maxRequests, resetMs: 0 };
+  }
+
   const instance = getRedisLimiter(scope, maxRequests, windowMs);
 
   if (!instance) {

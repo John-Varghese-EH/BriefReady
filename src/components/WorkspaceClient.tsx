@@ -28,6 +28,15 @@ import { motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { extractDesignTokens } from "@/domain/design-tokens";
+import {
+  STORAGE_DRAFTS_KEY,
+  type SavedDraft,
+  clearDraftsCoordinated,
+  createSavedDraftEntry,
+  deleteDraftCoordinated,
+  readDraftsSnapshot,
+  saveDraftCoordinated,
+} from "@/domain/draft-storage";
 import { assessCommercialRisk } from "@/domain/estimator";
 import {
   formatEditableBriefAndChecklist,
@@ -83,32 +92,7 @@ import { GlassSegmented } from "./liquikit/glass";
 import { Meter } from "./liquikit/meter";
 import { XRaySourcePane } from "./XRaySourcePane";
 
-const STORAGE_DRAFTS_KEY = "briefready:drafts:v1";
 const STORAGE_BYOK_KEY = "briefready:byok:v1";
-
-interface SavedDraft {
-  id: string;
-  title: string;
-  updatedAt: string;
-  updatedAtMs?: number;
-  rawText: string;
-  brief: CompiledBrief;
-  selectedQuestionIds?: string[];
-}
-
-function withDraftStorageLock(fn: () => void): void {
-  if (
-    typeof navigator !== "undefined" &&
-    "locks" in navigator &&
-    typeof navigator.locks?.request === "function"
-  ) {
-    void navigator.locks.request("briefready:drafts:v1", () => {
-      fn();
-    });
-    return;
-  }
-  fn();
-}
 
 function deriveDefaultSelectedQuestionIds(brief: CompiledBrief): Set<string> {
   const resolvedPillars = new Set(
@@ -126,26 +110,6 @@ function deriveDefaultSelectedQuestionIds(brief: CompiledBrief): Set<string> {
       )
       .map((q) => q.id)
   );
-}
-
-function createSavedDraft(
-  text: string,
-  brief: CompiledBrief,
-  selectedIds?: Set<string>
-): SavedDraft {
-  const now = Date.now();
-  return {
-    id: `${now}`,
-    title: brief.projectTitle,
-    updatedAt: new Date(now).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    }),
-    updatedAtMs: now,
-    rawText: text,
-    brief,
-    selectedQuestionIds: selectedIds ? Array.from(selectedIds) : undefined,
-  };
 }
 
 const DEFAULT_BYOK: ByokSettings = {
@@ -267,6 +231,19 @@ export function WorkspaceClient() {
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const auditGenerationRef = useRef(0);
   const auditAbortRef = useRef<AbortController | null>(null);
+  const rawTextRef = useRef(rawText);
+
+  const updateRawText = (nextText: string) => {
+    rawTextRef.current = nextText;
+    // Invalidate & abort any in-flight audit so stale results can never overwrite edited source text
+    if (auditAbortRef.current) {
+      auditAbortRef.current.abort();
+      auditAbortRef.current = null;
+    }
+    auditGenerationRef.current += 1;
+    setIsAnalyzing(false);
+    setRawText(nextText);
+  };
 
   useEffect(() => {
     let active = true;
@@ -283,13 +260,11 @@ export function WorkspaceClient() {
             setByokSettings(parsed);
           }
         }
-        const draftsRaw = localStorage.getItem(STORAGE_DRAFTS_KEY);
-        if (draftsRaw) {
-          setSavedDrafts(JSON.parse(draftsRaw) as SavedDraft[]);
-        }
+        setSavedDrafts(readDraftsSnapshot());
         const hash = window.location.hash;
         const sharedBrief = parseShareHash(hash);
         if (sharedBrief) {
+          rawTextRef.current = sharedBrief.sourceText;
           setRawText(sharedBrief.sourceText);
           setCompiledBrief(sharedBrief);
           setSelectedQuestionIds(deriveDefaultSelectedQuestionIds(sharedBrief));
@@ -298,6 +273,7 @@ export function WorkspaceClient() {
         } else {
           const importedText = parseImportHash(hash);
           if (importedText) {
+            rawTextRef.current = importedText;
             setRawText(importedText);
             setIsEditingRaw(true);
             setMobilePane("source");
@@ -307,6 +283,7 @@ export function WorkspaceClient() {
             if (sampleParam) {
               const found = SAMPLE_BRIEFS.find((s) => s.id === sampleParam);
               if (found) {
+                rawTextRef.current = found.text;
                 setRawText(found.text);
               }
             }
@@ -382,53 +359,28 @@ export function WorkspaceClient() {
     explicitSelectedIds?: Set<string>
   ) => {
     if (!preferences.autoSaveDrafts) return;
-    const entry = createSavedDraft(
+    const entry = createSavedDraftEntry(
       text,
       brief,
       explicitSelectedIds ?? selectedQuestionIds
     );
-    withDraftStorageLock(() => {
-      try {
-        const latestRaw = localStorage.getItem(STORAGE_DRAFTS_KEY);
-        const latestStored: SavedDraft[] = latestRaw
-          ? (JSON.parse(latestRaw) as SavedDraft[])
-          : [];
-        const mergedByText = new Map<string, SavedDraft>();
-        for (const item of latestStored) {
-          mergedByText.set(item.rawText, item);
-        }
-        const existing = mergedByText.get(text);
-        if (
-          !existing ||
-          (entry.updatedAtMs ?? 0) >= (existing.updatedAtMs ?? 0)
-        ) {
-          mergedByText.set(text, entry);
-        }
-        const next = Array.from(mergedByText.values())
-          .sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0))
-          .slice(0, 8);
+    void saveDraftCoordinated(entry)
+      .then((next) => {
         setSavedDrafts(next);
-        localStorage.setItem(STORAGE_DRAFTS_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage quota errors
-      }
-    });
+      })
+      .catch(() => {
+        // Handled safely inside draft-storage
+      });
   };
 
   const deleteSavedDraft = (draftId: string) => {
-    withDraftStorageLock(() => {
-      try {
-        const latestRaw = localStorage.getItem(STORAGE_DRAFTS_KEY);
-        const latestStored: SavedDraft[] = latestRaw
-          ? (JSON.parse(latestRaw) as SavedDraft[])
-          : [];
-        const next = latestStored.filter((d) => d.id !== draftId);
+    void deleteDraftCoordinated(draftId)
+      .then((next) => {
         setSavedDrafts(next);
-        localStorage.setItem(STORAGE_DRAFTS_KEY, JSON.stringify(next));
-      } catch {
+      })
+      .catch(() => {
         setSavedDrafts((prev) => prev.filter((d) => d.id !== draftId));
-      }
-    });
+      });
   };
 
   const detectedDesignTokens = useMemo(
@@ -609,7 +561,12 @@ export function WorkspaceClient() {
             }
           : enrichedServerBrief;
 
-      if (generation !== auditGenerationRef.current) return;
+      if (
+        generation !== auditGenerationRef.current ||
+        rawTextRef.current !== submittedText
+      ) {
+        return;
+      }
 
       const defaultSelected = deriveDefaultSelectedQuestionIds(restoredBrief);
       setCompiledBrief(restoredBrief);
@@ -788,7 +745,7 @@ export function WorkspaceClient() {
                             type="button"
                             onClick={() => {
                               setDraftsMenuOpen(false);
-                              setRawText(d.rawText);
+                              updateRawText(d.rawText);
                               setCompiledBrief(d.brief);
                               setSelectedQuestionIds(
                                 d.selectedQuestionIds
@@ -893,7 +850,7 @@ export function WorkspaceClient() {
                             type="button"
                             onClick={() => {
                               setMoreMenuOpen(false);
-                              setRawText(d.rawText);
+                              updateRawText(d.rawText);
                               setCompiledBrief(d.brief);
                               setSelectedQuestionIds(
                                 d.selectedQuestionIds
@@ -961,7 +918,7 @@ export function WorkspaceClient() {
                       type="button"
                       onClick={() => {
                         setMoreMenuOpen(false);
-                        setRawText("");
+                        updateRawText("");
                         setCompiledBrief(null);
                         setIsEditingRaw(true);
                       }}
@@ -987,7 +944,7 @@ export function WorkspaceClient() {
             <XRaySourcePane
               rawText={rawText}
               onChangeText={(nextText) => {
-                setRawText(nextText);
+                updateRawText(nextText);
                 if (!nextText) {
                   setCompiledBrief(null);
                   setErrorMessage(null);
@@ -2270,11 +2227,9 @@ export function WorkspaceClient() {
         savedDraftsCount={savedDrafts.length}
         onClearDrafts={() => {
           setSavedDrafts([]);
-          try {
-            localStorage.removeItem(STORAGE_DRAFTS_KEY);
-          } catch {
-            // Ignore
-          }
+          void clearDraftsCoordinated().catch(() => {
+            // Handled safely inside draft-storage
+          });
         }}
       />
 
@@ -2282,7 +2237,7 @@ export function WorkspaceClient() {
         open={importOpen}
         onOpenChange={setImportOpen}
         onImportText={(imported) => {
-          setRawText(imported);
+          updateRawText(imported);
           setCompiledBrief(null);
           setIsEditingRaw(true);
         }}
