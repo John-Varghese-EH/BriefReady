@@ -160,7 +160,7 @@ Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **
 | **Framework** | Next.js 16 (App Router, Turbopack), React 19, TypeScript (strict mode) |
 | **Styling** | Tailwind CSS v4, responsive Light/Dark themes |
 | **Typography** | `Instrument Serif` (hero display), `Plus Jakarta Sans` (UI & headings), `JetBrains Mono` (offsets, receipts, scores) |
-| **Validation & AI** | Zod v4 (`z.toJSONSchema()`), `@google/genai` (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-4-hydrogen`), Groq (`openai/gpt-oss-120b` strict JSON, `qwen/qwen3.8-27b`, `whisper-large-v3-turbo`), OpenRouter |
+| **Validation & AI** | Zod v4 (`z.toJSONSchema()`), `@google/genai` v3 Interactions API (`gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`), Groq (`openai/gpt-oss-120b` strict JSON, `qwen/qwen3.8-27b`, `whisper-large-v3-turbo`), OpenRouter |
 | **Rate Limiting & Archives** | Upstash Redis (`@upstash/ratelimit`, `@upstash/redis`) with bounded in-memory fallback, `jszip` |
 | **Testing & Quality** | Vitest 5 (`56/56` tests across 7 suites), ESLint 9, `tsc --noEmit` |
 | **SEO / GEO / AEO** | Canonical domain `https://briefready.zekoylabs.cv`, `public/llms.txt`, AI-crawler-aware `robots.ts`, `sitemap.xml`, `@graph` JSON-LD (`Organization`, `WebSite`, `SoftwareApplication`, `HowTo`, `FAQPage`), OpenGraph `og-image.jpg` |

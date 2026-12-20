@@ -151,7 +151,7 @@ function createSavedDraft(
 const DEFAULT_BYOK: ByokSettings = {
   mode: "demo",
   apiKey: "",
-  model: "gemini-3.5-flash-lite",
+  model: "gemini-helium",
   persistInBrowser: false,
 };
 

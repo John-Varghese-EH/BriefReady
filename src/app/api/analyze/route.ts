@@ -6,7 +6,10 @@ import {
 } from "@/domain/verifier";
 import { scanAmbiguities } from "@/domain/scanner";
 import { checkFreeTierRateLimit } from "@/server/rate-limit";
-import { runGeminiExtraction } from "@/server/providers/gemini";
+import {
+  DEFAULT_GEMINI_MODEL,
+  runGeminiExtraction,
+} from "@/server/providers/gemini";
 import { runGroqExtraction } from "@/server/providers/groq";
 import { runOpenRouterExtraction } from "@/server/providers/openrouter";
 import { ProviderError, parseProviderId } from "@/server/providers/types";
@@ -81,7 +84,7 @@ export async function POST(request: NextRequest) {
       const result = await runGeminiExtraction(
         clientMessage,
         serverKey,
-        "gemini-3.5-flash-lite",
+        DEFAULT_GEMINI_MODEL,
         scopeProfile
       );
       const compiled = compileHybridBrief({
