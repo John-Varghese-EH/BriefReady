@@ -194,6 +194,7 @@ export function WorkspaceClient() {
   const [auditFilter, setAuditFilter] = useState<
     "all" | "confirmed" | "unclear" | "missing"
   >("all");
+  const [contradictionsExpanded, setContradictionsExpanded] = useState(false);
   const [customQuestionText, setCustomQuestionText] = useState("");
   const [customQuestionPriority, setCustomQuestionPriority] = useState<
     "P0" | "P1"
@@ -414,6 +415,7 @@ export function WorkspaceClient() {
 
     setIsAnalyzing(true);
     setErrorMessage(null);
+    setContradictionsExpanded(false);
     setLoadingStep(1);
 
     const stepTimer1 = setTimeout(() => {
@@ -998,7 +1000,7 @@ export function WorkspaceClient() {
           >
             <section
               aria-label="Audit and Compiled Brief"
-              className="flex h-full min-h-0 flex-col overflow-hidden rounded-[22px] border border-hairline bg-surface squircle-card"
+              className="flex h-full min-h-0 flex-col overflow-clip rounded-[22px] border border-hairline bg-surface squircle-card"
             >
               {isAnalyzing ? (
                 <div className="flex-1 overflow-y-auto p-5 pb-28 sm:p-6 lg:pb-6">
@@ -1101,7 +1103,7 @@ export function WorkspaceClient() {
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                  className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden"
+                  className="relative flex h-full min-h-0 flex-1 flex-col overflow-y-auto"
                 >
                   <div className="shrink-0 border-b border-hairline p-3.5 sm:p-5">
                     {compiledBrief.mode === "offline_deterministic" &&
@@ -1250,51 +1252,94 @@ export function WorkspaceClient() {
                     })()}
 
                     {compiledBrief.contradictions.length > 0 && (
-                      <div className="mt-4 space-y-2">
-                        {compiledBrief.contradictions.map((c) => (
-                          <div
-                            key={c.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-3.5 py-2.5 text-xs text-[var(--ev-missing-ink)]"
+                      <div className="mt-3 space-y-2">
+                        {compiledBrief.contradictions.length >= 2 && (
+                          <button
+                            type="button"
+                            aria-expanded={contradictionsExpanded}
+                            onClick={() =>
+                              setContradictionsExpanded((prev) => !prev)
+                            }
+                            className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-3.5 py-2 text-left text-xs text-[var(--ev-missing-ink)] transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
-                            <div className="flex items-start gap-2">
+                            <span className="flex items-center gap-2 font-medium">
                               <ShieldAlert
-                                className="mt-0.5 h-4 w-4 shrink-0"
+                                className="h-4 w-4 shrink-0"
                                 strokeWidth={1.5}
                               />
-                              <div>
-                                <span className="font-semibold">{c.title}:</span>{" "}
-                                {c.description}{" "}
-                                <span className="font-mono text-[11px]">
-                                  (
-                                  {c.spanA.end > c.spanA.start ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => jumpToQuote(`contra-${c.id}-a`)}
-                                      className="underline decoration-dotted underline-offset-2 hover:opacity-80"
-                                    >
-                                      &ldquo;{c.quoteA}&rdquo;
-                                    </button>
-                                  ) : (
-                                    <span>&ldquo;{c.quoteA}&rdquo;</span>
-                                  )}{" "}
-                                  vs{" "}
-                                  {c.spanB.end > c.spanB.start ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => jumpToQuote(`contra-${c.id}-b`)}
-                                      className="underline decoration-dotted underline-offset-2 hover:opacity-80"
-                                    >
-                                      &ldquo;{c.quoteB}&rdquo;
-                                    </button>
-                                  ) : (
-                                    <span>&ldquo;{c.quoteB}&rdquo;</span>
-                                  )}
-                                  )
-                                </span>
+                              <span>
+                                {compiledBrief.contradictions.length} scope contradictions detected
+                              </span>
+                            </span>
+                            <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] font-semibold">
+                              <span>
+                                {contradictionsExpanded ? "Collapse" : "Expand"}
+                              </span>
+                              <ChevronDown
+                                className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                                  contradictionsExpanded ? "rotate-180" : ""
+                                }`}
+                                strokeWidth={1.75}
+                              />
+                            </span>
+                          </button>
+                        )}
+
+                        {(compiledBrief.contradictions.length === 1 ||
+                          contradictionsExpanded) && (
+                          <div className="space-y-2">
+                            {compiledBrief.contradictions.map((c) => (
+                              <div
+                                key={c.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-3.5 py-2.5 text-xs text-[var(--ev-missing-ink)]"
+                              >
+                                <div className="flex items-start gap-2">
+                                  <ShieldAlert
+                                    className="mt-0.5 h-4 w-4 shrink-0"
+                                    strokeWidth={1.5}
+                                  />
+                                  <div>
+                                    <span className="font-semibold">
+                                      {c.title}:
+                                    </span>{" "}
+                                    {c.description}{" "}
+                                    <span className="font-mono text-[11px]">
+                                      (
+                                      {c.spanA.end > c.spanA.start ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            jumpToQuote(`contra-${c.id}-a`)
+                                          }
+                                          className="underline decoration-dotted underline-offset-2 hover:opacity-80"
+                                        >
+                                          &ldquo;{c.quoteA}&rdquo;
+                                        </button>
+                                      ) : (
+                                        <span>&ldquo;{c.quoteA}&rdquo;</span>
+                                      )}{" "}
+                                      vs{" "}
+                                      {c.spanB.end > c.spanB.start ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            jumpToQuote(`contra-${c.id}-b`)
+                                          }
+                                          className="underline decoration-dotted underline-offset-2 hover:opacity-80"
+                                        >
+                                          &ldquo;{c.quoteB}&rdquo;
+                                        </button>
+                                      ) : (
+                                        <span>&ldquo;{c.quoteB}&rdquo;</span>
+                                      )}
+                                      )
+                                    </span>
+                                  </div>
+                                </div>
                               </div>
-                            </div>
+                            ))}
                           </div>
-                        ))}
+                        )}
                       </div>
                     )}
                   </div>
@@ -1302,44 +1347,52 @@ export function WorkspaceClient() {
                   <Tabs.Root
                     value={activeTab}
                     onValueChange={setActiveTab}
-                    className="flex flex-col lg:min-h-0 lg:flex-1"
+                    className="flex flex-col"
                   >
-                    <div className="no-print no-scrollbar shrink-0 overflow-x-auto overflow-y-hidden border-b border-hairline bg-subtle/50 px-3 py-2 sm:px-5 sm:py-2.5">
-                      <GlassSegmented
-                        aria-label="Brief workspace sections"
-                        value={activeTab}
-                        onValueChange={setActiveTab}
-                        height={34}
-                        options={[
-                          { value: "audit", label: "Scope Audit" },
-                          { value: "brief", label: "Editable Brief" },
-                          {
-                            value: "export",
-                            label: `Questions (${compiledBrief.questions.length})`,
-                          },
-                        ]}
-                      />
-                    </div>
-
-                    <Tabs.Content value="audit" className="space-y-2.5 p-3.5 sm:space-y-3 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-                      <div className="no-print no-scrollbar flex max-w-full items-center justify-between gap-2 overflow-x-auto pb-1">
+                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface/95 px-3 py-3 backdrop-blur-md sm:px-5">
+                      <div className="no-scrollbar overflow-x-auto">
                         <GlassSegmented
-                          aria-label="Filter scope audit items"
-                          value={auditFilter}
-                          onValueChange={(v) =>
-                            setAuditFilter(
-                              v as "all" | "confirmed" | "unclear" | "missing"
-                            )
-                          }
-                          height={30}
+                          aria-label="Brief workspace sections"
+                          value={activeTab}
+                          onValueChange={setActiveTab}
+                          height={34}
                           options={[
-                            { value: "all", label: "All" },
-                            { value: "confirmed", label: "Confirmed" },
-                            { value: "unclear", label: "Unclear" },
-                            { value: "missing", label: "Missing" },
+                            { value: "audit", label: "Scope Audit" },
+                            { value: "brief", label: "Editable Brief" },
+                            {
+                              value: "export",
+                              label: `Questions (${compiledBrief.questions.length})`,
+                            },
                           ]}
                         />
                       </div>
+
+                      {activeTab === "audit" && (
+                        <div className="no-scrollbar mt-2.5 overflow-x-auto">
+                          <GlassSegmented
+                            aria-label="Filter scope audit items"
+                            value={auditFilter}
+                            onValueChange={(v) =>
+                              setAuditFilter(
+                                v as "all" | "confirmed" | "unclear" | "missing"
+                              )
+                            }
+                            height={30}
+                            options={[
+                              { value: "all", label: "All" },
+                              { value: "confirmed", label: "Confirmed" },
+                              { value: "unclear", label: "Unclear" },
+                              { value: "missing", label: "Missing" },
+                            ]}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <Tabs.Content
+                      value="audit"
+                      className="space-y-2.5 p-3.5 pb-28 sm:space-y-3 sm:p-5 lg:pb-5"
+                    >
 
                       {compiledBrief.items
                         .filter((item) => {
@@ -1440,7 +1493,7 @@ export function WorkspaceClient() {
                       ))}
                     </Tabs.Content>
 
-                    <Tabs.Content value="brief" className="space-y-4 p-3.5 sm:space-y-5 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+                    <Tabs.Content value="brief" className="space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-5">
                       <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
                         <p className="max-w-lg text-xs text-ink-secondary">
                           Unresolved items stay locked as{" "}
@@ -1863,7 +1916,7 @@ export function WorkspaceClient() {
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="export" className="space-y-4 p-3.5 sm:space-y-5 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+                    <Tabs.Content value="export" className="space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-5">
                       {(() => {
                         const exportOptions = getExportOptions(
                           compiledBrief,
