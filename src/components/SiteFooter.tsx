@@ -5,13 +5,14 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandMark } from "./BrandMark";
 import { ThemeSwitcher } from "./ThemeSwitcher";
+import { WorkspaceLink } from "./WorkspaceTransition";
 
 export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
   const year = new Date().getFullYear();
 
   return (
     <footer className="no-print relative z-10 mx-auto max-w-6xl px-4 pb-6 pt-4 sm:px-6 sm:pb-10 sm:pt-8">
-      <div className="rounded-2xl border border-hairline/90 bg-surface/75 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] backdrop-blur-2xl sm:rounded-[26px] sm:p-8 squircle-card">
+      <div className="rounded-2xl border border-hairline/90 bg-surface/92 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:bg-surface/90 [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] sm:rounded-[26px] sm:p-8 squircle-card">
         <div className="grid grid-cols-1 gap-7 md:grid-cols-12 md:gap-10">
           <div className="md:col-span-5">
             <Link
@@ -27,12 +28,12 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2.5 sm:mt-5">
               {githubPill}
-              <Link
+              <WorkspaceLink
                 href="/workspace"
-                className="tactile-btn inline-flex h-8 items-center rounded-lg bg-accent px-3.5 text-xs font-medium text-accent-ink hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent"
+                className="tactile-btn glass-cta inline-flex h-8 items-center rounded-lg bg-accent px-3.5 text-xs font-medium text-accent-ink hover:opacity-95 focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Open Workspace
-              </Link>
+              </WorkspaceLink>
               <a
                 href="/downloads/briefready-extension.zip"
                 download="briefready-extension.zip"
@@ -51,33 +52,33 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
               </h3>
               <ul className="mt-2.5 space-y-2 text-xs text-ink-secondary sm:mt-3 sm:space-y-2.5">
                 <li>
-                  <Link href="/workspace" className="transition hover:text-ink">
+                  <WorkspaceLink href="/workspace" className="transition hover:text-ink">
                     Launch Scope Audit
-                  </Link>
+                  </WorkspaceLink>
                 </li>
                 <li>
-                  <Link
+                  <WorkspaceLink
                     href="/workspace?sample=bakery"
                     className="transition hover:text-ink"
                   >
                     Bakery Website Brief
-                  </Link>
+                  </WorkspaceLink>
                 </li>
                 <li>
-                  <Link
+                  <WorkspaceLink
                     href="/workspace?sample=campus-app"
                     className="transition hover:text-ink"
                   >
                     Mobile App Brief
-                  </Link>
+                  </WorkspaceLink>
                 </li>
                 <li>
-                  <Link
+                  <WorkspaceLink
                     href="/workspace?sample=marketplace-trap"
                     className="transition hover:text-ink"
                   >
                     Contradiction Trap
-                  </Link>
+                  </WorkspaceLink>
                 </li>
               </ul>
             </div>

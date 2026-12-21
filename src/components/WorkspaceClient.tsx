@@ -27,7 +27,6 @@ import {
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { extractDesignTokens } from "@/domain/design-tokens";
 import {
@@ -100,6 +99,7 @@ import { Checkbox } from "./liquikit/checkbox";
 import { GlassSegmented } from "./liquikit/glass";
 import { Meter } from "./liquikit/meter";
 import { XRaySourcePane } from "./XRaySourcePane";
+import { WorkspaceLink } from "./WorkspaceTransition";
 
 const STORAGE_BYOK_KEY = "briefready:byok:v1";
 
@@ -904,17 +904,17 @@ export function WorkspaceClient() {
 
   return (
     <div className="relative flex h-dvh flex-col overflow-hidden overscroll-none bg-canvas text-ink">
-      <div className="no-print sticky top-2 z-30 mx-auto w-full max-w-[1440px] shrink-0 px-3 sm:top-3 sm:px-6">
-        <div className="w-full rounded-2xl border border-hairline/90 bg-surface/80 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.12)] [[data-theme=dark]_&]:shadow-[0_16px_40px_-10px_rgba(0,0,0,0.55)] backdrop-blur-xl squircle-card">
+      <div className="no-print workspace-enter-header sticky top-2 z-30 mx-auto w-full max-w-[1440px] shrink-0 px-3 sm:top-3 sm:px-6">
+        <div className="w-full rounded-2xl border border-hairline/90 bg-surface/85 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.12)] [[data-theme=dark]_&]:shadow-[0_16px_40px_-10px_rgba(0,0,0,0.55)] backdrop-blur-md squircle-card">
           <header className="flex w-full items-center justify-between gap-2 p-2">
             <div className="flex min-w-0 shrink-0 items-center gap-2">
-              <Link
+              <WorkspaceLink
                 href="/"
                 className="flex shrink-0 items-center gap-2 text-[15px] font-semibold tracking-tight text-ink focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <BrandMark size={28} />
                 <span>BriefReady</span>
-              </Link>
+              </WorkspaceLink>
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -1179,7 +1179,7 @@ export function WorkspaceClient() {
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col overflow-hidden px-2.5 pb-2.5 pt-2 sm:px-6 sm:pt-4 lg:pb-5">
         <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
           <div
-            className={`no-print min-h-0 lg:col-span-5 lg:flex lg:flex-col ${
+            className={`no-print workspace-enter-pane-left min-h-0 lg:col-span-5 lg:flex lg:flex-col ${
               mobilePane === "source" ? "flex flex-1 flex-col" : "hidden lg:flex"
             }`}
           >
@@ -1216,7 +1216,7 @@ export function WorkspaceClient() {
           </div>
 
           <div
-            className={`print-only-full min-h-0 lg:col-span-7 lg:flex lg:flex-col ${
+            className={`print-only-full workspace-enter-pane-right min-h-0 lg:col-span-7 lg:flex lg:flex-col ${
               mobilePane === "audit" ? "flex flex-1 flex-col" : "hidden lg:flex"
             }`}
           >

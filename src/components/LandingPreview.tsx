@@ -2,7 +2,6 @@
 
 import { ArrowUpRight, Lock, Shield, ShieldAlert, Type } from "lucide-react";
 import { motion } from "motion/react";
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { extractDesignTokens } from "@/domain/design-tokens";
 import { maskPii } from "@/domain/pii";
@@ -11,6 +10,7 @@ import { buildOfflineDeterministicBrief } from "@/domain/verifier";
 import { EvidenceBadge } from "./EvidenceBadge";
 import { GlassSegmented, GlassSwitch } from "./liquikit/glass";
 import { Meter } from "./liquikit/meter";
+import { WorkspaceLink } from "./WorkspaceTransition";
 
 interface PreviewSpan {
   id: string;
@@ -490,7 +490,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
           ) : null}
 
           <div className="border-t border-hairline">
-            <Link
+            <WorkspaceLink
               href={`/workspace?sample=${sample.id}`}
               className="group tactile-btn inline-flex w-full items-center justify-between py-2.5 text-xs font-semibold text-ink hover:text-ink-secondary focus-visible:ring-2 focus-visible:ring-accent"
             >
@@ -499,7 +499,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
                 className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                 strokeWidth={1.5}
               />
-            </Link>
+            </WorkspaceLink>
           </div>
         </div>
       </div>
@@ -584,7 +584,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
             </div>
 
             <div className="mt-6 border-t border-hairline pt-4">
-              <Link
+              <WorkspaceLink
                 href={`/workspace?sample=${sample.id}`}
                 className="group tactile-btn inline-flex items-center gap-2 text-xs font-semibold text-ink hover:text-ink-secondary focus-visible:ring-2 focus-visible:ring-accent"
               >
@@ -593,7 +593,7 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
                   className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                   strokeWidth={1.5}
                 />
-              </Link>
+              </WorkspaceLink>
             </div>
           </div>
 

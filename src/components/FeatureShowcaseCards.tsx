@@ -10,9 +10,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import Link from "next/link";
 import { useState } from "react";
 import { GlassSwitch } from "@/components/liquikit/glass";
+import { WorkspaceLink } from "@/components/WorkspaceTransition";
 
 interface PillarDatum {
   id: string;
@@ -141,7 +141,7 @@ export function FeatureShowcaseCards() {
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: "-40px" }}
         transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-[26px] border border-hairline/90 bg-surface/75 p-5 backdrop-blur-2xl squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] md:col-span-7 sm:p-7"
+        className="relative overflow-hidden rounded-[26px] border border-hairline/90 bg-surface/92 p-5 squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:bg-surface/90 [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] md:col-span-7 sm:p-7"
       >
         <div className="flex flex-col gap-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div>
@@ -153,7 +153,7 @@ export function FeatureShowcaseCards() {
             </h2>
           </div>
 
-          <div className="grid w-full grid-cols-2 items-center gap-1 rounded-full border border-hairline bg-subtle/75 p-1 backdrop-blur-md sm:inline-flex sm:w-auto">
+          <div className="grid w-full grid-cols-2 items-center gap-1 rounded-full border border-hairline bg-subtle/85 p-1 sm:inline-flex sm:w-auto">
             <button
               type="button"
               onClick={() => setVerifiedOnly(false)}
@@ -180,7 +180,7 @@ export function FeatureShowcaseCards() {
         </div>
 
         {/* Interactive Bar Instrument */}
-        <div className="mt-5 rounded-2xl border border-hairline/90 bg-canvas/60 p-3.5 backdrop-blur-md squircle-sm sm:mt-6 sm:p-4">
+        <div className="mt-5 rounded-2xl border border-hairline/90 bg-canvas/75 p-3.5 squircle-sm sm:mt-6 sm:p-4">
           <div className="mb-3 flex items-center justify-between">
             <span className="font-mono text-[11px] text-ink-secondary">
               Readiness Telemetry
@@ -300,7 +300,7 @@ export function FeatureShowcaseCards() {
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: "-40px" }}
         transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-        className="relative flex flex-col justify-between overflow-hidden rounded-[26px] border border-hairline/90 bg-surface/75 p-5 backdrop-blur-2xl squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] md:col-span-5 sm:p-7"
+        className="relative flex flex-col justify-between overflow-hidden rounded-[26px] border border-hairline/90 bg-surface/92 p-5 squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:bg-surface/90 [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] md:col-span-5 sm:p-7"
       >
         <div>
           <div className="flex items-start justify-between gap-3">
@@ -325,7 +325,7 @@ export function FeatureShowcaseCards() {
           </div>
 
           {/* Interactive Message Redaction Canvas */}
-          <div className="mt-6 rounded-2xl border border-hairline/90 bg-canvas/60 p-4 backdrop-blur-md squircle-sm">
+          <div className="mt-6 rounded-2xl border border-hairline/90 bg-canvas/75 p-4 squircle-sm">
             <div className="flex items-center justify-between border-b border-hairline/70 pb-2.5">
               <div className="flex items-center gap-1.5">
                 <ShieldCheck
@@ -399,7 +399,7 @@ export function FeatureShowcaseCards() {
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: "-40px" }}
         transition={{ duration: 0.45, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-[26px] border border-hairline/90 bg-surface/75 p-5 backdrop-blur-2xl squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] md:col-span-12 sm:p-7"
+        className="relative overflow-hidden rounded-[26px] border border-hairline/90 bg-surface/92 p-5 squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:bg-surface/90 [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] md:col-span-12 sm:p-7"
       >
         <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-5">
@@ -413,17 +413,17 @@ export function FeatureShowcaseCards() {
             <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
               Start on the built-in free tier, plug in your own Gemini, Groq, or OpenRouter key in-browser, or run the deterministic scanner offline anytime.
             </p>
-            <Link
+            <WorkspaceLink
               href="/workspace"
               className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-ink transition hover:opacity-75"
             >
               <span>Configure provider in Workspace</span>
               <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-            </Link>
+            </WorkspaceLink>
           </div>
 
           <div className="min-w-0 lg:col-span-7">
-            <div className="rounded-2xl border border-hairline/90 bg-canvas/60 p-3 backdrop-blur-md squircle-sm">
+            <div className="rounded-2xl border border-hairline/90 bg-canvas/75 p-3 squircle-sm">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {PROVIDERS.map((p) => {
                   const active = p.id === activeProvider.id;
