@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Download } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { BrandMark } from "./BrandMark";
 import { ThemeSwitcher } from "./ThemeSwitcher";
@@ -31,15 +31,24 @@ export function LandingNavbar({ githubPill }: { githubPill: ReactNode }) {
             : "border border-transparent bg-transparent px-1 py-4 sm:px-2"
         }`}
       >
-        <Link
+        <WorkspaceLink
           href="/"
           className="flex min-w-0 shrink-0 items-center gap-2 text-[15px] font-semibold tracking-tight text-ink sm:gap-2.5 focus-visible:ring-2 focus-visible:ring-accent"
         >
           <BrandMark size={28} />
           <span>BriefReady</span>
-        </Link>
+        </WorkspaceLink>
 
         <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2.5">
+          <WorkspaceLink
+            href="/download"
+            aria-label="Download BriefReady"
+            title="Download BriefReady"
+            className="tactile-btn inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-hairline bg-surface/90 text-ink-secondary hover:border-strong hover:text-ink sm:w-auto sm:gap-1.5 sm:border-transparent sm:bg-transparent sm:px-2.5 sm:text-xs sm:font-medium sm:hover:border-transparent sm:hover:bg-subtle/80 focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Download className="h-3.5 w-3.5 sm:hidden" strokeWidth={1.6} aria-hidden="true" />
+            <span className="hidden sm:inline">Download</span>
+          </WorkspaceLink>
           {githubPill}
           <ThemeSwitcher />
           <WorkspaceLink

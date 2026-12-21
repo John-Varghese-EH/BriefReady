@@ -34,14 +34,13 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
               >
                 Open Workspace
               </WorkspaceLink>
-              <a
-                href="/downloads/briefready-extension.zip"
-                download="briefready-extension.zip"
+              <WorkspaceLink
+                href="/download"
                 className="tactile-btn hidden h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-3 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent md:inline-flex"
               >
                 <Download className="h-3.5 w-3.5 text-ink-secondary" strokeWidth={1.6} />
-                <span>Extension</span>
-              </a>
+                <span>Download</span>
+              </WorkspaceLink>
             </div>
           </div>
 
@@ -54,6 +53,14 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
                 <li>
                   <WorkspaceLink href="/workspace" className="transition hover:text-ink">
                     Launch Scope Audit
+                  </WorkspaceLink>
+                </li>
+                <li>
+                  <WorkspaceLink
+                    href="/workspace?sample=aurora-weddings"
+                    className="transition hover:text-ink"
+                  >
+                    Aurora Weddings Brief
                   </WorkspaceLink>
                 </li>
                 <li>
@@ -108,14 +115,10 @@ export function SiteFooter({ githubPill }: { githubPill?: ReactNode }) {
                     Slack &amp; Discord Hooks
                   </Link>
                 </li>
-                <li className="hidden md:block">
-                  <a
-                    href="/downloads/briefready-extension.zip"
-                    download="briefready-extension.zip"
-                    className="transition hover:text-ink"
-                  >
-                    Browser Extension (.zip)
-                  </a>
+                <li>
+                  <WorkspaceLink href="/download" className="transition hover:text-ink">
+                    Downloads &amp; Extension
+                  </WorkspaceLink>
                 </li>
               </ul>
             </div>

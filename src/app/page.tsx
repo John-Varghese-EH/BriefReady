@@ -158,7 +158,9 @@ export default async function HomePage() {
       <script
         type="application/ld+json"
         nonce={nonce}
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(STRUCTURED_DATA).replace(/</g, "\\u003c"),
+        }}
       />
       <LandingNavbar githubPill={<GitHubStarPill />} />
 
@@ -186,9 +188,8 @@ export default async function HomePage() {
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
               </span>
             </WorkspaceLink>
-            <a
-              href="/downloads/briefready-extension.zip"
-              download="briefready-extension.zip"
+            <WorkspaceLink
+              href="/download"
               className="group tactile-btn hidden h-11 items-center gap-2 rounded-xl border border-hairline bg-surface px-5 text-sm font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent md:inline-flex"
             >
               <Download
@@ -196,7 +197,7 @@ export default async function HomePage() {
                 strokeWidth={1.6}
               />
               <span>Download Extension</span>
-            </a>
+            </WorkspaceLink>
           </div>
           <p className="mt-4 inline-block rounded-full bg-canvas/75 px-3 py-1 text-[11px] font-medium text-ink-secondary backdrop-blur-sm sm:mt-3 sm:text-xs [[data-theme=dark]_&]:bg-canvas/55 [[data-theme=dark]_&]:text-ink/85">
             No login required · Local PII guard · Free or BYOK
@@ -238,17 +239,20 @@ export default async function HomePage() {
             </div>
 
             <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto">
-              <a
-                href="/downloads/briefready-extension.zip"
-                download="briefready-extension.zip"
+              <WorkspaceLink
+                href="/download"
                 className="group tactile-btn inline-flex h-11 items-center justify-center gap-2.5 rounded-xl bg-accent px-5 text-sm font-medium text-accent-ink hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Download className="h-4 w-4 transition-transform duration-150 group-hover:translate-y-0.5" strokeWidth={1.75} />
-                <span>Download Extension</span>
+                <span>Open Download Center</span>
+              </WorkspaceLink>
+              <a
+                href="/downloads/briefready-extension.zip"
+                download="briefready-extension.zip"
+                className="text-center font-mono text-[10px] text-ink-muted underline-offset-2 hover:text-ink hover:underline"
+              >
+                Direct .zip download for chrome://extensions
               </a>
-              <span className="text-center font-mono text-[10px] text-ink-muted">
-                Unzip and load unpacked in chrome://extensions
-              </span>
             </div>
           </div>
         </section>

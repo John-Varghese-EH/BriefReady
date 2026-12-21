@@ -89,14 +89,16 @@ jobs:
       - name: Resolve version & tag
         id: meta
         run: |
-          VERSION="$(node -p "require('./extension/manifest.json').version")"
           if [ -n "${{ inputs.release_tag }}" ]; then
             TAG="${{ inputs.release_tag }}"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="ext-v${VERSION}"
+            PKG_VERSION="$(node -p "require('./package.json').version")"
+            TAG="v${PKG_VERSION}"
           fi
+          node scripts/set-version.mjs "${TAG}"
+          VERSION="$(node -p "require('./package.json').version")"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
@@ -104,43 +106,9 @@ jobs:
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          mkdir -p dist/chromium dist/firefox
-
-          # Copy runtime extension files only (exclude markdown docs for clean store uploads)
-          cp extension/manifest.json extension/background.js extension/sidepanel.html extension/sidepanel.css extension/sidepanel.js dist/chromium/
-          cp -r extension/icons dist/chromium/icons
-
-          cp -r dist/chromium/* dist/firefox/
-
-          # Transform Firefox MV3 manifest (sidebar_action + scripts + gecko settings)
-          python3 - <<'PY'
-          import json, pathlib
-          p = pathlib.Path("dist/firefox/manifest.json")
-          m = json.loads(p.read_text(encoding="utf-8"))
-          m.pop("minimum_chrome_version", None)
-          m.pop("side_panel", None)
-          m["permissions"] = [perm for perm in m.get("permissions", []) if perm != "sidePanel"]
-          m["background"] = {"scripts": ["background.js"]}
-          m["sidebar_action"] = {
-              "default_panel": "sidepanel.html",
-              "default_title": "BriefReady",
-              "default_icon": m["icons"],
-          }
-          m["browser_specific_settings"] = {
-              "gecko": {
-                  "id": "briefready@zekoylabs.cv",
-                  "strict_min_version": "121.0",
-                  "data_collection_permissions": {
-                      "required": ["none"]
-                  },
-              }
-          }
-          p.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
-          PY
-
-          (cd dist/chromium && zip -r "../briefready-extension-chromium-v${VERSION}.zip" .)
-          (cd dist/firefox && zip -r "../briefready-extension-firefox-v${VERSION}.zip" .)
-
+          mkdir -p dist
+          node scripts/pack-extension.mjs "dist/briefready-extension-chromium-v${VERSION}.zip"
+          node scripts/pack-extension.mjs "dist/briefready-extension-firefox-v${VERSION}.zip" --firefox
           (cd dist && sha256sum "briefready-extension-chromium-v${VERSION}.zip" "briefready-extension-firefox-v${VERSION}.zip" > SHA256SUMS.txt)
           ls -lh dist/*.zip dist/SHA256SUMS.txt
 

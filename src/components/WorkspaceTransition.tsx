@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import { BrandMark } from "./BrandMark";
+import { LogoPreloader } from "./LogoPreloader";
 
 type TransitionPhase = "idle" | "entering" | "revealing";
 type TransitionTarget = "workspace" | "home";
@@ -23,10 +24,6 @@ type TransitionTarget = "workspace" | "home";
 interface TransitionOrigin {
   xPct: number;
   yPct: number;
-  dxPx: number;
-  dyPx: number;
-  scaleX: number;
-  scaleY: number;
 }
 
 interface WorkspaceTransitionContextValue {
@@ -41,10 +38,14 @@ interface WorkspaceTransitionContextValue {
 const WorkspaceTransitionContext =
   createContext<WorkspaceTransitionContextValue | null>(null);
 
-const ENTER_PUSH_DELAY_MS = 320;
-const SKELETON_DWELL_MS = 170;
-const REVEAL_DURATION_MS = 380;
-const SAFETY_TIMEOUT_MS = 1500;
+const HERO_VIDEO_URL =
+  "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260319_015952_e1deeb12-8fb7-4071-a42a-60779fc64ab6.mp4";
+
+const SKELETON_DWELL_MS = 90;
+const HOME_DWELL_MS = 160;
+const WORKSPACE_REVEAL_MS = 320;
+const HOME_REVEAL_MS = 380;
+const SAFETY_TIMEOUT_MS = 1150;
 
 function extractTargetPathname(href: string): string {
   const hashSplit = href.split("#")[0] ?? href;
@@ -60,8 +61,8 @@ function prefersReducedMotion(): boolean {
 function WorkspaceSkeletonInsideGlass() {
   return (
     <div className="glass-lens-skeleton flex h-dvh w-full flex-col overflow-hidden text-ink">
-      {/* Pixel-locked glassy floating header bar */}
-      <div className="mx-auto w-full max-w-[1440px] shrink-0 px-3 pt-2 sm:px-6 sm:pt-3">
+      {/* Pixel-locked glassy header bar */}
+      <div className="mx-auto w-full max-w-[1440px] shrink-0 px-3 pt-3 sm:px-6 sm:pt-4">
         <div className="glass-skeleton-tile w-full rounded-2xl shadow-[0_12px_36px_-10px_rgba(0,0,0,0.12)] [[data-theme=dark]_&]:shadow-[0_16px_40px_-10px_rgba(0,0,0,0.55)] squircle-card">
           <div className="flex w-full items-center justify-between gap-2 p-2">
             <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-ink">
@@ -82,8 +83,8 @@ function WorkspaceSkeletonInsideGlass() {
       </div>
 
       {/* Pixel-locked glassy 5/7 split grid */}
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col overflow-hidden px-2.5 pb-2.5 pt-2 sm:px-6 sm:pt-4 lg:pb-5">
-        <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col overflow-hidden px-3 pb-3 pt-3 sm:px-6 sm:pb-4 sm:pt-4">
+        <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Left Pane Glass Skeleton: Client Source Message */}
           <div className="glass-skeleton-tile flex min-h-0 flex-col overflow-hidden rounded-[22px] squircle-card lg:col-span-5">
             <div className="glass-skeleton-divider flex items-center justify-between gap-3 border-b px-4 py-3">
@@ -182,49 +183,6 @@ function WorkspaceSkeletonInsideGlass() {
   );
 }
 
-function HomeSkeletonInsideGlass() {
-  return (
-    <div className="glass-lens-skeleton mx-auto flex h-full w-full max-w-6xl flex-col px-4 pt-4 text-ink sm:px-6">
-      <div className="glass-skeleton-tile flex items-center justify-between rounded-2xl px-3 py-2 squircle-card">
-        <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-ink">
-          <BrandMark size={28} />
-          <span>BriefReady</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="glass-skeleton-bar hidden h-8 w-36 rounded-lg sm:block" />
-          <div className="glass-skeleton-bar h-8 w-28 rounded-lg" />
-        </div>
-      </div>
-
-      <div className="mx-auto mt-10 flex w-full max-w-2xl flex-col items-center space-y-3 sm:mt-16">
-        <div className="glass-skeleton-bar h-10 w-5/6 rounded-xl sm:h-14" />
-        <div className="glass-skeleton-bar h-10 w-2/3 rounded-xl sm:h-14" />
-        <div className="mt-2 glass-skeleton-bar h-4 w-4/5 rounded-md" />
-        <div className="mt-4 flex items-center gap-3">
-          <div className="glass-skeleton-bar h-11 w-40 rounded-xl" />
-          <div className="glass-skeleton-bar hidden h-11 w-44 rounded-xl md:block" />
-        </div>
-      </div>
-
-      <div className="glass-skeleton-tile mt-10 w-full flex-1 rounded-t-[26px] border-b-0 p-4 squircle-card">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-          <div className="space-y-3 p-3 md:col-span-5">
-            <div className="glass-skeleton-bar h-4 w-32 rounded-md" />
-            <div className="glass-skeleton-bar h-3.5 w-full rounded-md" />
-            <div className="glass-skeleton-bar h-3.5 w-5/6 rounded-md" />
-            <div className="glass-skeleton-bar h-3.5 w-4/6 rounded-md" />
-          </div>
-          <div className="space-y-3 p-3 md:col-span-7">
-            <div className="glass-skeleton-subtile h-16 w-full rounded-xl" />
-            <div className="glass-skeleton-subtile h-16 w-full rounded-xl" />
-            <div className="glass-skeleton-subtile h-16 w-full rounded-xl" />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function WorkspaceTransitionProvider({
   children,
 }: {
@@ -237,23 +195,20 @@ export function WorkspaceTransitionProvider({
   const [origin, setOrigin] = useState<TransitionOrigin>({
     xPct: 50,
     yPct: 40,
-    dxPx: 0,
-    dyPx: 0,
-    scaleX: 0.16,
-    scaleY: 0.08,
   });
 
   const targetPathRef = useRef<string | null>(null);
-  const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const targetKindRef = useRef<TransitionTarget>("workspace");
+  const pushRafRef = useRef<number | null>(null);
   const dwellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prefetchedRef = useRef<Set<string>>(new Set());
 
   const clearTimers = useCallback(() => {
-    if (pushTimerRef.current) {
-      clearTimeout(pushTimerRef.current);
-      pushTimerRef.current = null;
+    if (pushRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+      cancelAnimationFrame(pushRafRef.current);
+      pushRafRef.current = null;
     }
     if (dwellTimerRef.current) {
       clearTimeout(dwellTimerRef.current);
@@ -280,11 +235,13 @@ export function WorkspaceTransitionProvider({
     }
     setPhase("revealing");
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+    const duration =
+      targetKindRef.current === "workspace" ? WORKSPACE_REVEAL_MS : HOME_REVEAL_MS;
     revealTimerRef.current = setTimeout(() => {
       revealTimerRef.current = null;
       targetPathRef.current = null;
       setPhase("idle");
-    }, REVEAL_DURATION_MS);
+    }, duration);
   }, []);
 
   useEffect(() => {
@@ -294,10 +251,12 @@ export function WorkspaceTransitionProvider({
       pathname === targetPathRef.current
     ) {
       if (dwellTimerRef.current) clearTimeout(dwellTimerRef.current);
+      const dwell =
+        targetKindRef.current === "home" ? HOME_DWELL_MS : SKELETON_DWELL_MS;
       dwellTimerRef.current = setTimeout(() => {
         dwellTimerRef.current = null;
         beginReveal();
-      }, SKELETON_DWELL_MS);
+      }, dwell);
     }
   }, [pathname, phase, beginReveal]);
 
@@ -305,13 +264,16 @@ export function WorkspaceTransitionProvider({
     if (typeof document === "undefined") return;
     if (phase === "idle") {
       document.documentElement.removeAttribute("data-glass-transition");
+      document.documentElement.removeAttribute("data-glass-target");
     } else {
       document.documentElement.setAttribute("data-glass-transition", phase);
+      document.documentElement.setAttribute("data-glass-target", targetKind);
     }
     return () => {
       document.documentElement.removeAttribute("data-glass-transition");
+      document.documentElement.removeAttribute("data-glass-target");
     };
-  }, [phase]);
+  }, [phase, targetKind]);
 
   useEffect(() => clearTimers, [clearTimers]);
 
@@ -328,6 +290,12 @@ export function WorkspaceTransitionProvider({
     [router]
   );
 
+  // Warm the counterpart route immediately so navigation feels instantaneous.
+  useEffect(() => {
+    const counterpart = pathname?.startsWith("/workspace") ? "/" : "/workspace";
+    prefetchRoute(counterpart);
+  }, [pathname, prefetchRoute]);
+
   const navigateWithGlass = useCallback(
     (href: string, triggerEl?: HTMLElement | null) => {
       const nextPath = extractTargetPathname(href);
@@ -342,39 +310,32 @@ export function WorkspaceTransitionProvider({
         const rect = triggerEl.getBoundingClientRect();
         const vw = Math.max(window.innerWidth, 1);
         const vh = Math.max(window.innerHeight, 1);
-        const btnCenterX = rect.left + rect.width / 2;
-        const btnCenterY = rect.top + rect.height / 2;
-        const dxPx = btnCenterX - vw / 2;
-        const dyPx = btnCenterY - vh / 2;
-        const scaleX = Math.max(0.12, Math.min(0.45, rect.width / vw));
-        const scaleY = Math.max(0.06, Math.min(0.25, rect.height / vh));
         setOrigin({
-          xPct: Math.min(92, Math.max(8, (btnCenterX / vw) * 100)),
-          yPct: Math.min(92, Math.max(8, (btnCenterY / vh) * 100)),
-          dxPx,
-          dyPx,
-          scaleX,
-          scaleY,
+          xPct: Math.min(92, Math.max(8, ((rect.left + rect.width / 2) / vw) * 100)),
+          yPct: Math.min(92, Math.max(8, ((rect.top + rect.height / 2) / vh) * 100)),
         });
       } else {
-        setOrigin({
-          xPct: 50,
-          yPct: 42,
-          dxPx: 0,
-          dyPx: -40,
-          scaleX: 0.18,
-          scaleY: 0.08,
-        });
+        setOrigin({ xPct: 50, yPct: 42 });
       }
 
-      setTargetKind(nextPath.startsWith("/workspace") ? "workspace" : "home");
+      const nextKind: TransitionTarget = nextPath.startsWith("/workspace")
+        ? "workspace"
+        : "home";
+      targetKindRef.current = nextKind;
+      setTargetKind(nextKind);
       targetPathRef.current = nextPath;
       setPhase("entering");
 
-      pushTimerRef.current = setTimeout(() => {
-        pushTimerRef.current = null;
+      // Kick off route navigation on the next frame so the fetch runs in parallel
+      // with the visual transition instead of waiting behind an artificial delay.
+      if (typeof requestAnimationFrame !== "undefined") {
+        pushRafRef.current = requestAnimationFrame(() => {
+          pushRafRef.current = null;
+          router.push(href);
+        });
+      } else {
         router.push(href);
-      }, ENTER_PUSH_DELAY_MS);
+      }
 
       safetyTimerRef.current = setTimeout(() => {
         safetyTimerRef.current = null;
@@ -394,10 +355,6 @@ export function WorkspaceTransitionProvider({
       ({
         "--glass-origin-x": `${origin.xPct.toFixed(1)}%`,
         "--glass-origin-y": `${origin.yPct.toFixed(1)}%`,
-        "--glass-dx": `${origin.dxPx.toFixed(1)}px`,
-        "--glass-dy": `${origin.dyPx.toFixed(1)}px`,
-        "--glass-sx": origin.scaleX.toFixed(3),
-        "--glass-sy": origin.scaleY.toFixed(3),
       }) as CSSProperties,
     [origin]
   );
@@ -405,20 +362,38 @@ export function WorkspaceTransitionProvider({
   return (
     <WorkspaceTransitionContext.Provider value={value}>
       <div className="glass-page-stage">{children}</div>
-      {phase !== "idle" && (
+      {phase !== "idle" && targetKind === "home" && (
         <div
           aria-hidden="true"
           data-phase={phase}
+          className="home-iris-veil"
+        >
+          <div className="home-iris-veil__center">
+            <LogoPreloader size={80} />
+          </div>
+        </div>
+      )}
+      {phase !== "idle" && targetKind === "workspace" && (
+        <div
+          aria-hidden="true"
+          data-phase={phase}
+          data-target={targetKind}
           style={stageStyle}
           className="glass-route-veil"
         >
           <div className="glass-route-veil__backdrop" />
+          <div className="glass-route-veil__hero-hint" aria-hidden="true">
+            <video
+              src={HERO_VIDEO_URL}
+              muted
+              playsInline
+              preload="auto"
+              disablePictureInPicture
+              className="glass-route-veil__hero-video"
+            />
+          </div>
           <div className="glass-route-veil__lens">
-            {targetKind === "workspace" ? (
-              <WorkspaceSkeletonInsideGlass />
-            ) : (
-              <HomeSkeletonInsideGlass />
-            )}
+            <WorkspaceSkeletonInsideGlass />
             <div className="glass-route-veil__rim" />
             <div className="glass-route-veil__sheen" />
           </div>

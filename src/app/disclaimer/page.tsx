@@ -54,7 +54,59 @@ export default function DisclaimerPage() {
       </section>
 
       <section>
-        <h2>4. Related Policies</h2>
+        <h2>4. Third-Party Trademarks &amp; Browser Logos</h2>
+        <p>
+          BriefReady is an independent software project and is not affiliated
+          with, endorsed by, or sponsored by any browser vendor, app store, or
+          platform provider referenced on this site or inside our browser
+          extensions.
+        </p>
+        <ul>
+          <li>
+            <strong>Microsoft Edge</strong> and <strong>Windows</strong> are
+            trademarks of Microsoft Corporation.
+          </li>
+          <li>
+            <strong>Firefox</strong> is a trademark of the Mozilla Foundation.
+          </li>
+          <li>
+            <strong>Opera</strong> is a trademark of Opera Norway AS.
+          </li>
+          <li>
+            <strong>Google Chrome</strong> and <strong>Chromium</strong> are
+            trademarks of Google LLC.
+          </li>
+          <li>
+            <strong>Brave</strong> is a trademark of Brave Software, Inc.
+          </li>
+          <li>
+            <strong>Arc</strong> is a trademark of The Browser Company of New
+            York Inc.
+          </li>
+          <li>
+            <strong>Zen Browser</strong> is a trademark of the Zen Browser
+            project contributors.
+          </li>
+          <li>
+            <strong>GitHub</strong> is a trademark of GitHub, Inc.
+          </li>
+          <li>
+            <strong>macOS</strong> is a trademark of Apple Inc.
+          </li>
+          <li>
+            <strong>Linux</strong> is a registered trademark of Linus Torvalds.
+          </li>
+        </ul>
+        <p className="mt-2">
+          All trademarks, service marks, and logos displayed on BriefReady and
+          in its extension packages remain the property of their respective
+          owners and are used solely for nominative identification and
+          compatibility purposes.
+        </p>
+      </section>
+
+      <section>
+        <h2>5. Related Policies</h2>
         <p>
           For details on how client messages and API keys are handled, see our{" "}
           <Link href="/privacy" className="underline hover:text-ink">

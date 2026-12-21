@@ -30,6 +30,7 @@ function collectFiles(dir, baseDir) {
   const files = [];
   for (const entry of entries) {
     if (entry.name === ".DS_Store" || entry.name === "Thumbs.db") continue;
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".md")) continue;
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       files.push(...collectFiles(fullPath, baseDir));

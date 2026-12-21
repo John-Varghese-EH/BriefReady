@@ -904,7 +904,7 @@ export function WorkspaceClient() {
 
   return (
     <div className="relative flex h-dvh flex-col overflow-hidden overscroll-none bg-canvas text-ink">
-      <div className="no-print workspace-enter-header sticky top-2 z-30 mx-auto w-full max-w-[1440px] shrink-0 px-3 sm:top-3 sm:px-6">
+      <div className="no-print workspace-enter-header z-30 mx-auto w-full max-w-[1440px] shrink-0 px-3 pt-3 sm:px-6 sm:pt-4">
         <div className="w-full rounded-2xl border border-hairline/90 bg-surface/85 shadow-[0_12px_36px_-10px_rgba(0,0,0,0.12)] [[data-theme=dark]_&]:shadow-[0_16px_40px_-10px_rgba(0,0,0,0.55)] backdrop-blur-md squircle-card">
           <header className="flex w-full items-center justify-between gap-2 p-2">
             <div className="flex min-w-0 shrink-0 items-center gap-2">
@@ -1176,8 +1176,8 @@ export function WorkspaceClient() {
         </div>
       </div>
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col overflow-hidden px-2.5 pb-2.5 pt-2 sm:px-6 sm:pt-4 lg:pb-5">
-        <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col overflow-hidden px-3 pb-3 pt-3 sm:px-6 sm:pb-4 sm:pt-4">
+        <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 lg:grid-cols-12">
           <div
             className={`no-print workspace-enter-pane-left min-h-0 lg:col-span-5 lg:flex lg:flex-col ${
               mobilePane === "source" ? "flex flex-1 flex-col" : "hidden lg:flex"
