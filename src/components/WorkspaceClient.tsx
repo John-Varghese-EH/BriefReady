@@ -2,6 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
+import * as Tooltip from "@radix-ui/react-tooltip";
 import {
   AlertCircle,
   AlertTriangle,
@@ -42,7 +43,6 @@ import {
 } from "@/domain/draft-storage";
 import { assessCommercialRisk } from "@/domain/estimator";
 import {
-  formatEditableBriefAndChecklist,
   formatEmailQuestions,
   formatJiraTasks,
   formatMarkdownBrief,
@@ -97,9 +97,17 @@ import { ThemeSwitcher } from "./ThemeSwitcher";
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
 import { GlassSegmented } from "./glass";
-import { Meter } from "./meter";
 import { XRaySourcePane } from "./XRaySourcePane";
 import { WorkspaceLink } from "./WorkspaceTransition";
+
+const PILLAR_SHORT_LABELS: Record<keyof typeof PILLAR_META, string> = {
+  deliverables: "Deliv",
+  features: "Feat",
+  content_ownership: "Asset",
+  exact_deadline: "Date",
+  constraints: "Cost",
+  definition_of_done: "DoD",
+};
 
 const STORAGE_BYOK_KEY = "briefready:byok:v1";
 
@@ -1344,8 +1352,8 @@ export function WorkspaceClient() {
                         </div>
                       )}
 
-                    <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h1 className="text-lg font-semibold tracking-tight text-ink">
                             {compiledBrief.projectTitle}
@@ -1353,107 +1361,175 @@ export function WorkspaceClient() {
                           <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
                             {compiledBrief.providerLabel}
                           </span>
+                          {compiledBrief.downgradedHallucinations > 0 && (
+                            <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
+                              {compiledBrief.downgradedHallucinations} blocked
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
                           {compiledBrief.summary}
                         </p>
-                        <div className="no-print mt-3 flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setScopeDriftOpen(true)}
-                            className="tactile-btn inline-flex h-7 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-2.5 text-[11px] font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
-                          >
-                            <GitCompareArrows className="h-3 w-3 text-ink-secondary" strokeWidth={1.6} />
-                            <span>Compare Scope Drift</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const hash = buildShareHash(compiledBrief, {
-                                scrubPii: piiEnabled,
-                                allowlist: allowedPiiValues,
-                              });
-                              const url = `${window.location.origin}${window.location.pathname}${hash}`;
-                              handleCopy("proof-link", url);
-                            }}
-                            className="tactile-btn inline-flex h-7 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-2.5 text-[11px] font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
-                          >
-                            {copiedTarget === "proof-link" ? (
-                              <Check className="h-3 w-3 text-[#10B981]" strokeWidth={1.75} />
-                            ) : (
-                              <Link2 className="h-3 w-3 text-ink-secondary" strokeWidth={1.6} />
-                            )}
-                            <span>
-                              {copiedTarget === "proof-link"
-                                ? piiEnabled
-                                  ? "PII-Safe Link Copied"
-                                  : "Proof Link Copied"
-                                : "Share Proof Link"}
-                            </span>
-                          </button>
-                        </div>
                       </div>
 
-                      <div className="flex items-center gap-3">
-                        {compiledBrief.downgradedHallucinations > 0 && (
-                          <div className="rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-right">
-                            <div className="font-mono text-xs font-semibold tabular-nums text-ink">
-                              {compiledBrief.downgradedHallucinations} blocked
-                            </div>
-                            <div className="text-[10px] text-ink-secondary">
-                              Unverified claims
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="rounded-lg border border-hairline bg-subtle px-3.5 py-2 text-right">
-                          <div className="flex items-center justify-end gap-2.5">
-                            <div className="w-16">
-                              <Meter
-                                aria-label="Brief readiness score"
-                                value={compiledBrief.readinessScore}
-                                min={0}
-                                max={100}
-                                tint="var(--accent-primary)"
-                              />
-                            </div>
-                            <span className="font-mono text-xl font-semibold tabular-nums text-ink">
-                              {compiledBrief.readinessScore}%
-                            </span>
-                          </div>
-                          <div className="text-[10px] font-medium uppercase tracking-wider text-ink-secondary">
-                            Readiness
-                          </div>
-                        </div>
+                      <div className="no-print flex shrink-0 flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setScopeDriftOpen(true)}
+                          className="tactile-btn inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-ink-secondary transition hover:bg-subtle/70 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <GitCompareArrows className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          <span>Compare Scope Drift</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const hash = buildShareHash(compiledBrief, {
+                              scrubPii: piiEnabled,
+                              allowlist: allowedPiiValues,
+                            });
+                            const url = `${window.location.origin}${window.location.pathname}${hash}`;
+                            handleCopy("proof-link", url);
+                          }}
+                          className="tactile-btn inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-ink-secondary transition hover:bg-subtle/70 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          {copiedTarget === "proof-link" ? (
+                            <Check className="h-3.5 w-3.5 text-[#10B981]" strokeWidth={1.75} />
+                          ) : (
+                            <Link2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          )}
+                          <span>
+                            {copiedTarget === "proof-link"
+                              ? piiEnabled
+                                ? "PII-Safe Link Copied"
+                                : "Proof Link Copied"
+                              : "Share Proof Link"}
+                          </span>
+                        </button>
                       </div>
                     </div>
 
-                    <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {compiledBrief.pillars.map((p) => (
-                        <div
-                          key={p.pillar}
-                          className="rounded-lg border border-hairline bg-subtle/60 px-2.5 py-2"
-                        >
-                          <div className="truncate text-[11px] font-medium text-ink-secondary">
-                            {p.label}
+                    {/* Compact Readiness & 6-Pillar Telemetry Bar */}
+                    <Tooltip.Provider delayDuration={120}>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-subtle/40 px-3.5 py-2.5 [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:bg-white/[0.02]">
+                        <div className="flex shrink-0 items-center gap-2.5">
+                          <div className="relative h-8 w-8 shrink-0">
+                            <svg
+                              viewBox="0 0 36 36"
+                              className="h-8 w-8 -rotate-90"
+                              aria-hidden="true"
+                            >
+                              <circle
+                                cx="18"
+                                cy="18"
+                                r="14"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="3.2"
+                                className="text-hairline"
+                              />
+                              <circle
+                                cx="18"
+                                cy="18"
+                                r="14"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="3.2"
+                                strokeLinecap="round"
+                                strokeDasharray={87.96}
+                                strokeDashoffset={
+                                  87.96 *
+                                  (1 - Math.min(100, Math.max(0, compiledBrief.readinessScore)) / 100)
+                                }
+                                className={
+                                  compiledBrief.readinessScore >= 75
+                                    ? "text-emerald-500"
+                                    : compiledBrief.readinessScore >= 45
+                                      ? "text-amber-500"
+                                      : "text-ink"
+                                }
+                              />
+                            </svg>
                           </div>
-                          <div className="mt-1 flex items-baseline justify-between font-mono text-xs tabular-nums">
-                            <span className="font-semibold text-ink">
-                              {p.earned}/{p.weight}
-                            </span>
-                            <span className="text-[10px] text-ink-muted">
-                              {p.status === "confirmed"
+                          <div className="leading-tight">
+                            <div className="font-mono text-sm font-semibold tabular-nums text-ink">
+                              {compiledBrief.readinessScore}%
+                            </div>
+                            <div className="text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                              Readiness
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-2 sm:justify-end">
+                          {compiledBrief.pillars.map((p) => {
+                            const pct =
+                              p.weight > 0
+                                ? Math.min(100, Math.round((p.earned / p.weight) * 100))
+                                : 0;
+                            const dotClass =
+                              p.status === "confirmed" || p.status === "user_confirmed"
+                                ? "bg-emerald-500"
+                                : p.status === "unclear"
+                                  ? "bg-amber-500"
+                                  : "bg-rose-500/80";
+                            const barClass =
+                              p.status === "confirmed" || p.status === "user_confirmed"
+                                ? "bg-emerald-500"
+                                : p.status === "unclear"
+                                  ? "bg-amber-500"
+                                  : "bg-ink-muted/35";
+                            const statusLabel =
+                              p.status === "confirmed"
                                 ? "Verified"
                                 : p.status === "user_confirmed"
-                                ? "Edited"
-                                : p.status === "unclear"
-                                ? "Unclear"
-                                : "Missing"}
-                            </span>
-                          </div>
+                                  ? "Edited"
+                                  : p.status === "unclear"
+                                    ? "Unclear"
+                                    : "Missing";
+                            return (
+                              <Tooltip.Root key={p.pillar}>
+                                <Tooltip.Trigger asChild>
+                                  <div
+                                    tabIndex={0}
+                                    className="group flex cursor-default flex-col gap-1 rounded px-1 py-0.5 transition hover:bg-subtle/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                                  >
+                                    <div className="flex items-center gap-1.5">
+                                      <span
+                                        aria-hidden="true"
+                                        className={`h-1.5 w-1.5 rounded-full ${dotClass}`}
+                                      />
+                                      <span className="font-mono text-[11px] font-medium text-ink-secondary group-hover:text-ink">
+                                        {PILLAR_SHORT_LABELS[p.pillar]}
+                                      </span>
+                                    </div>
+                                    <div className="h-1 w-10 overflow-hidden rounded-full bg-hairline">
+                                      <div
+                                        className={`h-full rounded-full transition-all duration-300 ${barClass}`}
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                </Tooltip.Trigger>
+                                <Tooltip.Portal>
+                                  <Tooltip.Content
+                                    sideOffset={6}
+                                    className="z-50 rounded-lg border border-hairline bg-ink px-2.5 py-1.5 text-xs text-accent-ink shadow-md"
+                                  >
+                                    <span className="font-semibold">{p.label}:</span>{" "}
+                                    <span className="font-mono">
+                                      {p.earned}/{p.weight}
+                                    </span>{" "}
+                                    · {statusLabel}
+                                    <Tooltip.Arrow className="fill-ink" />
+                                  </Tooltip.Content>
+                                </Tooltip.Portal>
+                              </Tooltip.Root>
+                            );
+                          })}
                         </div>
-                      ))}
-                    </div>
+                      </div>
+                    </Tooltip.Provider>
 
                     {(() => {
                       const risk = assessCommercialRisk(compiledBrief);
@@ -1577,42 +1653,67 @@ export function WorkspaceClient() {
                     onValueChange={handleTabChange}
                     className="flex min-h-full shrink-0 flex-col"
                   >
-                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface px-3 py-2.5 shadow-[0_6px_16px_-10px_rgba(0,0,0,0.22)] sm:px-5">
-                      <div className="no-scrollbar -my-1.5 overflow-x-auto overflow-y-hidden py-1.5 sm:my-0 sm:overflow-visible sm:py-0">
-                        <GlassSegmented
-                          aria-label="Brief workspace sections"
-                          value={activeTab}
-                          onValueChange={handleTabChange}
-                          height={34}
-                          options={[
-                            { value: "audit", label: "Scope Audit" },
-                            { value: "brief", label: "Editable Brief" },
-                            {
-                              value: "export",
-                              label: `Questions (${compiledBrief.questions.length})`,
-                            },
-                          ]}
-                        />
-                      </div>
+                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface/95 px-3.5 pt-2.5 backdrop-blur-md [[data-theme=dark]_&]:bg-[#0B0B0D]/95 sm:px-5">
+                      <Tabs.List
+                        aria-label="Brief workspace sections"
+                        className="no-scrollbar flex items-center gap-6 overflow-x-auto border-b border-hairline"
+                      >
+                        {[
+                          { value: "audit", label: "Scope Audit" },
+                          { value: "brief", label: "Editable Brief" },
+                          {
+                            value: "export",
+                            label: `Questions (${compiledBrief.questions.length})`,
+                          },
+                        ].map((tab) => {
+                          const isActive = activeTab === tab.value;
+                          return (
+                            <Tabs.Trigger
+                              key={tab.value}
+                              value={tab.value}
+                              className={`-mb-px shrink-0 whitespace-nowrap pb-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:text-[13px] ${
+                                isActive
+                                  ? "border-b-2 border-ink font-medium text-ink"
+                                  : "text-ink-muted hover:text-ink-secondary"
+                              }`}
+                            >
+                              {tab.label}
+                            </Tabs.Trigger>
+                          );
+                        })}
+                      </Tabs.List>
 
                       {activeTab === "audit" && (
-                        <div className="no-scrollbar -mb-1.5 mt-2 overflow-x-auto overflow-y-hidden py-1.5 sm:mb-0 sm:overflow-visible sm:py-0">
-                          <GlassSegmented
-                            aria-label="Filter scope audit items"
-                            value={auditFilter}
-                            onValueChange={(v) =>
-                              handleAuditFilterChange(
-                                v as "all" | "confirmed" | "unclear" | "missing"
-                              )
-                            }
-                            height={30}
-                            options={[
+                        <div
+                          role="group"
+                          aria-label="Filter scope audit items"
+                          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-2.5"
+                        >
+                          {(
+                            [
                               { value: "all", label: "All" },
                               { value: "confirmed", label: "Confirmed" },
                               { value: "unclear", label: "Unclear" },
                               { value: "missing", label: "Missing" },
-                            ]}
-                          />
+                            ] as const
+                          ).map((opt) => {
+                            const isSelected = auditFilter === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => handleAuditFilterChange(opt.value)}
+                                className={`shrink-0 rounded-md px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                                  isSelected
+                                    ? "border border-strong bg-subtle font-medium text-ink [[data-theme=dark]_&]:border-white/15 [[data-theme=dark]_&]:bg-white/10"
+                                    : "text-ink-muted hover:text-ink"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1856,150 +1957,71 @@ export function WorkspaceClient() {
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="brief" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
-                      <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
-                        <p className="max-w-lg text-xs text-ink-secondary">
-                          Unresolved items stay locked as{" "}
-                          <code className="font-mono text-ink">
-                            To be confirmed
-                          </code>
-                          . Edit any field or deliverable inline and copy the
-                          updated brief + checklist anytime.
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleCopy(
-                                "brief-checklist",
-                                formatEditableBriefAndChecklist(compiledBrief)
-                              )
-                            }
-                            className="tactile-btn inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent"
-                          >
-                            {copiedTarget === "brief-checklist" ? (
-                              <Check className="h-3.5 w-3.5" strokeWidth={1.5} />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
-                            )}
-                            <span>
-                              {copiedTarget === "brief-checklist"
-                                ? "Brief & Checklist Copied"
-                                : "Copy Brief & Checklist"}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingMeta(true);
-                              setEditTitleValue(compiledBrief.projectTitle);
-                              setEditSummaryValue(compiledBrief.summary);
-                            }}
-                            className="tactile-btn inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-secondary hover:border-strong hover:text-ink"
-                          >
-                            <Edit2 className="h-3 w-3" strokeWidth={1.5} />
-                            Edit Title
-                          </button>
-                        </div>
-                      </div>
+                    <Tabs.Content value="brief" className="flex-1 space-y-5 p-3.5 pb-28 sm:p-5 lg:pb-6">
+                      {(() => {
+                        const risk = assessCommercialRisk(compiledBrief);
+                        const createdMonthYear = new Intl.DateTimeFormat("en-US", {
+                          month: "long",
+                          year: "numeric",
+                        }).format(new Date());
+                        const deadlineItem = compiledBrief.items.find(
+                          (i) => i.pillar === "exact_deadline"
+                        );
+                        const targetLaunchLabel =
+                          deadlineItem &&
+                          deadlineItem.claim !== "To be confirmed" &&
+                          deadlineItem.status !== "missing"
+                            ? deadlineItem.verbatimQuote || deadlineItem.claim
+                            : "TBD";
 
-                      {editingMeta && (
-                        <div className="no-print space-y-2 rounded-xl border border-strong bg-subtle/40 p-3.5">
-                          <label className="block text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">
-                            Brief Title &amp; Summary
-                          </label>
-                          <input
-                            type="text"
-                            value={editTitleValue}
-                            onChange={(e) => setEditTitleValue(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handleSaveBriefMeta();
-                              if (e.key === "Escape") setEditingMeta(false);
-                            }}
-                            placeholder="Project brief title..."
-                            className="w-full rounded-lg border border-strong bg-surface px-3 py-1.5 text-sm font-medium text-ink focus-visible:ring-2 focus-visible:ring-accent"
-                          />
-                          <textarea
-                            rows={2}
-                            value={editSummaryValue}
-                            onChange={(e) => setEditSummaryValue(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Escape") setEditingMeta(false);
-                            }}
-                            placeholder="Short confirmed brief summary..."
-                            className="w-full rounded-lg border border-strong bg-surface px-3 py-1.5 text-xs text-ink focus-visible:ring-2 focus-visible:ring-accent"
-                          />
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={handleSaveBriefMeta}
-                              className="tactile-btn rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90"
-                            >
-                              Save Brief Header
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingMeta(false)}
-                              className="tactile-btn rounded-lg border border-hairline px-3 py-1.5 text-xs text-ink-secondary hover:bg-subtle"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
+                        const deliverablesItems = compiledBrief.items.filter(
+                          (i) => i.pillar === "deliverables"
+                        );
+                        const featureItems = compiledBrief.items.filter(
+                          (i) => i.pillar === "features"
+                        );
+                        const assetItems = compiledBrief.items.filter(
+                          (i) =>
+                            i.pillar === "content_ownership" ||
+                            i.pillar === "definition_of_done"
+                        );
+                        const timelineBudgetItems = compiledBrief.items.filter(
+                          (i) =>
+                            i.pillar === "exact_deadline" ||
+                            i.pillar === "constraints"
+                        );
 
-                      <div className="space-y-2.5">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-                          Draft Brief Specifications
-                        </h3>
-                        {compiledBrief.items.map((item) => {
+                        const renderDocItem = (
+                          item: (typeof compiledBrief.items)[number],
+                          titlePrefix?: string
+                        ) => {
                           const isEditing = editingItemId === item.id;
+                          const isConfirmed =
+                            item.status === "confirmed" ||
+                            item.status === "user_confirmed";
                           return (
-                            <div
-                              key={item.id}
-                              className="rounded-xl border border-hairline bg-surface p-4"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-ink">
-                                  {PILLAR_META[item.pillar].label}: {item.label}
+                            <div key={item.id} className="space-y-1">
+                              <div className="flex flex-wrap items-baseline gap-2">
+                                <span className="text-sm font-medium text-ink">
+                                  {titlePrefix ? `${titlePrefix} — ` : ""}
+                                  {item.label}
                                 </span>
-                                <div className="flex items-center gap-1.5">
-                                  <EvidenceBadge status={item.status} />
-                                  {!isEditing && item.status === "user_confirmed" && (
-                                    <button
-                                      type="button"
-                                      title="Reset back to To be confirmed"
-                                      onClick={() => handleSaveOverride(item.id, "")}
-                                      className="no-print tactile-btn inline-flex items-center gap-1 rounded-md border border-hairline px-2 py-1 text-[11px] font-medium text-ink-secondary hover:bg-subtle hover:text-ink"
-                                    >
-                                      <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
-                                      Reset
-                                    </button>
-                                  )}
-                                  {!isEditing && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingItemId(item.id);
-                                        setEditDraftValue(
-                                          item.claim === "To be confirmed"
-                                            ? ""
-                                            : item.claim
-                                        );
-                                      }}
-                                      className="no-print tactile-btn inline-flex items-center gap-1 rounded-md border border-hairline px-2 py-1 text-[11px] font-medium text-ink-secondary hover:bg-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
-                                    >
-                                      <Edit2 className="h-3 w-3" strokeWidth={1.5} />
-                                      Edit
-                                    </button>
-                                  )}
-                                </div>
+                                {isConfirmed ? (
+                                  <span className="text-xs font-normal text-emerald-600 dark:text-emerald-400">
+                                    [✓ Confirmed]
+                                  </span>
+                                ) : (
+                                  <span className="text-xs font-normal text-ink-muted">
+                                    [To be confirmed]
+                                  </span>
+                                )}
                               </div>
 
                               {isEditing ? (
-                                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                                <div className="no-print mt-1.5 flex flex-col gap-2 sm:flex-row">
                                   <input
                                     type="text"
+                                    autoFocus
                                     value={editDraftValue}
                                     onChange={(e) =>
                                       setEditDraftValue(e.target.value)
@@ -2015,13 +2037,13 @@ export function WorkspaceClient() {
                                     placeholder="Enter confirmed specification (leave empty for To be confirmed)..."
                                     className="flex-1 rounded-lg border border-strong bg-subtle px-3 py-1.5 text-sm text-ink focus:bg-surface focus-visible:ring-2 focus-visible:ring-accent"
                                   />
-                                  <div className="flex gap-2">
+                                  <div className="flex gap-1.5">
                                     <button
                                       type="button"
                                       onClick={() => handleSaveOverride(item.id)}
                                       className="tactile-btn rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90"
                                     >
-                                      Save Override
+                                      Save
                                     </button>
                                     <button
                                       type="button"
@@ -2033,20 +2055,345 @@ export function WorkspaceClient() {
                                   </div>
                                 </div>
                               ) : (
-                                <p
-                                  className={`mt-2 text-sm ${
-                                    item.status === "missing"
-                                      ? "font-mono text-[var(--ev-missing-ink)]"
-                                      : "text-ink"
-                                  }`}
+                                <div
+                                  onDoubleClick={() => {
+                                    setEditingItemId(item.id);
+                                    setEditDraftValue(
+                                      item.claim === "To be confirmed"
+                                        ? ""
+                                        : item.claim
+                                    );
+                                  }}
+                                  className="text-sm leading-relaxed text-ink-secondary"
                                 >
-                                  {item.claim}
-                                </p>
+                                  <span
+                                    className={
+                                      item.status === "missing"
+                                        ? "font-mono text-xs text-ink-muted"
+                                        : ""
+                                    }
+                                  >
+                                    {item.claim}
+                                  </span>
+                                  {item.verbatimQuote && item.quoteSpan && (
+                                    <button
+                                      type="button"
+                                      onClick={() => jumpToQuote(`item-${item.id}`)}
+                                      title="Highlight verbatim quote in Client Message"
+                                      className="no-print ml-2 inline-flex items-center rounded border border-hairline bg-subtle/80 px-2 py-0.5 font-mono text-[11px] text-ink transition hover:border-strong [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:bg-white/[0.05] [[data-theme=dark]_&]:text-zinc-300"
+                                    >
+                                      Receipt: &ldquo;{item.verbatimQuote}&rdquo;
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    aria-label={`Edit ${item.label}`}
+                                    title="Edit specification"
+                                    onClick={() => {
+                                      setEditingItemId(item.id);
+                                      setEditDraftValue(
+                                        item.claim === "To be confirmed"
+                                          ? ""
+                                          : item.claim
+                                      );
+                                    }}
+                                    className="no-print ml-1.5 inline-flex cursor-pointer align-middle text-ink-muted transition hover:text-ink"
+                                  >
+                                    <Edit2 className="h-3 w-3" strokeWidth={1.6} />
+                                  </button>
+                                  {item.status === "user_confirmed" && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Reset ${item.label}`}
+                                      title="Reset back to To be confirmed"
+                                      onClick={() => handleSaveOverride(item.id, "")}
+                                      className="no-print ml-1 inline-flex cursor-pointer align-middle text-ink-muted transition hover:text-ink"
+                                    >
+                                      <RotateCcw className="h-3 w-3" strokeWidth={1.6} />
+                                    </button>
+                                  )}
+                                </div>
                               )}
                             </div>
                           );
-                        })}
-                      </div>
+                        };
+
+                        return (
+                          <>
+                            {/* Slim Action Toolbar */}
+                            <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => window.print()}
+                                  className="tactile-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition hover:bg-subtle/70 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                                >
+                                  <Printer className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                  <span>Download PDF</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const md = formatMarkdownBrief(compiledBrief);
+                                    const slug =
+                                      compiledBrief.projectTitle
+                                        .toLowerCase()
+                                        .replace(/[^a-z0-9]+/g, "-")
+                                        .replace(/^-|-$/g, "") || "project";
+                                    const blob = new Blob([md], {
+                                      type: "text/markdown;charset=utf-8",
+                                    });
+                                    const url = URL.createObjectURL(blob);
+                                    const a = document.createElement("a");
+                                    a.href = url;
+                                    a.download = `${slug}-brief.md`;
+                                    document.body.appendChild(a);
+                                    a.click();
+                                    a.remove();
+                                    URL.revokeObjectURL(url);
+                                    handleCopy("brief-md", md);
+                                  }}
+                                  className="tactile-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition hover:bg-subtle/70 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                                >
+                                  {copiedTarget === "brief-md" ? (
+                                    <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
+                                  ) : (
+                                    <Download className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                  )}
+                                  <span>
+                                    {copiedTarget === "brief-md"
+                                      ? "Exported Markdown"
+                                      : "Export Markdown"}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const hash = buildShareHash(compiledBrief, {
+                                      scrubPii: piiEnabled,
+                                      allowlist: allowedPiiValues,
+                                    });
+                                    const url = `${window.location.origin}${window.location.pathname}${hash}`;
+                                    handleCopy("signoff-link", url);
+                                  }}
+                                  className="tactile-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-ink-secondary transition hover:bg-subtle/70 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                                >
+                                  {copiedTarget === "signoff-link" ? (
+                                    <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
+                                  ) : (
+                                    <Link2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                  )}
+                                  <span>
+                                    {copiedTarget === "signoff-link"
+                                      ? "Sign-off Link Copied"
+                                      : "Share Sign-off Link"}
+                                  </span>
+                                </button>
+                              </div>
+
+                              <span className="rounded-md border border-hairline bg-subtle/70 px-2.5 py-1 font-mono text-xs text-ink-secondary [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:bg-white/[0.04]">
+                                Draft v1 · {compiledBrief.readinessScore}% Scoped
+                              </span>
+                            </div>
+
+                            {/* Clean Document Sheet Container */}
+                            <article className="space-y-7 rounded-xl border border-hairline bg-surface p-5 sm:p-8 [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:bg-[#0E0E11]">
+                              <header className="border-b border-hairline pb-5">
+                                {editingMeta ? (
+                                  <div className="no-print space-y-2.5">
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      value={editTitleValue}
+                                      onChange={(e) =>
+                                        setEditTitleValue(e.target.value)
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          handleSaveBriefMeta();
+                                        } else if (e.key === "Escape") {
+                                          setEditingMeta(false);
+                                        }
+                                      }}
+                                      placeholder="Project brief title..."
+                                      className="w-full rounded-lg border border-strong bg-subtle px-3 py-1.5 text-base font-semibold text-ink focus:bg-surface focus-visible:ring-2 focus-visible:ring-accent"
+                                    />
+                                    <textarea
+                                      rows={2}
+                                      value={editSummaryValue}
+                                      onChange={(e) =>
+                                        setEditSummaryValue(e.target.value)
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter" && !e.shiftKey) {
+                                          e.preventDefault();
+                                          handleSaveBriefMeta();
+                                        } else if (e.key === "Escape") {
+                                          setEditingMeta(false);
+                                        }
+                                      }}
+                                      placeholder="Executive overview..."
+                                      className="w-full rounded-lg border border-strong bg-subtle px-3 py-1.5 text-sm text-ink focus:bg-surface focus-visible:ring-2 focus-visible:ring-accent"
+                                    />
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={handleSaveBriefMeta}
+                                        className="tactile-btn rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90"
+                                      >
+                                        Save Header
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingMeta(false)}
+                                        className="tactile-btn rounded-lg border border-hairline px-3 py-1.5 text-xs text-ink-secondary hover:bg-subtle"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="flex items-start justify-between gap-3">
+                                      <h2
+                                        onDoubleClick={() => {
+                                          setEditingMeta(true);
+                                          setEditTitleValue(compiledBrief.projectTitle);
+                                          setEditSummaryValue(compiledBrief.summary);
+                                        }}
+                                        className="text-lg font-semibold tracking-tight text-ink"
+                                      >
+                                        {compiledBrief.projectTitle} — Project Brief
+                                      </h2>
+                                      <button
+                                        type="button"
+                                        aria-label="Edit project brief title"
+                                        onClick={() => {
+                                          setEditingMeta(true);
+                                          setEditTitleValue(compiledBrief.projectTitle);
+                                          setEditSummaryValue(compiledBrief.summary);
+                                        }}
+                                        className="no-print shrink-0 cursor-pointer rounded p-1 text-ink-muted transition hover:bg-subtle hover:text-ink"
+                                      >
+                                        <Edit2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                      </button>
+                                    </div>
+                                    <p className="mt-1 text-xs text-ink-muted">
+                                      Created: {createdMonthYear} · Target Launch:{" "}
+                                      {targetLaunchLabel} · Budget Buffer: +
+                                      {risk.recommendedBufferPct}% applied
+                                    </p>
+                                  </>
+                                )}
+                              </header>
+
+                              {/* 1. Executive Overview */}
+                              <section className="space-y-2.5">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                                  1. Executive Overview
+                                </h3>
+                                <div
+                                  onDoubleClick={() => {
+                                    setEditingMeta(true);
+                                    setEditTitleValue(compiledBrief.projectTitle);
+                                    setEditSummaryValue(compiledBrief.summary);
+                                  }}
+                                  className="text-sm leading-relaxed text-ink-secondary"
+                                >
+                                  <span>{compiledBrief.summary}</span>
+                                  <span className="ml-2 inline-flex items-center rounded border border-hairline bg-subtle/80 px-2 py-0.5 font-mono text-[11px] text-ink [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:bg-white/[0.05] [[data-theme=dark]_&]:text-zinc-300">
+                                    Receipt: &ldquo;{compiledBrief.providerLabel}&rdquo;
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label="Edit executive overview"
+                                    onClick={() => {
+                                      setEditingMeta(true);
+                                      setEditTitleValue(compiledBrief.projectTitle);
+                                      setEditSummaryValue(compiledBrief.summary);
+                                    }}
+                                    className="no-print ml-1.5 inline-flex cursor-pointer align-middle text-ink-muted transition hover:text-ink"
+                                  >
+                                    <Edit2 className="h-3 w-3" strokeWidth={1.6} />
+                                  </button>
+                                </div>
+                              </section>
+
+                              {/* 2. Scope of Deliverables */}
+                              <section className="space-y-2.5">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                                  2. Scope of Deliverables
+                                </h3>
+                                <div className="space-y-3 pl-1">
+                                  {deliverablesItems.length > 0 ? (
+                                    deliverablesItems.map((item, idx) =>
+                                      renderDocItem(item, `Deliverable 2.${idx + 1}`)
+                                    )
+                                  ) : (
+                                    <p className="text-sm text-ink-muted">
+                                      No deliverables specified yet [To be confirmed].
+                                    </p>
+                                  )}
+                                </div>
+                              </section>
+
+                              {/* 3. Feature Specifications */}
+                              <section className="space-y-2.5">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                                  3. Feature Specifications
+                                </h3>
+                                <div className="space-y-3 pl-1">
+                                  {featureItems.length > 0 ? (
+                                    featureItems.map((item, idx) =>
+                                      renderDocItem(item, `3.${idx + 1}`)
+                                    )
+                                  ) : (
+                                    <p className="text-sm text-ink-muted">
+                                      No feature specifications extracted yet [To be confirmed].
+                                    </p>
+                                  )}
+                                </div>
+                              </section>
+
+                              {/* 4. Materials & Assets */}
+                              <section className="space-y-2.5">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                                  4. Materials &amp; Assets
+                                </h3>
+                                <div className="space-y-3 pl-1">
+                                  {assetItems.length > 0 ? (
+                                    assetItems.map((item) => renderDocItem(item))
+                                  ) : (
+                                    <p className="text-sm text-ink-muted">
+                                      No asset ownership or handoff criteria stated [To be confirmed].
+                                    </p>
+                                  )}
+                                </div>
+                              </section>
+
+                              {/* 5. Project Timeline & Budget */}
+                              <section className="space-y-2.5">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                                  5. Project Timeline &amp; Budget
+                                </h3>
+                                <div className="space-y-3 pl-1">
+                                  {timelineBudgetItems.map((item) =>
+                                    renderDocItem(item)
+                                  )}
+                                  <div className="text-xs text-ink-muted">
+                                    Recommended commercial buffer:{" "}
+                                    <span className="font-mono text-ink-secondary">
+                                      +{risk.recommendedBufferPct}%
+                                    </span>{" "}
+                                    ({risk.verdict}).
+                                  </div>
+                                </div>
+                              </section>
+                            </article>
+                          </>
+                        );
+                      })()}
 
                       {(() => {
                         const checklist =
