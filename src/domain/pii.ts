@@ -30,6 +30,8 @@ const PHONE_RE =
   /(?<!\d)(?:\+\d{1,3}[\s.-]?(?:\(?\d{1,4}\)?[\s.-]?){2,4}\d{2,5}|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[\s.-]\d{3}[\s.-]\d{4}|\d{5}[\s.-]\d{5,6}|\d{10})(?!\d)/g;
 const ADDRESS_RE =
   /\b(?:(?:shipping|billing|office|postal|mailing|home|street)[ \t]+)?address[ \t]*[:=-][ \t]*([^\n;]{6,}?)(?=(?:[ \t]*,[ \t]*(?:(?:and|or)[ \t]+)?(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.)|[ \t]*[;\n]|$))/gi;
+const UNLABELED_ADDRESS_RE =
+  /\b\d{1,5}[A-Za-z]?(?:[/-]\d{1,4}[A-Za-z]?)?[ \t]+(?:[A-Za-z0-9.'-]+[ \t]+){1,4}(?:Road|Rd\.?|Street|St\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Lane|Ln\.?|Drive|Dr\.?|Terrace|Court|Ct\.?|Way|Cross|Marg|Circle|Parkway|Pkwy\.?|Plaza|Nagar|Colony)(?:[ \t]*,[ \t]*(?!(?:(?:and|or)[ \t]+)?(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.))[A-Za-z0-9][A-Za-z0-9 '-]{1,39}?){1,4}(?=(?:[ \t]*,?[ \t]+(?:and|or)[ \t]+(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.)|[ \t]*,[ \t]*(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.)|[ \t]*[;.\n]|$))/gi;
 
 function trimUrlMatch(raw: string): string {
   let result = raw;
@@ -148,8 +150,9 @@ export function maskPii(
     }
   }
 
+  const labeledAddressSpans: Array<{ start: number; end: number }> = [];
   for (const match of originalText.matchAll(ADDRESS_RE)) {
-    const value = match[1]?.trim();
+    const value = match[1]?.trim().replace(/[,;]+$/, "").trim();
     if (
       match.index !== undefined &&
       value &&
@@ -158,14 +161,34 @@ export function maskPii(
       const valueOffset = match[0].lastIndexOf(value);
       if (valueOffset >= 0) {
         const start = match.index + valueOffset;
+        const end = start + value.length;
+        labeledAddressSpans.push({ start, end });
         rawMatches.push({
           kind: "ADDRESS",
           original: value,
           start,
-          end: start + value.length,
+          end,
         });
       }
     }
+  }
+
+  for (const match of originalText.matchAll(UNLABELED_ADDRESS_RE)) {
+    if (match.index === undefined) continue;
+    const value = match[0].trim().replace(/[.,;:\s]+$/, "").trim();
+    if (!value || value.length < 10) continue;
+    const start = match.index;
+    const end = start + value.length;
+    const insideLabeled = labeledAddressSpans.some(
+      (s) => start >= s.start && end <= s.end
+    );
+    if (insideLabeled) continue;
+    rawMatches.push({
+      kind: "ADDRESS",
+      original: value,
+      start,
+      end,
+    });
   }
 
   // Filter out allowlisted values BEFORE overlap resolution so allowlisting a

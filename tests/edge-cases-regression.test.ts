@@ -173,6 +173,18 @@ describe("PII Masking & Unmasking Edge Cases", () => {
         (t) => t.token.startsWith("[EMAIL_") && t.original === "ceo@secret.org"
       )
     ).toBe(true);
+
+    // Unlabeled physical street address is masked without false positives on ordinary prose
+    const unlabeledRaw =
+      "Ship samples to 42 MG Road, Indiranagar, Bengaluru 560038, and email team@acme.in. Need 5 Main pages.";
+    const unlabeledRes = maskPii(unlabeledRaw);
+    expect(unlabeledRes.maskedText).not.toContain("42 MG Road");
+    expect(unlabeledRes.maskedText).toContain("[ADDRESS_1]");
+    expect(unlabeledRes.maskedText).toContain("[EMAIL_1]");
+    expect(unlabeledRes.maskedText).toContain("5 Main pages");
+    expect(unmaskText(unlabeledRes.maskedText, unlabeledRes.replacements)).toBe(
+      unlabeledRaw
+    );
   });
 
   it("prevents cascading placeholder expansion during unmaskText", () => {

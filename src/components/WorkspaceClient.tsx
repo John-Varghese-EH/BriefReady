@@ -66,6 +66,7 @@ import {
   buildShareHash,
   parseImportHash,
   parseShareHash,
+  stripImportHashFromHistory,
 } from "@/domain/share-link";
 import { SAMPLE_BRIEFS } from "@/domain/samples";
 import { scanAmbiguities } from "@/domain/scanner";
@@ -308,6 +309,9 @@ export function WorkspaceClient() {
           setMobilePane("audit");
         } else {
           const importedText = parseImportHash(hash);
+          if (hash.startsWith("#import=")) {
+            stripImportHashFromHistory(window.location, window.history);
+          }
           if (importedText) {
             rawTextRef.current = importedText;
             setRawText(importedText);

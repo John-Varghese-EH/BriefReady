@@ -845,6 +845,18 @@ textarea:focus {
   overflow-wrap: anywhere;
 }
 
+.pii-warning {
+  margin-top: 9px;
+  border-radius: 9px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  padding: 6px 8px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .url-status {
   margin-top: 5px;
   font-size: 10px;

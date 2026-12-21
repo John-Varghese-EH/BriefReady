@@ -5,7 +5,10 @@ import path from "node:path";
 import vm from "node:vm";
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
-import { parseImportHash } from "@/domain/share-link";
+import {
+  parseImportHash,
+  stripImportHashFromHistory,
+} from "@/domain/share-link";
 
 const REPO_ROOT = process.cwd();
 const ZIP_PATH = path.join(
@@ -611,6 +614,52 @@ describe("Downloaded Browser Extension Zip & Runtime End-to-End Verification", (
     h.el("app-url").dispatch("change");
     expect(h.el("app-url").value).toBe("https://briefready.zekoylabs.cv/workspace");
     expect(h.el("url-status").classList.contains("hidden")).toBe(false);
+
+    // Unlabeled physical street address is also masked automatically on handoff
+    h.createdTabs.length = 0;
+    h.el("message-input").value =
+      "Meet us at 42 MG Road, Indiranagar, Bengaluru 560038 or email lead@studio.in for 5-page site.";
+    h.el("message-input").dispatch("input");
+    h.el("open-full-btn").click();
+    expect(h.createdTabs.length).toBe(1);
+    const decodedAddr = parseImportHash(
+      h.createdTabs[0].url.slice(h.createdTabs[0].url.indexOf("#import="))
+    );
+    expect(decodedAddr).not.toBeNull();
+    expect(decodedAddr!).not.toContain("42 MG Road");
+    expect(decodedAddr!).not.toContain("lead@studio.in");
+    expect(decodedAddr!).toContain("[ADDRESS_1]");
+    expect(decodedAddr!).toContain("[EMAIL_1]");
+
+    // Disabling PII scrubbing shows inline warning and requires explicit second click before opening unmasked tab
+    h.createdTabs.length = 0;
+    h.el("pii-toggle").checked = false;
+    h.el("pii-toggle").dispatch("change");
+    expect(h.el("pii-handoff-warning").classList.contains("hidden")).toBe(false);
+    h.el("open-full-btn").click();
+    expect(h.createdTabs.length).toBe(0);
+    expect(h.el("open-full-btn").textContent).toBe("Open Unmasked");
+    h.el("open-full-btn").click();
+    expect(h.createdTabs.length).toBe(1);
+    expect(h.el("open-full-btn").textContent).toBe("Open Full Audit");
+
+    // Workspace entry immediately strips #import= fragment from address bar / history
+    const replacedUrls: string[] = [];
+    const stripped = stripImportHashFromHistory(
+      { pathname: "/workspace", search: "?tab=audit", hash: "#import=abc123" },
+      { replaceState: (_s, _t, url) => replacedUrls.push(String(url)) }
+    );
+    expect(stripped).toBe(true);
+    expect(replacedUrls).toEqual(["/workspace?tab=audit"]);
+
+    // Non-import #brief= share links are NOT stripped
+    replacedUrls.length = 0;
+    const strippedBrief = stripImportHashFromHistory(
+      { pathname: "/workspace", search: "", hash: "#brief=xyz" },
+      { replaceState: (_s, _t, url) => replacedUrls.push(String(url)) }
+    );
+    expect(strippedBrief).toBe(false);
+    expect(replacedUrls).toEqual([]);
   });
 
   it("handles canonical/milestone Scope Drift, feature & Amplitude/Mixpanel/Sentry drift, iframe allFrames verification, and non-vacuous XSS protection", async () => {
