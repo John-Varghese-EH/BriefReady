@@ -94,10 +94,10 @@ import { ScopeDriftDialog } from "./ScopeDriftDialog";
 import { PwaManager } from "./PwaManager";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
 import { ThemeSwitcher } from "./ThemeSwitcher";
-import { Button } from "./liquikit/button";
-import { Checkbox } from "./liquikit/checkbox";
-import { GlassSegmented } from "./liquikit/glass";
-import { Meter } from "./liquikit/meter";
+import { Button } from "./button";
+import { Checkbox } from "./checkbox";
+import { GlassSegmented } from "./glass";
+import { Meter } from "./meter";
 import { XRaySourcePane } from "./XRaySourcePane";
 import { WorkspaceLink } from "./WorkspaceTransition";
 
@@ -1131,7 +1131,11 @@ export function WorkspaceClient() {
                       }}
                       className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-subtle"
                     >
-                      AI &amp; BYOK Keys ({byokSettings.mode.toUpperCase()})
+                      AI &amp; BYOK Keys (
+                      {byokSettings.mode === "demo"
+                        ? "TRIAL"
+                        : byokSettings.mode.toUpperCase()}
+                      )
                     </button>
                     <button
                       type="button"

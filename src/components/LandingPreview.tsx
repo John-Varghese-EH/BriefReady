@@ -8,8 +8,9 @@ import { maskPii } from "@/domain/pii";
 import { SAMPLE_BRIEFS } from "@/domain/samples";
 import { buildOfflineDeterministicBrief } from "@/domain/verifier";
 import { EvidenceBadge } from "./EvidenceBadge";
-import { GlassSegmented, GlassSwitch } from "./liquikit/glass";
-import { Meter } from "./liquikit/meter";
+import { GlassSegmented } from "./glass";
+import { Switch } from "./switch";
+import { Meter } from "./meter";
 import { WorkspaceLink } from "./WorkspaceTransition";
 
 interface PreviewSpan {
@@ -370,11 +371,11 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
             <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-ink-secondary">
               <Shield className="h-3 w-3 shrink-0" strokeWidth={1.5} />
               <span>PII</span>
-              <GlassSwitch
+              <Switch
                 aria-label="Toggle PII masking in mobile preview"
                 checked={piiPreviewEnabled}
                 onCheckedChange={setPiiPreviewEnabled}
-                width={50}
+                width={60}
                 height={24}
               />
             </div>
@@ -531,11 +532,11 @@ export function LandingPreview({ embedded = false }: { embedded?: boolean }) {
             <div className="flex items-center gap-1.5 whitespace-nowrap text-xs text-ink-secondary">
               <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
               <span>PII Mask</span>
-              <GlassSwitch
+              <Switch
                 aria-label="Toggle PII masking in preview"
                 checked={piiPreviewEnabled}
                 onCheckedChange={setPiiPreviewEnabled}
-                width={50}
+                width={60}
                 height={24}
               />
             </div>

@@ -41,14 +41,9 @@ const WorkspaceTransitionContext =
 const HERO_VIDEO_URL =
   "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260319_015952_e1deeb12-8fb7-4071-a42a-60779fc64ab6.mp4";
 
-const SKELETON_DWELL_MS = 120;
-const HOME_DWELL_MS = 220;
-const MIN_WORKSPACE_ENTER_MS = 320;
-const MIN_HOME_ENTER_MS = 520;
-const INITIAL_LOAD_DWELL_MS = 650;
-const WORKSPACE_REVEAL_MS = 340;
-const HOME_REVEAL_MS = 400;
-const SAFETY_TIMEOUT_MS = 1600;
+const WORKSPACE_REVEAL_MS = 280;
+const HOME_REVEAL_MS = 300;
+const STALL_SAFETY_TIMEOUT_MS = 15000;
 
 function extractTargetPathname(href: string): string {
   const hashSplit = href.split("#")[0] ?? href;
@@ -89,13 +84,16 @@ function WorkspaceSkeletonInsideGlass() {
       <div className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col overflow-hidden px-3 pb-3 pt-3 sm:px-6 sm:pb-4 sm:pt-4">
         <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Left Pane Glass Skeleton: Client Source Message */}
-          <div className="glass-skeleton-tile flex min-h-0 flex-col overflow-hidden rounded-[22px] squircle-card lg:col-span-5">
+          <div className="glass-skeleton-tile flex flex-1 min-h-0 flex-col overflow-hidden rounded-[22px] squircle-card lg:col-span-5">
             <div className="glass-skeleton-divider flex items-center justify-between gap-3 border-b px-4 py-3">
               <div className="flex items-center gap-2">
-                <div className="glass-skeleton-bar h-4 w-32 rounded-md" />
-                <div className="glass-skeleton-bar h-5 w-16 rounded-full" />
+                <div className="glass-skeleton-bar h-4 w-28 rounded-md" />
+                <div className="glass-skeleton-bar h-4 w-14 rounded-md" />
               </div>
-              <div className="glass-skeleton-bar h-6 w-20 rounded-full" />
+              <div className="flex items-center gap-2">
+                <div className="glass-skeleton-bar h-3.5 w-16 rounded-md" />
+                <div className="glass-skeleton-bar h-6 w-[60px] rounded-full" />
+              </div>
             </div>
 
             <div className="flex-1 space-y-3 p-4 sm:p-5">
@@ -115,7 +113,7 @@ function WorkspaceSkeletonInsideGlass() {
               </div>
             </div>
 
-            <div className="glass-skeleton-divider flex items-center justify-between gap-2 border-t px-4 py-3">
+            <div className="glass-skeleton-divider hidden items-center justify-between gap-2 border-t px-4 py-3 lg:flex">
               <div className="flex items-center gap-1.5">
                 <div className="glass-skeleton-bar h-7 w-7 rounded-lg" />
                 <div className="glass-skeleton-bar h-7 w-7 rounded-lg" />
@@ -193,9 +191,9 @@ export function WorkspaceTransitionProvider({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [phase, setPhase] = useState<TransitionPhase>("entering");
+  const [phase, setPhase] = useState<TransitionPhase>("idle");
   const [targetKind, setTargetKind] = useState<TransitionTarget>("home");
-  const [isInitialBoot, setIsInitialBoot] = useState(true);
+  const [isInitialBoot, setIsInitialBoot] = useState(false);
   const [origin, setOrigin] = useState<TransitionOrigin>({
     xPct: 50,
     yPct: 40,
@@ -203,9 +201,8 @@ export function WorkspaceTransitionProvider({
 
   const targetPathRef = useRef<string | null>(null);
   const targetKindRef = useRef<TransitionTarget>("home");
-  const enterStartedAtRef = useRef<number>(0);
   const pushRafRef = useRef<number | null>(null);
-  const dwellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revealRafRef = useRef<number | null>(null);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prefetchedRef = useRef<Set<string>>(new Set());
@@ -215,9 +212,9 @@ export function WorkspaceTransitionProvider({
       cancelAnimationFrame(pushRafRef.current);
       pushRafRef.current = null;
     }
-    if (dwellTimerRef.current) {
-      clearTimeout(dwellTimerRef.current);
-      dwellTimerRef.current = null;
+    if (revealRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+      cancelAnimationFrame(revealRafRef.current);
+      revealRafRef.current = null;
     }
     if (revealTimerRef.current) {
       clearTimeout(revealTimerRef.current);
@@ -234,9 +231,9 @@ export function WorkspaceTransitionProvider({
       clearTimeout(safetyTimerRef.current);
       safetyTimerRef.current = null;
     }
-    if (dwellTimerRef.current) {
-      clearTimeout(dwellTimerRef.current);
-      dwellTimerRef.current = null;
+    if (revealRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+      cancelAnimationFrame(revealRafRef.current);
+      revealRafRef.current = null;
     }
     setPhase("revealing");
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
@@ -251,44 +248,32 @@ export function WorkspaceTransitionProvider({
   }, []);
 
   useEffect(() => {
-    if (prefersReducedMotion()) {
-      const id = setTimeout(() => setPhase("idle"), 0);
-      return () => clearTimeout(id);
-    }
-    enterStartedAtRef.current = performance.now();
-    dwellTimerRef.current = setTimeout(() => {
-      dwellTimerRef.current = null;
-      beginReveal();
-    }, INITIAL_LOAD_DWELL_MS);
-    return clearTimers;
-    // Run once on initial mount to smoothly reveal the initial preloader.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
     if (
       phase === "entering" &&
       targetPathRef.current !== null &&
       pathname === targetPathRef.current
     ) {
-      if (dwellTimerRef.current) clearTimeout(dwellTimerRef.current);
-      const elapsed =
-        typeof performance !== "undefined"
-          ? Math.max(0, performance.now() - enterStartedAtRef.current)
-          : 0;
-      const minEnter =
-        targetKindRef.current === "home"
-          ? MIN_HOME_ENTER_MS
-          : MIN_WORKSPACE_ENTER_MS;
-      const baseDwell =
-        targetKindRef.current === "home" ? HOME_DWELL_MS : SKELETON_DWELL_MS;
-      const dwell = Math.max(baseDwell, minEnter - elapsed);
-      dwellTimerRef.current = setTimeout(() => {
-        dwellTimerRef.current = null;
-        beginReveal();
-      }, dwell);
+      // Destination route has mounted: reveal on the very next frame with zero dummy wait.
+      if (typeof requestAnimationFrame !== "undefined") {
+        revealRafRef.current = requestAnimationFrame(() => {
+          revealRafRef.current = null;
+          beginReveal();
+        });
+      } else {
+        queueMicrotask(() => beginReveal());
+      }
     }
   }, [pathname, phase, beginReveal]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (phase === "entering") {
+        beginReveal();
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [phase, beginReveal]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -355,8 +340,6 @@ export function WorkspaceTransitionProvider({
       setTargetKind(nextKind);
       targetPathRef.current = nextPath;
       setIsInitialBoot(false);
-      enterStartedAtRef.current =
-        typeof performance !== "undefined" ? performance.now() : 0;
       setPhase("entering");
 
       // Kick off route navigation on the next frame so the fetch runs in parallel
@@ -370,10 +353,11 @@ export function WorkspaceTransitionProvider({
         router.push(href);
       }
 
+      // Only acts as a dead-navigation fallback; never hides early while loading.
       safetyTimerRef.current = setTimeout(() => {
         safetyTimerRef.current = null;
         beginReveal();
-      }, SAFETY_TIMEOUT_MS);
+      }, STALL_SAFETY_TIMEOUT_MS);
     },
     [pathname, router, clearTimers, beginReveal]
   );

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { GlassSwitch } from "@/components/liquikit/glass";
+import { Switch } from "@/components/switch";
 import { WorkspaceLink } from "@/components/WorkspaceTransition";
 
 interface PillarDatum {
@@ -314,10 +314,10 @@ export function FeatureShowcaseCards() {
             </div>
 
             <div className="pt-1">
-              <GlassSwitch
+              <Switch
                 checked={piiProtected}
                 onCheckedChange={setPiiProtected}
-                width={54}
+                width={60}
                 height={24}
                 aria-label="Toggle local PII scrubbing preview"
               />

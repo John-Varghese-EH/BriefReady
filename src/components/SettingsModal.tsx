@@ -21,8 +21,9 @@ import {
   type ScopeProfile,
 } from "@/domain/preferences";
 import { ThemeSwitcher } from "./ThemeSwitcher";
-import { Checkbox } from "./liquikit/checkbox";
-import { GlassSwitch } from "./liquikit/glass";
+import { Checkbox } from "./checkbox";
+import { GlassScope } from "./glass";
+import { Switch } from "./switch";
 
 export type SettingsTab = "general" | "ai" | "connectors" | "privacy";
 
@@ -201,6 +202,7 @@ export function SettingsModal({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45 backdrop-blur-sm" />
         <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] border border-hairline/90 bg-surface/95 text-ink shadow-[0_-16px_50px_-12px_rgba(0,0,0,0.28)] backdrop-blur-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[86vh] sm:w-[calc(100%-2rem)] sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[24px] sm:shadow-[0_24px_70px_-16px_rgba(0,0,0,0.35)] squircle-card focus:outline-none">
+          <GlassScope className="flex min-h-0 flex-1 flex-col">
           <div className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-ink/15 sm:hidden" />
           <div className="flex items-center justify-between gap-3 border-b border-hairline bg-subtle/50 px-4 py-3 sm:px-5 sm:py-3.5">
             <div className="min-w-0">
@@ -296,12 +298,12 @@ export function SettingsModal({
                             Mask emails, phone numbers, and URLs locally before API calls.
                           </div>
                         </div>
-                        <GlassSwitch
+                        <Switch
                           checked={draftPrefs.defaultPiiMasking}
                           onCheckedChange={(v) =>
                             setDraftPrefs({ ...draftPrefs, defaultPiiMasking: v })
                           }
-                          width={56}
+                          width={60}
                           height={24}
                         />
                       </div>
@@ -315,12 +317,12 @@ export function SettingsModal({
                             Keep your last 8 audited briefs in browser localStorage.
                           </div>
                         </div>
-                        <GlassSwitch
+                        <Switch
                           checked={draftPrefs.autoSaveDrafts}
                           onCheckedChange={(v) =>
                             setDraftPrefs({ ...draftPrefs, autoSaveDrafts: v })
                           }
-                          width={56}
+                          width={60}
                           height={24}
                         />
                       </div>
@@ -467,7 +469,7 @@ export function SettingsModal({
                     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {(
                         [
-                          { id: "demo", label: "Free Demo" },
+                          { id: "demo", label: "Free Trial" },
                           { id: "gemini", label: "My Gemini Key" },
                           { id: "groq", label: "My Groq Key" },
                           { id: "openrouter", label: "OpenRouter" },
@@ -809,6 +811,7 @@ export function SettingsModal({
               </button>
             </div>
           </div>
+          </GlassScope>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

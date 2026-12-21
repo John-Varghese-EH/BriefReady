@@ -20,8 +20,8 @@ import type { ByokSettings } from "@/domain/preferences";
 import { SAMPLE_BRIEFS } from "@/domain/samples";
 import { CATEGORY_LABELS } from "@/domain/scanner";
 import type { CompiledBrief } from "@/domain/verifier";
-import { Button } from "./liquikit/button";
-import { GlassSwitch } from "./liquikit/glass";
+import { Button } from "./button";
+import { Switch } from "./switch";
 import { SourceAttachMenu } from "./SourceAttachMenu";
 
 interface HighlightSpan {
@@ -465,12 +465,12 @@ export function XRaySourcePane({
           <div className="flex items-center gap-2 text-xs text-ink-secondary">
             <Shield className="h-3.5 w-3.5 text-ink-secondary" strokeWidth={1.5} />
             <span>PII Masking</span>
-            <GlassSwitch
+            <Switch
               checked={piiEnabled}
               onCheckedChange={onTogglePii}
-              aria-label="Toggle client-side PII masking"
-              width={56}
+              width={60}
               height={24}
+              aria-label="Toggle client-side PII masking"
             />
           </div>
 

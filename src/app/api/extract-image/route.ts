@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: byokConfigured
-          ? "BYOK mode is active, so the demo server key is not used. Add a Gemini API key in Settings -> AI & Keys for screenshot extraction."
+          ? "BYOK mode is active, so the trial server key is not used. Add a Gemini API key in Settings -> AI & Keys for screenshot extraction."
           : "Image/screenshot extraction requires a Gemini API key. Add one in Settings -> AI & Keys, or paste the message text directly.",
       },
       { status: 400, headers: NO_STORE_HEADERS }

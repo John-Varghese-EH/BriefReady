@@ -4,7 +4,7 @@ import { Meter as BaseMeter } from "@base-ui/react/meter";
 import { Progress as BaseProgress } from "@base-ui/react/progress";
 import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
 import { cx, mergeRefs } from "./types";
-import "./liquikit.css";
+import "./controls.css";
 
 type BarProps = {
 	label?: ReactNode;

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { GlassThemeProvider } from "./liquikit/glass";
+import { GlassScope, GlassThemeProvider } from "./glass";
 import { ThemeProvider, useTheme } from "./ThemeProvider";
 import { WorkspaceTransitionProvider } from "./WorkspaceTransition";
 
@@ -9,7 +9,9 @@ function GlassInner({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
   return (
     <GlassThemeProvider theme={resolvedTheme}>
-      <WorkspaceTransitionProvider>{children}</WorkspaceTransitionProvider>
+      <GlassScope>
+        <WorkspaceTransitionProvider>{children}</WorkspaceTransitionProvider>
+      </GlassScope>
     </GlassThemeProvider>
   );
 }

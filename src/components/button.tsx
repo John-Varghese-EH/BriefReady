@@ -5,7 +5,7 @@ import type { CSSProperties } from "react";
 import { GlassPane, type GlassRefraction } from "./glass";
 import { usePressGlass } from "./press";
 import { cx, type GlassOptions } from "./types";
-import "./liquikit.css";
+import "./controls.css";
 
 export type ButtonProps = Omit<
 	BaseButton.Props,

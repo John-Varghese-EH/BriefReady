@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: byokConfigured
-          ? "BYOK mode is active, so the demo server key is not used. Add a Groq API key in Settings -> AI & Keys for audio transcription, or use Live Dictation."
+          ? "BYOK mode is active, so the trial server key is not used. Add a Groq API key in Settings -> AI & Keys for audio transcription, or use Live Dictation."
           : "Audio transcription requires a Groq API key. Add your free Groq key in Settings -> AI & Keys, or use Live Dictation right inside your browser.",
       },
       { status: 400, headers: NO_STORE_HEADERS }

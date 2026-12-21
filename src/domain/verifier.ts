@@ -888,7 +888,7 @@ export function buildOfflineDeterministicBrief(
 
   // 3. Content & Asset Ownership
   const ownershipPhraseMatch =
-    /\b(?:you handle [^.!?\n]+|we have (?:a |an )?(?:figma|assets?|design|brand) [^.!?\n]+|can share logos[^.!?\n]*|(?:client|our team|we)\s+(?:will\s+)?(?:provide|supply|share|send)s?\s+[^.!?\n]+)\b/i.exec(
+    /\b(?:you handle [^.!?\n]+|we have (?:a |an )?(?:figma|assets?|design|brand|wireframes?|mockups?) [^.!?\n]+|(?:assets?|figma|brand\s*(?:kit|guidelines|assets)|design\s*(?:files?|draft)|wireframes?|mockups?|logos?)\s+(?:draft\s+|link\s+|files?\s+)?(?:at|ready|attached|included|coming|pending|available|shared|linked)\b[^.!?\n]*|can share logos[^.!?\n]*|(?:client|our team|we)\s+(?:will\s+)?(?:provide|supply|share|send)s?\s+[^.!?\n]+)\b/i.exec(
       sourceText
     );
   const ownershipLex = lexicalMatches.find((m) => m.category === "ownership");

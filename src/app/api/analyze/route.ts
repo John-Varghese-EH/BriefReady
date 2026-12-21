@@ -114,7 +114,7 @@ export async function POST(request: NextRequest) {
     if (!rate.allowed) {
       const offline = buildOfflineDeterministicBrief(
         clientMessage,
-        "Free demo rate limit reached. Switched to Offline Deterministic Scanner (or add your own API key in Settings).",
+        "Free trial rate limit reached. Switched to Offline Deterministic Scanner (or add your own API key in Settings).",
         customRiskTerms
       );
       return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
@@ -124,7 +124,7 @@ export async function POST(request: NextRequest) {
     if (!serverKey) {
       const offline = buildOfflineDeterministicBrief(
         clientMessage,
-        "Server demo key not configured. Running Offline Deterministic Scanner. Add your own Gemini, Groq, or OpenRouter key in BYOK Settings for AI extraction.",
+        "Server trial key not configured. Running Offline Deterministic Scanner. Add your own Gemini, Groq, or OpenRouter key in BYOK Settings for AI extraction.",
         customRiskTerms
       );
       return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
@@ -175,7 +175,7 @@ export async function POST(request: NextRequest) {
           sourceText: clientMessage,
           extraction: demoResult.extraction,
           lexicalMatches,
-          providerLabel: `${demoResult.providerLabel} (Demo Fallback)`,
+          providerLabel: `${demoResult.providerLabel} (Trial Fallback)`,
           customRiskTerms,
         });
         return NextResponse.json(
@@ -204,7 +204,7 @@ export async function POST(request: NextRequest) {
 
   if (!byokKey) {
     return tryDemoFallback(
-      "BYOK mode is active without an API key. Temporarily used the demo fallback."
+      "BYOK mode is active without an API key. Temporarily used the trial fallback."
     );
   }
 
@@ -246,6 +246,6 @@ export async function POST(request: NextRequest) {
       err instanceof ProviderError
         ? err.message
         : "BYOK extraction failed or hit its rate limit.";
-    return tryDemoFallback(`${errDetail} Temporarily fell back to the demo API.`);
+    return tryDemoFallback(`${errDetail} Temporarily fell back to the trial API.`);
   }
 }
