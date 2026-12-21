@@ -363,7 +363,7 @@ html[data-glass-transition="revealing"][data-glass-target="home"] .glass-page-st
   z-index: 95;
   overflow: hidden;
   pointer-events: none;
-  contain: strict;
+  contain: layout style;
   background: rgba(249, 248, 246, 0.56);
   -webkit-backdrop-filter: blur(22px) saturate(1.45);
   backdrop-filter: blur(22px) saturate(1.45);
@@ -380,8 +380,13 @@ html[data-glass-transition="revealing"][data-glass-target="home"] .glass-page-st
   animation: home-veil-in 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.home-iris-veil[data-boot="true"][data-phase="entering"] {
+  opacity: 1;
+  animation: none;
+}
+
 .home-iris-veil[data-phase="revealing"] {
-  animation: home-veil-out 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: home-veil-out 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .home-iris-veil__center {
@@ -402,6 +407,12 @@ html[data-glass-transition="revealing"][data-glass-target="home"] .glass-page-st
 
 .home-iris-veil[data-phase="entering"] .home-logo-loader {
   animation: home-logo-in 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.home-iris-veil[data-boot="true"][data-phase="entering"] .home-logo-loader {
+  opacity: 1;
+  transform: scale(1) translateZ(0);
+  animation: none;
 }
 
 .home-iris-veil[data-phase="revealing"] .home-logo-loader {
@@ -510,7 +521,7 @@ html[data-glass-transition="revealing"][data-glass-target="home"] .glass-page-st
   inset: 0;
   z-index: 90;
   overflow: hidden;
-  contain: strict;
+  contain: layout style;
 }
 
 .glass-route-veil[data-phase="revealing"] {
@@ -808,6 +819,10 @@ html[data-glass-transition="revealing"][data-glass-target="home"] .glass-page-st
   .workspace-enter-pane-left,
   .workspace-enter-pane-right {
     animation: none !important;
+  }
+  .home-iris-veil,
+  .glass-route-veil {
+    display: none !important;
   }
   .animate-quote-pulse {
     animation: none;

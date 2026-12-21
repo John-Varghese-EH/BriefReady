@@ -41,11 +41,14 @@ const WorkspaceTransitionContext =
 const HERO_VIDEO_URL =
   "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260319_015952_e1deeb12-8fb7-4071-a42a-60779fc64ab6.mp4";
 
-const SKELETON_DWELL_MS = 90;
-const HOME_DWELL_MS = 160;
-const WORKSPACE_REVEAL_MS = 320;
-const HOME_REVEAL_MS = 380;
-const SAFETY_TIMEOUT_MS = 1150;
+const SKELETON_DWELL_MS = 120;
+const HOME_DWELL_MS = 220;
+const MIN_WORKSPACE_ENTER_MS = 320;
+const MIN_HOME_ENTER_MS = 520;
+const INITIAL_LOAD_DWELL_MS = 650;
+const WORKSPACE_REVEAL_MS = 340;
+const HOME_REVEAL_MS = 400;
+const SAFETY_TIMEOUT_MS = 1600;
 
 function extractTargetPathname(href: string): string {
   const hashSplit = href.split("#")[0] ?? href;
@@ -190,15 +193,17 @@ export function WorkspaceTransitionProvider({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [phase, setPhase] = useState<TransitionPhase>("idle");
-  const [targetKind, setTargetKind] = useState<TransitionTarget>("workspace");
+  const [phase, setPhase] = useState<TransitionPhase>("entering");
+  const [targetKind, setTargetKind] = useState<TransitionTarget>("home");
+  const [isInitialBoot, setIsInitialBoot] = useState(true);
   const [origin, setOrigin] = useState<TransitionOrigin>({
     xPct: 50,
     yPct: 40,
   });
 
   const targetPathRef = useRef<string | null>(null);
-  const targetKindRef = useRef<TransitionTarget>("workspace");
+  const targetKindRef = useRef<TransitionTarget>("home");
+  const enterStartedAtRef = useRef<number>(0);
   const pushRafRef = useRef<number | null>(null);
   const dwellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -240,8 +245,24 @@ export function WorkspaceTransitionProvider({
     revealTimerRef.current = setTimeout(() => {
       revealTimerRef.current = null;
       targetPathRef.current = null;
+      setIsInitialBoot(false);
       setPhase("idle");
     }, duration);
+  }, []);
+
+  useEffect(() => {
+    if (prefersReducedMotion()) {
+      const id = setTimeout(() => setPhase("idle"), 0);
+      return () => clearTimeout(id);
+    }
+    enterStartedAtRef.current = performance.now();
+    dwellTimerRef.current = setTimeout(() => {
+      dwellTimerRef.current = null;
+      beginReveal();
+    }, INITIAL_LOAD_DWELL_MS);
+    return clearTimers;
+    // Run once on initial mount to smoothly reveal the initial preloader.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -251,8 +272,17 @@ export function WorkspaceTransitionProvider({
       pathname === targetPathRef.current
     ) {
       if (dwellTimerRef.current) clearTimeout(dwellTimerRef.current);
-      const dwell =
+      const elapsed =
+        typeof performance !== "undefined"
+          ? Math.max(0, performance.now() - enterStartedAtRef.current)
+          : 0;
+      const minEnter =
+        targetKindRef.current === "home"
+          ? MIN_HOME_ENTER_MS
+          : MIN_WORKSPACE_ENTER_MS;
+      const baseDwell =
         targetKindRef.current === "home" ? HOME_DWELL_MS : SKELETON_DWELL_MS;
+      const dwell = Math.max(baseDwell, minEnter - elapsed);
       dwellTimerRef.current = setTimeout(() => {
         dwellTimerRef.current = null;
         beginReveal();
@@ -324,6 +354,9 @@ export function WorkspaceTransitionProvider({
       targetKindRef.current = nextKind;
       setTargetKind(nextKind);
       targetPathRef.current = nextPath;
+      setIsInitialBoot(false);
+      enterStartedAtRef.current =
+        typeof performance !== "undefined" ? performance.now() : 0;
       setPhase("entering");
 
       // Kick off route navigation on the next frame so the fetch runs in parallel
@@ -366,6 +399,7 @@ export function WorkspaceTransitionProvider({
         <div
           aria-hidden="true"
           data-phase={phase}
+          data-boot={isInitialBoot ? "true" : undefined}
           className="home-iris-veil"
         >
           <div className="home-iris-veil__center">
