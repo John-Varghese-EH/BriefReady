@@ -751,3 +751,15 @@ export function parseImportHash(hash: string): string | null {
     return null;
   }
 }
+
+export function stripImportHashFromHistory(
+  loc: Pick<Location, "hash" | "pathname" | "search"> | undefined =
+    typeof window !== "undefined" ? window.location : undefined,
+  hist: Pick<History, "replaceState"> | undefined =
+    typeof window !== "undefined" ? window.history : undefined
+): boolean {
+  if (!loc || !hist || typeof hist.replaceState !== "function") return false;
+  if (!loc.hash || !loc.hash.startsWith(IMPORT_PREFIX)) return false;
+  hist.replaceState(null, "", `${loc.pathname}${loc.search}`);
+  return true;
+}

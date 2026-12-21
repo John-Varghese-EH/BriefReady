@@ -166,6 +166,8 @@ const PHONE_RE =
   /(?<!\d)(?:\+\d{1,3}[\s.-]?(?:\(?\d{1,4}\)?[\s.-]?){2,4}\d{2,5}|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[\s.-]\d{3}[\s.-]\d{4}|\d{5}[\s.-]\d{5,6}|\d{10})(?!\d)/g;
 const ADDRESS_RE =
   /\b(?:(?:shipping|billing|office|postal|mailing|home|street)[ \t]+)?address[ \t]*[:=-][ \t]*([^\n;]{6,}?)(?=(?:[ \t]*,[ \t]*(?:(?:and|or)[ \t]+)?(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.)|[ \t]*[;\n]|$))/gi;
+const UNLABELED_ADDRESS_RE =
+  /\b\d{1,5}[A-Za-z]?(?:[/-]\d{1,4}[A-Za-z]?)?[ \t]+(?:[A-Za-z0-9.'-]+[ \t]+){1,4}(?:Road|Rd\.?|Street|St\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Lane|Ln\.?|Drive|Dr\.?|Terrace|Court|Ct\.?|Way|Cross|Marg|Circle|Parkway|Pkwy\.?|Plaza|Nagar|Colony)(?:[ \t]*,[ \t]*(?!(?:(?:and|or)[ \t]+)?(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.))[A-Za-z0-9][A-Za-z0-9 '-]{1,39}?){1,4}(?=(?:[ \t]*,?[ \t]+(?:and|or)[ \t]+(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.)|[ \t]*,[ \t]*(?:see|visit|email|call|contact|phone|tel|https?:\/\/|www\.)|[ \t]*[;.\n]|$))/gi;
 
 const HEX_COLOR_RE = /(?<![A-Za-z0-9_])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g;
 const FUNC_COLOR_RE = /\b(rgba?|hsla?|oklch|oklab)\(\s*([^()]{3,64})\)/gi;
@@ -431,6 +433,7 @@ function detectPiiSpans(text) {
       }
     }
   }
+  const labeledAddressSpans = [];
   for (const m of text.matchAll(ADDRESS_RE)) {
     const val = m[1] ? m[1].trim().replace(/[,;]+$/, "").trim() : "";
     if (
@@ -441,15 +444,35 @@ function detectPiiSpans(text) {
       const valOffset = m[0].lastIndexOf(val);
       if (valOffset >= 0) {
         const start = m.index + valOffset;
+        const end = start + val.length;
+        labeledAddressSpans.push({ start, end });
         spans.push({
           kind: "Address",
           value: val,
           tokenPrefix: "ADDRESS",
           start,
-          end: start + val.length,
+          end,
         });
       }
     }
+  }
+  for (const m of text.matchAll(UNLABELED_ADDRESS_RE)) {
+    if (m.index === undefined) continue;
+    const val = m[0].trim().replace(/[.,;:\s]+$/, "").trim();
+    if (!val || val.length < 10) continue;
+    const start = m.index;
+    const end = start + val.length;
+    const insideLabeled = labeledAddressSpans.some(
+      (s) => start >= s.start && end <= s.end
+    );
+    if (insideLabeled) continue;
+    spans.push({
+      kind: "Address",
+      value: val,
+      tokenPrefix: "ADDRESS",
+      start,
+      end,
+    });
   }
   return spans;
 }
@@ -1041,6 +1064,8 @@ const piiBarEl = el("pii-bar");
 const piiSummaryEl = el("pii-summary");
 const piiReviewBtn = el("pii-review-btn");
 const piiListEl = el("pii-list");
+const piiHandoffWarningEl = el("pii-handoff-warning");
+const openFullBtn = el("open-full-btn");
 const jumpSourceBtn = el("jump-source-btn");
 const jumpAuditBtn = el("jump-audit-btn");
 const dockActionBtn = el("dock-action-btn");
@@ -1067,6 +1092,14 @@ let statusTimer = null;
 let baselineTimer = null;
 let currentWindowId = null;
 let lastConsumedNonce = "";
+let unmaskedHandoffConfirmed = false;
+
+function resetUnmaskedHandoffConfirmation() {
+  unmaskedHandoffConfirmed = false;
+  if (openFullBtn) {
+    openFullBtn.textContent = "Open Full Audit";
+  }
+}
 
 function showStatus(msg) {
   if (!statusBannerEl) return;
@@ -1146,7 +1179,21 @@ function scrollToAudit() {
 
 function renderPiiBar() {
   const text = safeSlice(inputEl.value, 8000);
+  const allDetected = detectPiiItems(text);
   const res = maskTextWithAllowlist(text, piiToggleEl.checked, allowedPii);
+
+  if (piiHandoffWarningEl) {
+    if (!piiToggleEl.checked && allDetected.length > 0) {
+      piiHandoffWarningEl.textContent = unmaskedHandoffConfirmed
+        ? `PII masking is off: ${allDetected.length} sensitive ${allDetected.length === 1 ? "item" : "items"} will be sent unmasked. Click again to open anyway, or re-enable PII above.`
+        : `PII masking is off: ${allDetected.length} sensitive ${allDetected.length === 1 ? "item" : "items"} detected. Re-enable PII above before opening full audit.`;
+      piiHandoffWarningEl.classList.remove("hidden");
+    } else {
+      piiHandoffWarningEl.textContent = "";
+      piiHandoffWarningEl.classList.add("hidden");
+    }
+  }
+
   if (!piiToggleEl.checked || res.items.length === 0) {
     piiBarEl.classList.add("hidden");
     piiListEl.classList.add("hidden");
@@ -1386,8 +1433,14 @@ async function copyChangeOrder(triggerBtn) {
 }
 
 scrollContainer.addEventListener("scroll", updateDockAction, { passive: true });
-inputEl.addEventListener("input", renderAll);
-piiToggleEl.addEventListener("change", renderAll);
+inputEl.addEventListener("input", () => {
+  resetUnmaskedHandoffConfirmation();
+  renderAll();
+});
+piiToggleEl.addEventListener("change", () => {
+  resetUnmaskedHandoffConfirmation();
+  renderAll();
+});
 piiReviewBtn.addEventListener("click", () => {
   piiReviewOpen = !piiReviewOpen;
   renderPiiBar();
@@ -1455,6 +1508,7 @@ el("paste-btn").addEventListener("click", async () => {
     const t = await navigator.clipboard.readText();
     if (t && t.trim()) {
       allowedPii.clear();
+      resetUnmaskedHandoffConfirmation();
       inputEl.value = safeSlice(t, 8000);
       scrollToAudit();
     } else {
@@ -1500,6 +1554,7 @@ el("grab-selection-btn").addEventListener("click", async () => {
 
   if (grabbed) {
     allowedPii.clear();
+    resetUnmaskedHandoffConfirmation();
     inputEl.value = safeSlice(grabbed, 8000);
     scrollToAudit();
     return;
@@ -1510,6 +1565,7 @@ el("grab-selection-btn").addEventListener("click", async () => {
       const t = await navigator.clipboard.readText();
       if (t && t.trim()) {
         allowedPii.clear();
+        resetUnmaskedHandoffConfirmation();
         inputEl.value = safeSlice(t, 8000);
         scrollToAudit();
         return;
@@ -1525,6 +1581,7 @@ el("grab-selection-btn").addEventListener("click", async () => {
 
 el("sample-btn").addEventListener("click", () => {
   allowedPii.clear();
+  resetUnmaskedHandoffConfirmation();
   inputEl.value = SAMPLE_BRIEF;
   scrollToAudit();
 });
@@ -1532,6 +1589,7 @@ el("sample-btn").addEventListener("click", () => {
 el("clear-btn").addEventListener("click", () => {
   inputEl.value = "";
   allowedPii.clear();
+  resetUnmaskedHandoffConfirmation();
   renderAll();
   if (typeof sectionSource.scrollIntoView === "function") {
     sectionSource.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1565,9 +1623,19 @@ clearBaselineBtn.addEventListener("click", () => {
   renderAll();
 });
 
-el("open-full-btn").addEventListener("click", () => {
+openFullBtn.addEventListener("click", () => {
   const text = safeSlice(inputEl.value, 8000);
   if (!text.trim()) return;
+  if (!piiToggleEl.checked) {
+    const sensitiveItems = detectPiiItems(text);
+    if (sensitiveItems.length > 0 && !unmaskedHandoffConfirmed) {
+      unmaskedHandoffConfirmed = true;
+      openFullBtn.textContent = "Open Unmasked";
+      renderPiiBar();
+      return;
+    }
+  }
+  resetUnmaskedHandoffConfirmation();
   const normalized = normalizeWorkspaceUrl(appUrlEl.value);
   if (!normalized.valid && urlStatusEl) {
     urlStatusEl.textContent = normalized.warning;
@@ -1591,6 +1659,7 @@ function consumePendingSelection(payload) {
   if (nonce && nonce === lastConsumedNonce) return;
   if (nonce) lastConsumedNonce = nonce;
   allowedPii.clear();
+  resetUnmaskedHandoffConfirmation();
   inputEl.value = safeSlice(String(payload.text), 8000);
   const requestedMode = payload.mode === "drift" ? "drift" : "audit";
   chrome.storage.local.remove([PENDING_KEY, LEGACY_STORAGE_KEY, LEGACY_MODE_KEY]);
