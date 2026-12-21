@@ -7,7 +7,10 @@ Audit raw client chats right inside **WhatsApp Web**, **Gmail**, **Slack**, **Up
 - Zero `<all_urls>` access, zero background tracking, zero server uploads.
 - Masks emails, phone numbers, URLs, and labeled addresses locally before handing off to `/workspace`.
 
-## Install Locally (Chrome / Edge / Brave)
+## Install
+- **Microsoft Edge Add-ons**: https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf
+
+### Install Locally (Chrome / Edge / Brave)
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select this `extension/` folder.
 3. Highlight any client message in WhatsApp Web or Gmail, right-click, and choose **Audit with BriefReady** (or click the toolbar icon).

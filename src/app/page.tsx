@@ -2,6 +2,7 @@ import { ArrowUpRight, Download, Puzzle } from "lucide-react";
 import { headers } from "next/headers";
 import { FeatureShowcaseCards } from "@/components/FeatureShowcaseCards";
 import { getAppUrl } from "@/domain/app-url";
+import { GITHUB_RELEASES_URL } from "@/lib/downloads";
 import { GitHubStarPill } from "@/components/GitHubStarPill";
 import { HeroVideoBackdrop } from "@/components/HeroVideoBackdrop";
 import { LandingFaq } from "@/components/LandingFaq";
@@ -247,11 +248,12 @@ export default async function HomePage() {
                 <span>Open Download Center</span>
               </WorkspaceLink>
               <a
-                href="/downloads/briefready-extension.zip"
-                download="briefready-extension.zip"
+                href={GITHUB_RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="text-center font-mono text-[10px] text-ink-muted underline-offset-2 hover:text-ink hover:underline"
               >
-                Direct .zip download for chrome://extensions
+                Direct .zip download from latest GitHub release
               </a>
             </div>
           </div>

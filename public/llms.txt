@@ -20,7 +20,7 @@
 - **Scope Drift & Change Order Mode:** Compares follow-up client messages against a baseline brief to detect new capabilities, integrations, deadline shifts, budget changes, and design additions, generating a ready-to-send Change Order reply.
 - **Zero-Server Shareable Proof Links:** Encodes compiled brief snapshots into the URL fragment (`#brief=...`) so briefs can be shared without any database or account.
 - **Multi-Modal Input (`+` Menu):** Supports zero-key live browser Voice Dictation, audio/voice-note transcription via Groq Whisper (`whisper-large-v3-turbo`), screenshot OCR via Gemini Vision, and local `.zip`/`.txt`/`.md`/`.eml`/`.json` chat import.
-- **Browser Extension (Manifest V3 Side Panel):** Audits highlighted client chats directly inside WhatsApp Web, Gmail, Slack, Upwork, or Fiverr with local PII masking and one-click handoff to `/workspace`.
+- **Browser Extension (Manifest V3 Side Panel):** Audits highlighted client chats directly inside WhatsApp Web, Gmail, Slack, Upwork, or Fiverr with local PII masking and one-click handoff to `/workspace`. Install on Microsoft Edge: https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf
 
 ## Pricing & Privacy
 - **Price:** Free ($0) with built-in demo tier, offline deterministic engine, and Bring-Your-Own-Key (BYOK) support.

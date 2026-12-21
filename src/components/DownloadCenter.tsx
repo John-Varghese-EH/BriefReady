@@ -18,7 +18,6 @@ import {
   ChromiumIcon,
   EdgeIcon,
   FirefoxIcon,
-  GitHubIcon,
   LinuxIcon,
   MacOsIcon,
   OperaIcon,
@@ -27,7 +26,6 @@ import {
 } from "@/components/icons/platform-icons";
 import {
   APP_VERSION,
-  EXTENSION_FIREFOX_ZIP_URL,
   EXTENSION_VERSION,
   EXTENSION_ZIP_URL,
   GITHUB_RELEASES_URL,
@@ -47,7 +45,6 @@ interface StoreItem {
   href: string;
   tintClass: string;
   Icon: typeof EdgeIcon;
-  fallbackHref: string;
 }
 
 const STORE_ITEMS: StoreItem[] = [
@@ -60,7 +57,6 @@ const STORE_ITEMS: StoreItem[] = [
     tintClass:
       "from-[#0078D4]/10 via-[#33C481]/5 to-transparent [[data-theme=dark]_&]:from-[#28AFEA]/14 [[data-theme=dark]_&]:via-[#33C481]/6",
     Icon: EdgeIcon,
-    fallbackHref: EXTENSION_ZIP_URL,
   },
   {
     id: "firefox",
@@ -71,7 +67,6 @@ const STORE_ITEMS: StoreItem[] = [
     tintClass:
       "from-[#FF7139]/10 via-[#9059FF]/5 to-transparent [[data-theme=dark]_&]:from-[#FF7139]/14 [[data-theme=dark]_&]:via-[#9059FF]/8",
     Icon: FirefoxIcon,
-    fallbackHref: EXTENSION_FIREFOX_ZIP_URL,
   },
   {
     id: "opera",
@@ -82,7 +77,6 @@ const STORE_ITEMS: StoreItem[] = [
     tintClass:
       "from-[#FF1B2D]/10 via-[#FF4F5E]/4 to-transparent [[data-theme=dark]_&]:from-[#FF1B2D]/14 [[data-theme=dark]_&]:via-[#FF4F5E]/6",
     Icon: OperaIcon,
-    fallbackHref: EXTENSION_ZIP_URL,
   },
 ];
 
@@ -388,20 +382,12 @@ export function DownloadCenter() {
           <div className="flex flex-wrap items-center gap-2.5 md:shrink-0">
             <a
               href={EXTENSION_ZIP_URL}
-              download="briefready-extension.zip"
+              target="_blank"
+              rel="noopener noreferrer"
               className="tactile-btn glass-cta inline-flex h-9 items-center gap-2 rounded-lg bg-accent px-4 text-xs font-medium text-accent-ink hover:opacity-95 focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Download className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-              <span>Download .zip</span>
-            </a>
-            <a
-              href={GITHUB_RELEASES_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tactile-btn inline-flex h-9 items-center gap-2 rounded-lg border border-hairline bg-subtle/75 px-3.5 text-xs font-medium text-ink hover:border-strong hover:bg-subtle focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <GitHubIcon className="h-3.5 w-3.5" />
-              <span>GitHub Releases</span>
+              <span>Latest Release</span>
             </a>
           </div>
         </div>
