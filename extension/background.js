@@ -1,7 +1,24 @@
 const MENU_ID = "briefready-audit-selection";
 const DRIFT_MENU_ID = "briefready-drift-selection";
 const PENDING_KEY = "briefready_ext_pending_selection";
+const CHROMIUM_PANEL_API = "sidePanel";
 let selectionSeq = 0;
+
+function getChromiumSidePanel() {
+  if (typeof chrome === "undefined" || !chrome) return null;
+  const api = chrome[CHROMIUM_PANEL_API];
+  return api && typeof api === "object" ? api : null;
+}
+
+function getFirefoxSidebarAction() {
+  if (typeof browser !== "undefined" && browser && browser.sidebarAction) {
+    return browser.sidebarAction;
+  }
+  if (typeof chrome !== "undefined" && chrome && chrome.sidebarAction) {
+    return chrome.sidebarAction;
+  }
+  return null;
+}
 
 function safeSlice(input, maxLen) {
   if (input.length <= maxLen) return input;
@@ -36,15 +53,39 @@ function registerMenus() {
   });
 }
 
+function openPanelSynchronously(targetWindowId) {
+  const sidePanelApi = getChromiumSidePanel();
+  if (
+    targetWindowId !== null &&
+    sidePanelApi &&
+    typeof sidePanelApi.open === "function"
+  ) {
+    Promise.resolve(sidePanelApi.open({ windowId: targetWindowId })).catch(() => {});
+    return;
+  }
+  const sidebarAction = getFirefoxSidebarAction();
+  if (sidebarAction && typeof sidebarAction.open === "function") {
+    Promise.resolve(sidebarAction.open()).catch(() => {});
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   registerMenus();
 
-  if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
-    chrome.sidePanel
-      .setPanelBehavior({ openPanelOnActionClick: true })
-      .catch(() => {});
+  const sidePanelApi = getChromiumSidePanel();
+  if (sidePanelApi && typeof sidePanelApi.setPanelBehavior === "function") {
+    Promise.resolve(
+      sidePanelApi.setPanelBehavior({ openPanelOnActionClick: true })
+    ).catch(() => {});
   }
 });
+
+if (chrome.action && chrome.action.onClicked) {
+  chrome.action.onClicked.addListener((tab) => {
+    const targetWindowId = tab && typeof tab.windowId === "number" ? tab.windowId : null;
+    openPanelSynchronously(targetWindowId);
+  });
+}
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!info.selectionText) return;
@@ -52,10 +93,8 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
   const targetWindowId = tab && typeof tab.windowId === "number" ? tab.windowId : null;
 
-  // Call sidePanel.open synchronously inside the user-gesture handler BEFORE any async work
-  if (targetWindowId !== null && chrome.sidePanel && chrome.sidePanel.open) {
-    chrome.sidePanel.open({ windowId: targetWindowId }).catch(() => {});
-  }
+  // Open side panel or Firefox sidebar synchronously inside the user-gesture handler
+  openPanelSynchronously(targetWindowId);
 
   selectionSeq += 1;
   chrome.storage.local

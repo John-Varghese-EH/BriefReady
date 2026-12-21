@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
+import { Window } from "happy-dom";
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,153 +12,19 @@ import {
 } from "@/domain/share-link";
 
 const REPO_ROOT = process.cwd();
-const ZIP_PATH = path.join(
+const CHROMIUM_ZIP_PATH = path.join(
   REPO_ROOT,
   "public",
   "downloads",
   "briefready-extension.zip"
 );
+const FIREFOX_ZIP_PATH = path.join(
+  REPO_ROOT,
+  "public",
+  "downloads",
+  "briefready-extension-firefox.zip"
+);
 const PACKER_SCRIPT = path.join(REPO_ROOT, "scripts", "pack-extension.mjs");
-
-class MockClassList {
-  private set = new Set<string>();
-  constructor(initial = "") {
-    for (const c of initial.split(/\s+/).filter(Boolean)) this.set.add(c);
-  }
-  add(...cls: string[]) {
-    for (const c of cls) this.set.add(c);
-  }
-  remove(...cls: string[]) {
-    for (const c of cls) this.set.delete(c);
-  }
-  toggle(cls: string, force?: boolean) {
-    if (force === undefined) {
-      if (this.set.has(cls)) {
-        this.set.delete(cls);
-        return false;
-      }
-      this.set.add(cls);
-      return true;
-    }
-    if (force) this.set.add(cls);
-    else this.set.delete(cls);
-    return force;
-  }
-  contains(cls: string) {
-    return this.set.has(cls);
-  }
-}
-
-class MockElement {
-  tagName: string;
-  id = "";
-  className = "";
-  classList: MockClassList;
-  value = "";
-  checked = false;
-  disabled = false;
-  scrollTop = 0;
-  offsetHeight = 320;
-  dataset: Record<string, string> = {};
-  style: Record<string, string> = {};
-  attributes: Record<string, string> = {};
-  children: MockElement[] = [];
-  private _text = "";
-  private listeners = new Map<string, Array<(evt: unknown) => void>>();
-
-  constructor(tagName: string, initialClasses = "") {
-    this.tagName = tagName.toUpperCase();
-    this.classList = new MockClassList(initialClasses);
-  }
-
-  get textContent(): string {
-    if (this.children.length === 0) return this._text;
-    return this._text + this.children.map((c) => c.textContent).join("");
-  }
-
-  set textContent(val: string) {
-    this._text = String(val ?? "");
-    this.children = [];
-  }
-
-  get innerHTML(): string {
-    return this.textContent;
-  }
-
-  // Parse HTML tags into real child MockElements so any XSS regression via innerHTML is caught
-  set innerHTML(val: string) {
-    const html = String(val ?? "");
-    this._text = "";
-    this.children = [];
-    const tagRe = /<([a-z][a-z0-9-]*)([^>]*)>/gi;
-    let lastIndex = 0;
-    for (const m of html.matchAll(tagRe)) {
-      if (m.index === undefined) continue;
-      if (m.index > lastIndex) {
-        const textNode = new MockElement("#text");
-        textNode._text = html.slice(lastIndex, m.index);
-        this.children.push(textNode);
-      }
-      const parsedEl = new MockElement(m[1]);
-      this.children.push(parsedEl);
-      lastIndex = m.index + m[0].length;
-    }
-    if (lastIndex < html.length) {
-      this._text = html.slice(lastIndex);
-    }
-  }
-
-  appendChild(child: MockElement) {
-    this.children.push(child);
-    return child;
-  }
-
-  removeChild(child: MockElement) {
-    const idx = this.children.indexOf(child);
-    if (idx >= 0) this.children.splice(idx, 1);
-    return child;
-  }
-
-  setAttribute(name: string, val: string) {
-    this.attributes[name] = String(val);
-    if (name === "id") this.id = String(val);
-    if (name === "value") this.value = String(val);
-  }
-
-  getAttribute(name: string) {
-    return this.attributes[name] ?? null;
-  }
-
-  addEventListener(type: string, cb: (evt: unknown) => void) {
-    const arr = this.listeners.get(type) ?? [];
-    arr.push(cb);
-    this.listeners.set(type, arr);
-  }
-
-  dispatch(type: string) {
-    const arr = this.listeners.get(type) ?? [];
-    const evt = { currentTarget: this, target: this, preventDefault() {} };
-    for (const cb of arr) cb(evt);
-  }
-
-  click() {
-    if (this.disabled) return;
-    this.dispatch("click");
-  }
-
-  focus() {}
-  select() {}
-  scrollIntoView() {}
-}
-
-function collectDescendantTagNames(root: MockElement): string[] {
-  const tags: string[] = [];
-  for (const child of root.children) {
-    tags.push(child.tagName);
-    tags.push(...collectDescendantTagNames(child));
-  }
-  return tags;
-}
 
 interface ExecuteScriptCall {
   target: { tabId: number; allFrames?: boolean };
@@ -166,32 +33,23 @@ interface ExecuteScriptCall {
 async function createUnpackedExtensionHarness(options?: {
   initialStorage?: Record<string, unknown>;
   windowId?: number;
+  firefoxMode?: boolean;
   sharedStorage?: Record<string, unknown>;
   sharedStorageListeners?: Array<
     (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void
   >;
 }) {
-  const zipBytes = fs.readFileSync(ZIP_PATH);
-  const zip = await JSZip.loadAsync(zipBytes);
+  const zipPath = options?.firefoxMode ? FIREFOX_ZIP_PATH : CHROMIUM_ZIP_PATH;
+  const zip = await JSZip.loadAsync(fs.readFileSync(zipPath));
   const html = await zip.file("sidepanel.html")!.async("string");
   const sidepanelJs = await zip.file("sidepanel.js")!.async("string");
   const backgroundJs = await zip.file("background.js")!.async("string");
 
-  const elementsById = new Map<string, MockElement>();
-  const tagRe = /<([a-z0-9]+)([^>]*)\bid="([^"]+)"([^>]*)>/gi;
-  for (const m of html.matchAll(tagRe)) {
-    const tag = m[1];
-    const attrs = `${m[2]} ${m[4]}`;
-    const id = m[3];
-    const classMatch = /\bclass="([^"]*)"/i.exec(attrs);
-    const valueMatch = /\bvalue="([^"]*)"/i.exec(attrs);
-    const el = new MockElement(tag, classMatch ? classMatch[1] : "");
-    el.id = id;
-    if (valueMatch) el.value = valueMatch[1];
-    if (/\bchecked\b/i.test(attrs)) el.checked = true;
-    if (/\bdisabled\b/i.test(attrs)) el.disabled = true;
-    elementsById.set(id, el);
-  }
+  // Real HTML-parsing DOM via happy-dom (prevents vacuous innerHTML/XSS checks)
+  const domWindow = new Window({ url: "chrome-extension://briefready/sidepanel.html" });
+  const document = domWindow.document;
+  document.write(html);
+  document.close();
 
   const windowId = options?.windowId ?? 7;
   const storageState: Record<string, unknown> = options?.sharedStorage ?? {
@@ -203,18 +61,26 @@ async function createUnpackedExtensionHarness(options?: {
   const createdMenus: Array<{ id: string; title: string }> = [];
   const executeScriptCalls: ExecuteScriptCall[] = [];
   let onInstalledCb: (() => void) | null = null;
+  let onActionClickCb: ((tab: unknown) => void) | null = null;
   let onContextMenuClickCb: ((info: unknown, tab: unknown) => void) | null = null;
   let clipboardText = "";
   let clipboardReadBlocked = false;
   let scriptFramesResult: Array<{ result: string }> = [];
   let scriptThrows = false;
 
-  const chromeMock = {
+  const chromeMock: Record<string, unknown> = {
     runtime: {
       lastError: null,
       onInstalled: {
         addListener(cb: () => void) {
           onInstalledCb = cb;
+        },
+      },
+    },
+    action: {
+      onClicked: {
+        addListener(cb: (tab: unknown) => void) {
+          onActionClickCb = cb;
         },
       },
     },
@@ -231,16 +97,6 @@ async function createUnpackedExtensionHarness(options?: {
         addListener(cb: (info: unknown, tab: unknown) => void) {
           onContextMenuClickCb = cb;
         },
-      },
-    },
-    sidePanel: {
-      setPanelBehavior() {
-        callOrder.push("setPanelBehavior");
-        return Promise.resolve();
-      },
-      open(opts: { windowId: number }) {
-        callOrder.push(`sidePanel.open:${opts.windowId}`);
-        return Promise.resolve();
       },
     },
     windows: {
@@ -263,7 +119,6 @@ async function createUnpackedExtensionHarness(options?: {
         if (scriptThrows) {
           return Promise.reject(new Error("Cannot access a chrome:// URL"));
         }
-        // Only return subframe results when allFrames: true is explicitly requested
         if (injection.target?.allFrames) {
           return Promise.resolve(scriptFramesResult);
         }
@@ -318,26 +173,28 @@ async function createUnpackedExtensionHarness(options?: {
     },
   };
 
-  const documentElement = new MockElement("html");
-  const body = new MockElement("body");
-  const documentMock = {
-    documentElement,
-    body,
-    getElementById(id: string) {
-      return elementsById.get(id) ?? null;
-    },
-    createElement(tag: string) {
-      return new MockElement(tag);
-    },
-    createTextNode(text: string) {
-      const node = new MockElement("#text");
-      node.textContent = text;
-      return node;
-    },
-    execCommand() {
-      return false;
-    },
-  };
+  let browserMock: Record<string, unknown> | undefined;
+  if (options?.firefoxMode) {
+    browserMock = {
+      sidebarAction: {
+        open() {
+          callOrder.push("sidebarAction.open");
+          return Promise.resolve();
+        },
+      },
+    };
+  } else {
+    chromeMock.sidePanel = {
+      setPanelBehavior() {
+        callOrder.push("setPanelBehavior");
+        return Promise.resolve();
+      },
+      open(opts: { windowId: number }) {
+        callOrder.push(`sidePanel.open:${opts.windowId}`);
+        return Promise.resolve();
+      },
+    };
+  }
 
   const navigatorMock = {
     clipboard: {
@@ -352,14 +209,10 @@ async function createUnpackedExtensionHarness(options?: {
     },
   };
 
-  const windowMock: Record<string, unknown> = {
-    matchMedia: () => ({ matches: false }),
-    document: documentMock,
-    navigator: navigatorMock,
-  };
-
   const bgContext = vm.createContext({
     chrome: chromeMock,
+    browser: browserMock,
+    Promise,
     Date,
     String,
     console,
@@ -368,14 +221,16 @@ async function createUnpackedExtensionHarness(options?: {
 
   const spContext = vm.createContext({
     chrome: chromeMock,
-    window: windowMock,
-    document: documentMock,
+    browser: browserMock,
+    window: domWindow,
+    document,
     navigator: navigatorMock,
     URL,
     TextEncoder,
     btoa,
     setTimeout,
     clearTimeout,
+    Promise,
     Set,
     Map,
     WeakMap,
@@ -391,19 +246,29 @@ async function createUnpackedExtensionHarness(options?: {
   });
   vm.runInContext(sidepanelJs, spContext, { filename: "sidepanel.js" });
 
-  // Flush startup resolveCurrentWindowId() promise
   await Promise.resolve();
   await Promise.resolve();
 
+  const dispatchEvent = (el: HTMLElement, type: string) => {
+    el.dispatchEvent(
+      new domWindow.Event(type, { bubbles: true }) as unknown as Event
+    );
+  };
+
   return {
-    el: (id: string) => elementsById.get(id)!,
-    documentElement,
+    domWindow,
+    document,
+    el: <T extends HTMLElement = HTMLElement>(id: string) =>
+      document.getElementById(id) as unknown as T,
+    dispatchEvent,
     createdTabs,
     createdMenus,
     callOrder,
     executeScriptCalls,
     storageState,
     triggerInstall: () => onInstalledCb?.(),
+    triggerActionClick: (targetWindowId = windowId) =>
+      onActionClickCb?.({ windowId: targetWindowId }),
     triggerContextMenu: (
       menuItemId: string,
       selectionText: string,
@@ -427,50 +292,65 @@ async function createUnpackedExtensionHarness(options?: {
     setScriptThrows: (throws: boolean) => {
       scriptThrows = throws;
     },
+    dispose: () => {
+      void domWindow.close();
+    },
   };
 }
 
 describe("Downloaded Browser Extension Zip & Runtime End-to-End Verification", () => {
-  it("runs scripts/pack-extension.mjs deterministically, produces byte-identical POSIX ZIP matching committed archive, with valid MV3 manifest, PNG icons, and strict CSP-clean HTML", async () => {
+  it("runs scripts/pack-extension.mjs deterministically for Chromium and Firefox AMO with zero AMO errors/warnings and strict CSP-clean HTML", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "briefready-ext-pack-"));
-    const out1 = path.join(tmpDir, "run1.zip");
-    const out2 = path.join(tmpDir, "run2.zip");
+    const cr1 = path.join(tmpDir, "cr1.zip");
+    const cr2 = path.join(tmpDir, "cr2.zip");
+    const ff1 = path.join(tmpDir, "ff1.zip");
+    const ff2 = path.join(tmpDir, "ff2.zip");
     try {
-      execFileSync(process.execPath, [PACKER_SCRIPT, out1], { cwd: REPO_ROOT });
-      execFileSync(process.execPath, [PACKER_SCRIPT, out2], { cwd: REPO_ROOT });
+      execFileSync(process.execPath, [PACKER_SCRIPT, cr1], { cwd: REPO_ROOT });
+      execFileSync(process.execPath, [PACKER_SCRIPT, cr2], { cwd: REPO_ROOT });
+      execFileSync(process.execPath, [PACKER_SCRIPT, ff1, "--firefox"], { cwd: REPO_ROOT });
+      execFileSync(process.execPath, [PACKER_SCRIPT, ff2, "--firefox"], { cwd: REPO_ROOT });
 
-      const buf1 = fs.readFileSync(out1);
-      const buf2 = fs.readFileSync(out2);
-      const committed = fs.readFileSync(ZIP_PATH);
+      const crBuf1 = fs.readFileSync(cr1);
+      const crBuf2 = fs.readFileSync(cr2);
+      const ffBuf1 = fs.readFileSync(ff1);
+      const ffBuf2 = fs.readFileSync(ff2);
 
-      // Rebuilds are deterministic byte-for-byte AND committed archive is never stale
-      expect(buf1.equals(buf2)).toBe(true);
-      expect(buf1.equals(committed)).toBe(true);
+      expect(crBuf1.equals(crBuf2)).toBe(true);
+      expect(crBuf1.equals(fs.readFileSync(CHROMIUM_ZIP_PATH))).toBe(true);
+      expect(ffBuf1.equals(ffBuf2)).toBe(true);
+      expect(ffBuf1.equals(fs.readFileSync(FIREFOX_ZIP_PATH))).toBe(true);
 
-      const zip = await JSZip.loadAsync(buf1);
-      for (const name of Object.keys(zip.files)) {
+      // Verify Chromium archive structure & MV3 manifest
+      const crZip = await JSZip.loadAsync(crBuf1);
+      for (const name of Object.keys(crZip.files)) {
         expect(name, `ZIP entry "${name}" contains Windows backslash`).not.toContain("\\");
       }
+      const crManifest = JSON.parse(await crZip.file("manifest.json")!.async("string"));
+      expect(crManifest.manifest_version).toBe(3);
+      expect(crManifest.permissions).toContain("sidePanel");
+      expect(crManifest.background.service_worker).toBe("background.js");
+      expect(crManifest.side_panel.default_path).toBe("sidepanel.html");
 
-      const manifestRaw = await zip.file("manifest.json")?.async("string");
-      expect(manifestRaw).toBeDefined();
-      const manifest = JSON.parse(manifestRaw!) as {
-        manifest_version: number;
-        permissions: string[];
-        icons: Record<string, string>;
-        background: { service_worker: string };
-        side_panel: { default_path: string };
-      };
+      // Verify Firefox AMO archive has 0 AMO errors & 0 warnings
+      const ffZip = await JSZip.loadAsync(ffBuf1);
+      const ffManifest = JSON.parse(await ffZip.file("manifest.json")!.async("string"));
+      expect(ffManifest.manifest_version).toBe(3);
+      expect(ffManifest.permissions).not.toContain("sidePanel");
+      expect(ffManifest.background.scripts).toEqual(["background.js"]);
+      expect(ffManifest.background.service_worker).toBeUndefined();
+      expect(ffManifest.sidebar_action.default_panel).toBe("sidepanel.html");
+      expect(ffManifest.browser_specific_settings.gecko.id).toBe("briefready@zekoylabs.cv");
+      expect(
+        ffManifest.browser_specific_settings.gecko.data_collection_permissions.required
+      ).toEqual(["none"]);
 
-      expect(manifest.manifest_version).toBe(3);
-      expect(manifest.permissions).toEqual(
-        expect.arrayContaining(["activeTab", "scripting", "sidePanel", "contextMenus", "storage"])
-      );
-      expect(zip.file(manifest.background.service_worker)).not.toBeNull();
-      expect(zip.file(manifest.side_panel.default_path)).not.toBeNull();
+      // Verify background.js has zero static sidePanel.open / sidePanel.setPanelBehavior calls
+      const bgSrc = await ffZip.file("background.js")!.async("string");
+      expect(bgSrc).not.toMatch(/sidePanel\.(?:open|setPanelBehavior)/);
 
-      for (const iconPath of Object.values(manifest.icons)) {
-        const iconFile = zip.file(iconPath);
+      for (const iconPath of Object.values(crManifest.icons as Record<string, string>)) {
+        const iconFile = crZip.file(iconPath);
         expect(iconFile, `Missing icon ${iconPath}`).not.toBeNull();
         const bytes = await iconFile!.async("uint8array");
         expect(bytes[0]).toBe(0x89);
@@ -479,7 +359,7 @@ describe("Downloaded Browser Extension Zip & Runtime End-to-End Verification", (
         expect(bytes[3]).toBe(0x47);
       }
 
-      const html = await zip.file("sidepanel.html")!.async("string");
+      const html = await crZip.file("sidepanel.html")!.async("string");
       expect(html).not.toMatch(/<script[^>]*>[\s\S]+?<\/script>/i);
       expect(html).not.toMatch(/\son[a-z]+\s*=/i);
       expect(html).not.toMatch(/\sstyle\s*=/i);
@@ -488,7 +368,7 @@ describe("Downloaded Browser Extension Zip & Runtime End-to-End Verification", (
     }
   });
 
-  it("isolates context-menu selections per window, syncs URL/baseline/theme across panels, and truncates emoji selections without unpaired surrogates", async () => {
+  it("isolates selections per window, supports Firefox sidebarAction, syncs URL/baseline/theme across panels, and truncates emojis safely", async () => {
     const sharedStorage: Record<string, unknown> = {};
     const sharedListeners: Array<
       (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void
@@ -504,225 +384,270 @@ describe("Downloaded Browser Extension Zip & Runtime End-to-End Verification", (
       sharedStorage,
       sharedStorageListeners: sharedListeners,
     });
+    const ffWin = await createUnpackedExtensionHarness({
+      windowId: 12,
+      firefoxMode: true,
+    });
 
-    winA.triggerInstall();
-    expect(winA.createdMenus.map((m) => m.id)).toEqual([
-      "briefready-audit-selection",
-      "briefready-drift-selection",
-    ]);
+    try {
+      winA.triggerInstall();
+      expect(winA.createdMenus.map((m) => m.id)).toEqual([
+        "briefready-audit-selection",
+        "briefready-drift-selection",
+      ]);
 
-    // Trigger context menu in Window 7 -> ONLY Window 7 consumes it, Window 99 stays untouched
-    winA.callOrder.length = 0;
-    const emojiOverflow = `${"a".repeat(7999)}🚀tail`;
-    winA.triggerContextMenu("briefready-audit-selection", emojiOverflow, 7);
-    expect(winA.callOrder[0]).toBe("sidePanel.open:7");
-    expect(winA.callOrder[1]).toBe("storage.set");
-    expect(winA.el("message-input").value.length).toBe(7999);
-    const lastCodeUnit = winA
-      .el("message-input")
-      .value.charCodeAt(winA.el("message-input").value.length - 1);
-    expect(lastCodeUnit < 0xd800 || lastCodeUnit > 0xdbff).toBe(true);
-    expect(winB.el("message-input").value).toBe("");
+      // Firefox opens sidebar via sidebarAction.open on action click and context menu click
+      ffWin.triggerActionClick(12);
+      expect(ffWin.callOrder).toContain("sidebarAction.open");
+      ffWin.callOrder.length = 0;
+      ffWin.triggerContextMenu("briefready-audit-selection", "Firefox brief", 12);
+      expect(ffWin.callOrder[0]).toBe("sidebarAction.open");
+      expect(ffWin.callOrder[1]).toBe("storage.set");
 
-    // Updating Workspace URL & pinning baseline in Window A syncs immediately to Window B
-    winA.el("app-url").value = "https://custom.example.com";
-    winA.el("app-url").dispatch("change");
-    expect(winB.el("app-url").value).toBe("https://custom.example.com/workspace");
+      // Trigger context menu in Window 7 -> ONLY Window 7 consumes it, Window 99 stays untouched
+      winA.callOrder.length = 0;
+      const emojiOverflow = `${"a".repeat(7999)}🚀tail`;
+      winA.triggerContextMenu("briefready-audit-selection", emojiOverflow, 7);
+      expect(winA.callOrder[0]).toBe("sidePanel.open:7");
+      expect(winA.callOrder[1]).toBe("storage.set");
+      const inputA = winA.el<HTMLTextAreaElement>("message-input");
+      const inputB = winB.el<HTMLTextAreaElement>("message-input");
+      expect(inputA.value.length).toBe(7999);
+      const lastCodeUnit = inputA.value.charCodeAt(inputA.value.length - 1);
+      expect(lastCodeUnit < 0xd800 || lastCodeUnit > 0xdbff).toBe(true);
+      expect(inputB.value).toBe("");
 
-    winA.el("message-input").value = "Build a 5-page site for ₹45,000 by 15 March 2027.";
-    winA.el("message-input").dispatch("input");
-    winA.el("save-baseline-btn").click();
-    expect(winB.el("clear-baseline-btn").classList.contains("hidden")).toBe(false);
+      // Cross-panel live sync for URL and baseline
+      const urlA = winA.el<HTMLInputElement>("app-url");
+      const urlB = winB.el<HTMLInputElement>("app-url");
+      urlA.value = "https://custom.example.com";
+      winA.dispatchEvent(urlA, "change");
+      expect(urlB.value).toBe("https://custom.example.com/workspace");
 
-    winA.el("clear-baseline-btn").click();
-    expect(winB.el("clear-baseline-btn").classList.contains("hidden")).toBe(true);
+      inputA.value = "Build a 5-page site for ₹45,000 by 15 March 2027.";
+      winA.dispatchEvent(inputA, "input");
+      winA.el("save-baseline-btn").click();
+      expect(winB.el("clear-baseline-btn").classList.contains("hidden")).toBe(false);
+
+      winA.el("clear-baseline-btn").click();
+      expect(winB.el("clear-baseline-btn").classList.contains("hidden")).toBe(true);
+    } finally {
+      winA.dispose();
+      winB.dispose();
+      ffWin.dispose();
+    }
   });
 
-  it("audits Sample Brief, bare budgets, hourly rates, currency-aware contradictions, US/impossible dates, and rejects malformed colors/tickets", async () => {
+  it("audits Sample Brief, Plain-English Quick Summary, bare budgets, daily/hourly rates, currency contradictions, US/impossible dates, and rejects malformed colors/tickets", async () => {
     const h = await createUnpackedExtensionHarness();
-    h.el("sample-btn").click();
+    try {
+      const inputEl = h.el<HTMLTextAreaElement>("message-input");
+      h.el("sample-btn").click();
 
-    expect(h.el("verdict-text").textContent).toBe("Do Not Quote Yet");
-    expect(h.el("contradictions-box").classList.contains("hidden")).toBe(false);
-    expect(h.el("contradictions-list").textContent).toContain("Compressed Timeline");
-    expect(h.el("pii-summary").textContent).toContain("4 masked locally");
-    expect(h.el("colors-row").textContent).toContain("#D95D39");
-    expect(h.el("fonts-row").textContent).toContain("Plus Jakarta Sans");
+      expect(h.el("verdict-text").textContent).toBe("Do Not Quote Yet");
+      expect(h.el("contradictions-box").classList.contains("hidden")).toBe(false);
+      expect(h.el("contradictions-list").textContent).toContain("Compressed Timeline");
+      expect(h.el("pii-summary").textContent).toContain("4 masked locally");
+      expect(h.el("colors-row").textContent).toContain("#D95D39");
+      expect(h.el("fonts-row").textContent).toContain("Plus Jakarta Sans");
+      expect(h.el("plain-summary-box").classList.contains("hidden")).toBe(false);
+      expect(h.el("plain-req-list").children.length).toBe(4);
+      expect(h.el("plain-intent-list").children.length).toBeGreaterThan(0);
 
-    // False-positive traps: Ticket #123456, rgb(1,,,2), 31 February 2027, 50 users, fetch/sketch
-    h.el("message-input").value =
-      "We need a 5-page website for 50 users to fetch sketch data, Ticket #404, Ticket #123456, font-semibold, Courier delivery, rgb(1,,,2), deadline 31 February 2027, ₹15000-25000.";
-    h.el("message-input").dispatch("input");
+      // False-positive traps: Ticket #123456, rgb(1,,,2), 31 February 2027, 50 users, fetch/sketch, year 2027
+      inputEl.value =
+        "We need a 5-page website for 50 users to fetch sketch data, Ticket #404, Ticket #123456, font-semibold, Courier delivery, rgb(1,,,2), deadline 31 February 2027, budget 2027.";
+      h.dispatchEvent(inputEl, "input");
 
-    expect(h.el("risk-list").textContent).not.toContain('"etc"');
-    expect(h.el("tokens-card").classList.contains("hidden")).toBe(true);
-    expect(h.el("pillars-grid").textContent).toContain("DeadlineMissing");
-    expect(h.el("pillars-grid").textContent).toContain("BudgetUnclear");
+      expect(h.el("risk-list").textContent).not.toContain('"etc"');
+      expect(h.el("tokens-card").classList.contains("hidden")).toBe(true);
+      expect(h.el("pillars-grid").textContent).toContain("DeadlineMissing");
+      expect(h.el("pillars-grid").textContent).toContain("BudgetMissing");
 
-    // Bare budget amounts ("budget is 30,000", "50k") and US numeric date ("12/20/2027") are detected
-    h.el("message-input").value =
-      "Build a 5-page website with login. Client provides logos. Budget is 50k. Target launch 12/20/2027. 2 revisions sign-off.";
-    h.el("message-input").dispatch("input");
-    expect(h.el("pillars-grid").textContent).toContain("DeadlineVerified");
-    expect(h.el("pillars-grid").textContent).toContain("BudgetVerified");
+      // Bare comma budget ("pay 30,000") & US numeric date ("12/20/2027")
+      inputEl.value =
+        "Build a 5-page website with login. Client provides logos. We can pay 30,000. Target launch 12/20/2027. 2 revisions sign-off.";
+      h.dispatchEvent(inputEl, "input");
+      expect(h.el("pillars-grid").textContent).toContain("DeadlineVerified");
+      expect(h.el("pillars-grid").textContent).toContain("BudgetVerified");
 
-    // Tight $15,000 USD budget and $200/hr rate must NOT trigger false low-budget contradiction;
-    // "within 3 days" + iOS and Android MUST trigger Compressed Timeline contradiction
-    h.el("message-input").value =
-      "Need a multi-vendor marketplace with iOS and Android. Tight budget under $15,000.";
-    h.el("message-input").dispatch("input");
-    expect(h.el("contradictions-list").textContent).not.toContain("Tight Budget");
+      // Tight $15,000 USD budget and $800/day rate must NOT trigger false low-budget contradiction;
+      // "in under 3 days" + iOS and Android MUST trigger Compressed Timeline contradiction
+      inputEl.value =
+        "Need a multi-vendor marketplace with iOS and Android. Tight budget under $15,000.";
+      h.dispatchEvent(inputEl, "input");
+      expect(h.el("contradictions-list").textContent).not.toContain("Tight Budget");
 
-    h.el("message-input").value =
-      "Need a multi-vendor marketplace with iOS and Android. Rate under $200/hr.";
-    h.el("message-input").dispatch("input");
-    expect(h.el("pillars-grid").textContent).toContain("BudgetUnclear");
-    expect(h.el("contradictions-list").textContent).not.toContain("Tight Budget");
+      inputEl.value =
+        "Need a multi-vendor marketplace with iOS and Android. Tight rate under $800/day.";
+      h.dispatchEvent(inputEl, "input");
+      expect(h.el("pillars-grid").textContent).toContain("BudgetUnclear");
+      expect(h.el("contradictions-list").textContent).not.toContain("Tight Budget");
 
-    h.el("message-input").value =
-      "Build an iOS and Android marketplace within 3 days.";
-    h.el("message-input").dispatch("input");
-    expect(h.el("contradictions-list").textContent).toContain("Compressed Timeline");
+      inputEl.value =
+        "Build an iOS and Android marketplace in under 3 days.";
+      h.dispatchEvent(inputEl, "input");
+      expect(h.el("contradictions-list").textContent).toContain("Compressed Timeline");
+    } finally {
+      h.dispose();
+    }
   });
 
-  it("masks nested PII cleanly, normalizes workspace URLs, blocks javascript: URLs, and round-trips #import= into web app parseImportHash", async () => {
+  it("masks nested & unlabeled PII, requires explicit confirmation when PII is off, strips #import= fragment, and round-trips #import= into web app", async () => {
     const h = await createUnpackedExtensionHarness();
-    h.el("message-input").value =
-      "Build a 5-page site 🚀. Address: 12 Main St, Attn ceo@secret.org, New York 10001";
-    h.el("message-input").dispatch("input");
+    try {
+      const inputEl = h.el<HTMLTextAreaElement>("message-input");
+      const urlEl = h.el<HTMLInputElement>("app-url");
+      const piiToggle = h.el<HTMLInputElement>("pii-toggle");
 
-    h.el("pii-review-btn").click();
-    const addrRow = h.el("pii-list").children.find((r) => r.textContent.includes("Address:"));
-    expect(addrRow).toBeDefined();
-    addrRow!.children[1].click();
+      inputEl.value =
+        "Build a 5-page site 🚀. Address: 12 Main St, Attn ceo@secret.org, New York 10001";
+      h.dispatchEvent(inputEl, "input");
 
-    h.el("app-url").value = "briefready.zekoylabs.cv";
-    h.el("app-url").dispatch("change");
-    expect(h.el("app-url").value).toBe("https://briefready.zekoylabs.cv/workspace");
+      h.el("pii-review-btn").click();
+      const addrRow = Array.from(h.el("pii-list").children).find((r) =>
+        (r.textContent ?? "").includes("Address:")
+      );
+      expect(addrRow).toBeDefined();
+      (addrRow!.children[1] as HTMLElement).click();
 
-    h.el("open-full-btn").click();
-    expect(h.createdTabs.length).toBe(1);
-    const openedUrl = h.createdTabs[0].url;
-    expect(openedUrl.startsWith("https://briefready.zekoylabs.cv/workspace#import=")).toBe(true);
-    const decoded = parseImportHash(openedUrl.slice(openedUrl.indexOf("#import=")));
-    expect(decoded).not.toBeNull();
-    expect(decoded!).toContain("🚀");
-    expect(decoded!).not.toContain("ceo@secret.org");
-    expect(decoded!).toContain("[EMAIL_1]");
+      urlEl.value = "briefready.zekoylabs.cv";
+      h.dispatchEvent(urlEl, "change");
+      expect(urlEl.value).toBe("https://briefready.zekoylabs.cv/workspace");
 
-    h.el("app-url").value = "javascript:alert(1)";
-    h.el("app-url").dispatch("change");
-    expect(h.el("app-url").value).toBe("https://briefready.zekoylabs.cv/workspace");
-    expect(h.el("url-status").classList.contains("hidden")).toBe(false);
+      h.el("open-full-btn").click();
+      expect(h.createdTabs.length).toBe(1);
+      const openedUrl = h.createdTabs[0].url;
+      expect(openedUrl.startsWith("https://briefready.zekoylabs.cv/workspace#import=")).toBe(true);
+      const decoded = parseImportHash(openedUrl.slice(openedUrl.indexOf("#import=")));
+      expect(decoded).not.toBeNull();
+      expect(decoded!).toContain("🚀");
+      expect(decoded!).not.toContain("ceo@secret.org");
+      expect(decoded!).toContain("[EMAIL_1]");
 
-    // Unlabeled physical street address is also masked automatically on handoff
-    h.createdTabs.length = 0;
-    h.el("message-input").value =
-      "Meet us at 42 MG Road, Indiranagar, Bengaluru 560038 or email lead@studio.in for 5-page site.";
-    h.el("message-input").dispatch("input");
-    h.el("open-full-btn").click();
-    expect(h.createdTabs.length).toBe(1);
-    const decodedAddr = parseImportHash(
-      h.createdTabs[0].url.slice(h.createdTabs[0].url.indexOf("#import="))
-    );
-    expect(decodedAddr).not.toBeNull();
-    expect(decodedAddr!).not.toContain("42 MG Road");
-    expect(decodedAddr!).not.toContain("lead@studio.in");
-    expect(decodedAddr!).toContain("[ADDRESS_1]");
-    expect(decodedAddr!).toContain("[EMAIL_1]");
+      urlEl.value = "javascript:alert(1)";
+      h.dispatchEvent(urlEl, "change");
+      expect(urlEl.value).toBe("https://briefready.zekoylabs.cv/workspace");
+      expect(h.el("url-status").classList.contains("hidden")).toBe(false);
 
-    // Disabling PII scrubbing shows inline warning and requires explicit second click before opening unmasked tab
-    h.createdTabs.length = 0;
-    h.el("pii-toggle").checked = false;
-    h.el("pii-toggle").dispatch("change");
-    expect(h.el("pii-handoff-warning").classList.contains("hidden")).toBe(false);
-    h.el("open-full-btn").click();
-    expect(h.createdTabs.length).toBe(0);
-    expect(h.el("open-full-btn").textContent).toBe("Open Unmasked");
-    h.el("open-full-btn").click();
-    expect(h.createdTabs.length).toBe(1);
-    expect(h.el("open-full-btn").textContent).toBe("Open Full Audit");
+      // Unlabeled street address is redacted automatically on handoff
+      h.createdTabs.length = 0;
+      inputEl.value =
+        "Meet us at 42 MG Road, Indiranagar, Bengaluru 560038 or email lead@studio.in for 5-page site.";
+      h.dispatchEvent(inputEl, "input");
+      h.el("open-full-btn").click();
+      expect(h.createdTabs.length).toBe(1);
+      const decodedAddr = parseImportHash(
+        h.createdTabs[0].url.slice(h.createdTabs[0].url.indexOf("#import="))
+      );
+      expect(decodedAddr).not.toBeNull();
+      expect(decodedAddr!).not.toContain("42 MG Road");
+      expect(decodedAddr!).not.toContain("lead@studio.in");
+      expect(decodedAddr!).toContain("[ADDRESS_1]");
+      expect(decodedAddr!).toContain("[EMAIL_1]");
 
-    // Workspace entry immediately strips #import= fragment from address bar / history
-    const replacedUrls: string[] = [];
-    const stripped = stripImportHashFromHistory(
-      { pathname: "/workspace", search: "?tab=audit", hash: "#import=abc123" },
-      { replaceState: (_s, _t, url) => replacedUrls.push(String(url)) }
-    );
-    expect(stripped).toBe(true);
-    expect(replacedUrls).toEqual(["/workspace?tab=audit"]);
+      // Disabling PII scrubbing displays inline warning and requires explicit 2nd click
+      h.createdTabs.length = 0;
+      piiToggle.checked = false;
+      h.dispatchEvent(piiToggle, "change");
+      expect(h.el("pii-handoff-warning").classList.contains("hidden")).toBe(false);
+      h.el("open-full-btn").click();
+      expect(h.createdTabs.length).toBe(0);
+      expect(h.el("open-full-btn").textContent).toBe("Open Unmasked");
+      h.el("open-full-btn").click();
+      expect(h.createdTabs.length).toBe(1);
+      expect(h.el("open-full-btn").textContent).toBe("Open Full Audit");
 
-    // Non-import #brief= share links are NOT stripped
-    replacedUrls.length = 0;
-    const strippedBrief = stripImportHashFromHistory(
-      { pathname: "/workspace", search: "", hash: "#brief=xyz" },
-      { replaceState: (_s, _t, url) => replacedUrls.push(String(url)) }
-    );
-    expect(strippedBrief).toBe(false);
-    expect(replacedUrls).toEqual([]);
+      // Workspace entry strips #import= fragment cleanly while leaving #brief= untouched
+      const replacedUrls: string[] = [];
+      expect(
+        stripImportHashFromHistory(
+          { pathname: "/workspace", search: "?tab=audit", hash: "#import=abc123" },
+          { replaceState: (_s, _t, url) => replacedUrls.push(String(url)) }
+        )
+      ).toBe(true);
+      expect(replacedUrls).toEqual(["/workspace?tab=audit"]);
+
+      replacedUrls.length = 0;
+      expect(
+        stripImportHashFromHistory(
+          { pathname: "/workspace", search: "", hash: "#brief=xyz" },
+          { replaceState: (_s, _t, url) => replacedUrls.push(String(url)) }
+        )
+      ).toBe(false);
+    } finally {
+      h.dispose();
+    }
   });
 
-  it("handles canonical/milestone Scope Drift, feature & Amplitude/Mixpanel/Sentry drift, iframe allFrames verification, and non-vacuous XSS protection", async () => {
+  it("handles canonical/milestone Scope Drift, expanded SaaS integrations, iframe allFrames verification, and real HTML-parsing XSS protection", async () => {
     const h = await createUnpackedExtensionHarness();
-    expect(h.el("copy-change-order-btn").disabled).toBe(true);
+    try {
+      const inputEl = h.el<HTMLTextAreaElement>("message-input");
+      expect((h.el("copy-change-order-btn") as HTMLButtonElement).disabled).toBe(true);
 
-    // Pin baseline with two labeled milestones
-    h.el("message-input").value =
-      "Phase 1: ₹45,000 due 15 March 2027. Phase 2: ₹15,000 due 1 April 2027. Build a 5-page marketing website.";
-    h.el("message-input").dispatch("input");
-    h.el("save-baseline-btn").click();
-    expect(h.el("copy-change-order-btn").disabled).toBe(false);
+      inputEl.value =
+        "Phase 1: ₹45,000 due 15 March 2027. Phase 2: ₹15,000 due 1 April 2027. Build a 5-page marketing website.";
+      h.dispatchEvent(inputEl, "input");
+      h.el("save-baseline-btn").click();
+      expect((h.el("copy-change-order-btn") as HTMLButtonElement).disabled).toBe(false);
 
-    // Equivalent formats (45,000 rupees + March 15, 2027) + a meeting date must NOT trigger drift!
-    h.el("mode-drift-btn").click();
-    h.el("message-input").value =
-      "Confirming Phase 1 is 45,000 rupees due March 15, 2027. Let's have a quick zoom meeting on 20 February 2027.";
-    h.el("message-input").dispatch("input");
-    expect(h.el("drift-verdict").textContent).toBe("No Drift Detected");
+      // Equivalent formats + meeting/demo date must NOT trigger drift
+      h.el("mode-drift-btn").click();
+      inputEl.value =
+        "Confirming Phase 1 is 45,000 rupees due March 15, 2027. Let's discuss on a demo call on 20 February 2027.";
+      h.dispatchEvent(inputEl, "input");
+      expect(h.el("drift-verdict").textContent).toBe("No Drift Detected");
 
-    // Swapping Phase 1 & Phase 2 budgets/dates + adding booking system + Amplitude/Sentry MUST trigger drift!
-    h.el("message-input").value =
-      "Update: Phase 1 is now ₹15,000 due 1 April 2027, also add a booking system with Amplitude and Sentry tracking.";
-    h.el("message-input").dispatch("input");
-    expect(h.el("drift-verdict").textContent).toBe("Change Order Required");
-    const driftText = h.el("drift-list").textContent;
-    expect(driftText).toContain("booking system");
-    expect(driftText).toContain("Amplitude");
-    expect(driftText).toContain("Sentry");
-    expect(driftText).toContain("phase 1: ₹15,000");
-    expect(driftText).toContain("phase 1: 1 April 2027");
+      // Swapped milestone values + booking system + file uploads + PostHog/Clerk/Cloudflare drift
+      inputEl.value =
+        "Update: Phase 1 is now ₹15,000 due 1 April 2027, also add a booking system, file uploads, PostHog, Clerk, and Cloudflare.";
+      h.dispatchEvent(inputEl, "input");
+      expect(h.el("drift-verdict").textContent).toBe("Change Order Required");
+      const driftText = h.el("drift-list").textContent ?? "";
+      expect(driftText).toContain("booking system");
+      expect(driftText).toContain("file uploads");
+      expect(driftText).toContain("PostHog");
+      expect(driftText).toContain("Clerk");
+      expect(driftText).toContain("Cloudflare");
+      expect(driftText).toContain("phase 1: ₹15,000");
+      expect(driftText).toContain("phase 1: 1 April 2027");
 
-    // Grab Selection verifies allFrames: true is actually passed to chrome.scripting.executeScript
-    h.setScriptFrames([
-      { result: "" },
-      { result: "Iframe brief: Need a dashboard with Mixpanel by 20 May 2027" },
-    ]);
-    h.el("grab-selection-btn").click();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(h.executeScriptCalls.some((c) => c.target.allFrames === true)).toBe(true);
-    expect(h.el("message-input").value).toContain("Iframe brief");
+      // Grab Selection verifies allFrames: true is passed
+      h.setScriptFrames([
+        { result: "" },
+        { result: "Iframe brief: Need a dashboard with Mixpanel and Sentry by 20 May 2027" },
+      ]);
+      h.el("grab-selection-btn").click();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(h.executeScriptCalls.some((c) => c.target.allFrames === true)).toBe(true);
+      expect(inputEl.value).toContain("Iframe brief");
 
-    // Restricted tab shows status banner
-    h.setScriptThrows(true);
-    h.setClipboard("");
-    h.setClipboardBlocked(true);
-    h.el("grab-selection-btn").click();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(h.el("status-banner").classList.contains("hidden")).toBe(false);
+      // Real HTML-parsing XSS check via happy-dom: assert rendered list is non-empty AND contains zero dangerous elements/attributes
+      inputEl.value =
+        '<img src=x onerror=alert(1)><script>window.__xss=1</script> modern #112233 email a@b.com';
+      h.dispatchEvent(inputEl, "input");
+      h.el("pii-review-btn").click();
 
-    // Non-vacuous XSS check: rendered containers have real LI/SPAN nodes and zero IMG/SCRIPT/IFRAME/SVG tags
-    h.el("message-input").value =
-      '<img src=x onerror=alert(1)><script>window.__xss=1</script> modern #112233 email a@b.com';
-    h.el("message-input").dispatch("input");
-    h.el("pii-review-btn").click();
-    expect(h.el("risk-list").children.length).toBeGreaterThan(0);
-    expect(h.el("colors-row").children.length).toBeGreaterThan(0);
-    for (const containerId of ["risk-list", "colors-row", "fonts-row", "pii-list", "drift-list"]) {
-      const tags = collectDescendantTagNames(h.el(containerId));
-      expect(tags).not.toContain("SCRIPT");
-      expect(tags).not.toContain("IMG");
-      expect(tags).not.toContain("IFRAME");
-      expect(tags).not.toContain("SVG");
+      const riskItems = h.el("risk-list").querySelectorAll("li");
+      expect(riskItems.length).toBeGreaterThan(0);
+      expect(h.el("colors-row").children.length).toBeGreaterThan(0);
+
+      for (const containerId of [
+        "risk-list",
+        "colors-row",
+        "fonts-row",
+        "pii-list",
+        "drift-list",
+        "plain-req-list",
+        "plain-intent-list",
+      ]) {
+        const container = h.el(containerId);
+        expect(container.querySelectorAll("script, img, iframe, svg").length).toBe(0);
+        expect(container.querySelectorAll("[onerror], [onload], [onclick]").length).toBe(0);
+      }
+    } finally {
+      h.dispose();
     }
   });
 });

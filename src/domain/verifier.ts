@@ -282,7 +282,7 @@ const CONTRADICTION_RULES: ContradictionRule[] = [
     title: "Compressed Timeline vs. Multi-Module Build",
     description:
       "An urgent short-horizon deadline is paired with features that require multi-week engineering and QA.",
-    patternA: /\b(?:by friday|tomorrow|this week|within 48 hours|2 days|3 days|asap|next week)\b/i,
+    patternA: /\b(?:by friday|tomorrow|this week|within 48 hours|(?:next|within|in\s+under|in)\s+[1-7]\s+days?|[1-7]\s+days?|asap|next week)\b/i,
     patternB: /\b(?:marketplace|multi-vendor|ios and android|payment gateway|admin panel|custom backend|integrations)\b/i,
   },
   {
