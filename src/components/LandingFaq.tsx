@@ -49,7 +49,7 @@ export function LandingFaq() {
   return (
     <section
       aria-label="Frequently Asked Questions"
-      className="mt-12 sm:mt-16 rounded-[26px] border border-hairline/90 bg-surface/75 p-5 backdrop-blur-2xl squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] sm:p-8"
+      className="mt-12 sm:mt-16 rounded-[26px] border border-hairline/90 bg-surface/92 p-5 squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:bg-surface/90 [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] sm:p-8"
     >
       <div className="grid grid-cols-1 gap-6 md:grid-cols-12 md:gap-10">
         <div className="md:col-span-4">

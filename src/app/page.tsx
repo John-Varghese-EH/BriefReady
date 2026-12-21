@@ -1,13 +1,14 @@
 import { ArrowUpRight, Download, Puzzle } from "lucide-react";
 import { headers } from "next/headers";
-import Link from "next/link";
 import { FeatureShowcaseCards } from "@/components/FeatureShowcaseCards";
 import { getAppUrl } from "@/domain/app-url";
 import { GitHubStarPill } from "@/components/GitHubStarPill";
+import { HeroVideoBackdrop } from "@/components/HeroVideoBackdrop";
 import { LandingFaq } from "@/components/LandingFaq";
 import { LandingHeroPreview } from "@/components/LandingHeroPreview";
 import { LandingNavbar } from "@/components/LandingNavbar";
 import { SiteFooter } from "@/components/SiteFooter";
+import { WorkspaceLink } from "@/components/WorkspaceTransition";
 
 const APP_URL = getAppUrl();
 
@@ -151,29 +152,8 @@ export default async function HomePage() {
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-canvas text-ink">
-      {/* Hero video with subtle bottom-edge fade into canvas */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[460px] overflow-hidden sm:h-[760px]"
-        style={{
-          maskImage: "linear-gradient(to bottom, black 82%, transparent 100%)",
-          WebkitMaskImage:
-            "linear-gradient(to bottom, black 82%, transparent 100%)",
-        }}
-      >
-        <video
-          autoPlay
-          muted
-          loop
-          playsInline
-          className="h-full w-full object-cover object-top opacity-100 sm:object-center [[data-theme=dark]_&]:opacity-35"
-        >
-          <source
-            src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260319_015952_e1deeb12-8fb7-4071-a42a-60779fc64ab6.mp4"
-            type="video/mp4"
-          />
-        </video>
-      </div>
+      {/* Isolated GPU-composited hero video (auto-pauses offscreen) */}
+      <HeroVideoBackdrop src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260319_015952_e1deeb12-8fb7-4071-a42a-60779fc64ab6.mp4" />
 
       <script
         type="application/ld+json"
@@ -197,15 +177,15 @@ export default async function HomePage() {
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3 sm:mt-7">
-            <Link
+            <WorkspaceLink
               href="/workspace"
-              className="group tactile-btn inline-flex h-11 items-center gap-3 rounded-xl bg-accent pl-5 pr-3 text-sm font-medium text-accent-ink shadow-[0_10px_28px_-8px_rgba(0,0,0,0.35)] hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent md:shadow-none"
+              className="group tactile-btn glass-cta inline-flex h-11 items-center gap-3 rounded-xl bg-accent pl-5 pr-3 text-sm font-medium text-accent-ink shadow-[0_10px_28px_-8px_rgba(0,0,0,0.35)] hover:opacity-95 focus-visible:ring-2 focus-visible:ring-accent md:shadow-none"
             >
               <span>Open Workspace</span>
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-accent-ink/15 transition-transform duration-150 group-hover:scale-105 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-accent-ink/15 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
               </span>
-            </Link>
+            </WorkspaceLink>
             <a
               href="/downloads/briefready-extension.zip"
               download="briefready-extension.zip"
@@ -230,7 +210,7 @@ export default async function HomePage() {
         <section
           id="extension"
           aria-label="Browser Extension Download"
-          className="mt-12 rounded-[26px] border border-hairline/90 bg-surface/75 p-5 backdrop-blur-2xl squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] sm:mt-16 sm:p-8"
+          className="mt-12 rounded-[26px] border border-hairline/90 bg-surface/92 p-5 squircle-card shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_20px_60px_-16px_rgba(0,0,0,0.08)] [[data-theme=dark]_&]:bg-surface/90 [[data-theme=dark]_&]:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_70px_-16px_rgba(0,0,0,0.6)] sm:mt-16 sm:p-8"
         >
           <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
             <div className="max-w-2xl">
