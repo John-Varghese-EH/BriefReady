@@ -2,15 +2,12 @@ import https from "node:https";
 import { isIP } from "node:net";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 import {
   type VerifiedPublicHttpsTarget,
   resolveAndPinPublicHttpsUrl,
 } from "@/server/url-safety";
-
-const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, private",
-};
 
 const MAX_WEBHOOK_REQUEST_BYTES = 64 * 1024;
 

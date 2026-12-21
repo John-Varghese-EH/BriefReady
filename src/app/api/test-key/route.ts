@@ -7,11 +7,8 @@ import {
   parseProviderId,
   sanitizeHeaderApiKey,
 } from "@/server/providers/types";
+import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
-
-const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, private",
-};
 
 export async function POST(request: NextRequest) {
   const rate = await checkEndpointRateLimit(request.headers, "test-key", 15, 60_000);

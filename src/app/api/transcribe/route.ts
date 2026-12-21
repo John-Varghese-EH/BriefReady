@@ -10,9 +10,9 @@ import {
   hasInvalidApiKeyChars,
   sanitizeHeaderApiKey,
 } from "@/server/providers/types";
+import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 
-const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 const MAX_AUDIO_MULTIPART_BYTES = MAX_AUDIO_BYTES + 256 * 1024;
 

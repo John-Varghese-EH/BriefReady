@@ -108,7 +108,7 @@ export async function packExtension(
     const dirObj = zip.files[dirPath];
     if (dirObj) {
       dirObj.date = FIXED_ZIP_DATE;
-      dirObj.unixPermissions = "755";
+      dirObj.unixPermissions = 0o755;
     }
   }
 
@@ -116,7 +116,7 @@ export async function packExtension(
     const data = readNormalizedEntryData(file.fullPath, file.relPosix, target);
     zip.file(file.relPosix, data, {
       date: FIXED_ZIP_DATE,
-      unixPermissions: "644",
+      unixPermissions: 0o644,
     });
   }
 

@@ -11,9 +11,9 @@ import {
   sanitizeApiKey,
 } from "@/server/providers/gemini";
 import { hasInvalidApiKeyChars } from "@/server/providers/types";
+import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 
-const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGE_MULTIPART_BYTES = MAX_IMAGE_BYTES + 256 * 1024;
 
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     );
   }
   const byokKey = sanitizeApiKey(rawByokHeader ?? "");
-  const byokModel = request.headers.get("x-byok-model")?.trim() || null;
+  const byokModel = request.headers.get("x-byok-model")?.trim().slice(0, 128) || null;
   const byokConfigured = Boolean(byokProvider || byokKey);
   const usingByok = byokProvider === "gemini" && Boolean(byokKey);
 

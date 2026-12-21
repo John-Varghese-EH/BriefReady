@@ -5,6 +5,7 @@ import {
   compileHybridBrief,
 } from "@/domain/verifier";
 import { scanAmbiguities } from "@/domain/scanner";
+import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit, checkFreeTierRateLimit } from "@/server/rate-limit";
 import {
   DEFAULT_GEMINI_MODEL,
@@ -18,10 +19,6 @@ import {
   parseProviderId,
   sanitizeHeaderApiKey,
 } from "@/server/providers/types";
-
-const NO_STORE_HEADERS = {
-  "Cache-Control": "no-store, no-cache, must-revalidate, private",
-};
 
 const MAX_ANALYZE_REQUEST_BYTES = 48 * 1024;
 
@@ -65,7 +62,7 @@ export async function POST(request: NextRequest) {
           parsedBody.error.issues[0]?.message ||
           "Message must be between 1 and 8,000 characters.",
       },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
