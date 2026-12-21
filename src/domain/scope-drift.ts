@@ -30,7 +30,7 @@ export interface ScopeDriftReport {
 }
 
 const INTEGRATION_RE =
-  /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp|notion|airtable|analytics|amplitude|mixpanel|sentry)\b/gi;
+  /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp|notion|airtable|analytics|amplitude|mixpanel|sentry|posthog|segment|datadog|clerk|auth0|resend|sendgrid|algolia|intercom|zendesk|linear|jira|github|aws|cloudflare)\b/gi;
 
 const BUDGET_UNIT = "(?:k|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)\\b";
 const BUDGET_CUR_PREFIX = "(?:₹|\\$|€|£|\\b(?:rs\\.?|inr|usd|eur|gbp)\\b)";

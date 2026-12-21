@@ -8,11 +8,17 @@ const TEXT_EXTENSIONS = new Set([".js", ".json", ".html", ".css", ".md", ".svg"]
 
 const rootDir = process.cwd();
 const extensionDir = path.join(rootDir, "extension");
-const defaultOutputZipPath = path.join(
+const defaultChromiumZipPath = path.join(
   rootDir,
   "public",
   "downloads",
   "briefready-extension.zip"
+);
+const defaultFirefoxZipPath = path.join(
+  rootDir,
+  "public",
+  "downloads",
+  "briefready-extension-firefox.zip"
 );
 
 function compareCodeUnits(a, b) {
@@ -38,15 +44,53 @@ function collectFiles(dir, baseDir) {
   return files.sort((a, b) => compareCodeUnits(a.relPosix, b.relPosix));
 }
 
-function readNormalizedEntryData(fullPath) {
+function transformManifestForTarget(rawJson, target) {
+  const manifest = JSON.parse(rawJson);
+  if (target === "firefox") {
+    delete manifest.minimum_chrome_version;
+    delete manifest.side_panel;
+    if (Array.isArray(manifest.permissions)) {
+      manifest.permissions = manifest.permissions.filter((p) => p !== "sidePanel");
+    }
+    manifest.background = { scripts: ["background.js"] };
+    if (!manifest.sidebar_action) {
+      manifest.sidebar_action = {
+        default_panel: "sidepanel.html",
+        default_title: "BriefReady",
+        default_icon: manifest.icons,
+      };
+    }
+    manifest.browser_specific_settings = {
+      gecko: {
+        id: "briefready@zekoylabs.cv",
+        strict_min_version: "121.0",
+        data_collection_permissions: { required: ["none"] },
+      },
+    };
+  } else {
+    delete manifest.sidebar_action;
+    delete manifest.browser_specific_settings;
+    manifest.background = { service_worker: "background.js" };
+  }
+  return `${JSON.stringify(manifest, null, 2)}\n`;
+}
+
+function readNormalizedEntryData(fullPath, relPosix, target) {
   const raw = fs.readFileSync(fullPath);
   const ext = path.extname(fullPath).toLowerCase();
   if (!TEXT_EXTENSIONS.has(ext)) return raw;
-  // Normalize CRLF -> LF so Windows and Linux/macOS checkouts produce byte-identical ZIPs
-  return Buffer.from(raw.toString("utf8").replace(/\r\n/g, "\n"), "utf8");
+  const normalizedLf = raw.toString("utf8").replace(/\r\n/g, "\n");
+  if (relPosix === "manifest.json" && (target === "chromium" || target === "firefox")) {
+    return Buffer.from(transformManifestForTarget(normalizedLf, target), "utf8");
+  }
+  return Buffer.from(normalizedLf, "utf8");
 }
 
-export async function packExtensionZip(outputPath = defaultOutputZipPath) {
+export async function packExtension(
+  outputPath = defaultChromiumZipPath,
+  options = {}
+) {
+  const target = options.target === "firefox" ? "firefox" : "chromium";
   const zip = new JSZip();
   const files = collectFiles(extensionDir, extensionDir);
   const dirs = new Set();
@@ -68,7 +112,7 @@ export async function packExtensionZip(outputPath = defaultOutputZipPath) {
   }
 
   for (const file of files) {
-    const data = readNormalizedEntryData(file.fullPath);
+    const data = readNormalizedEntryData(file.fullPath, file.relPosix, target);
     zip.file(file.relPosix, data, {
       date: FIXED_ZIP_DATE,
       unixPermissions: "644",
@@ -83,8 +127,10 @@ export async function packExtensionZip(outputPath = defaultOutputZipPath) {
   });
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, buffer);
-  return { count: files.length, byteLength: buffer.byteLength, outputPath };
+  return { count: files.length, byteLength: buffer.byteLength, outputPath, target };
 }
+
+export const packExtensionZip = packExtension;
 
 const isDirectRun =
   process.argv[1] &&
@@ -92,17 +138,31 @@ const isDirectRun =
     path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 
 if (isDirectRun) {
-  const target = process.argv[2]
-    ? path.resolve(process.argv[2])
-    : defaultOutputZipPath;
-  packExtensionZip(target)
-    .then(({ count, byteLength, outputPath }) => {
+  const args = process.argv.slice(2);
+  const firefoxFlag = args.includes("--firefox");
+  const positional = args.filter((a) => !a.startsWith("--"));
+
+  const run = async () => {
+    if (positional.length > 0) {
+      const target = firefoxFlag ? "firefox" : "chromium";
+      const res = await packExtension(path.resolve(positional[0]), { target });
       console.log(
-        `Packed ${count} files into ${path.relative(rootDir, outputPath)} (${byteLength} bytes)`
+        `Packed ${res.count} ${target} files into ${path.relative(rootDir, res.outputPath)} (${res.byteLength} bytes)`
       );
-    })
-    .catch((err) => {
-      console.error(err);
-      process.exit(1);
-    });
+      return;
+    }
+    const cr = await packExtension(defaultChromiumZipPath, { target: "chromium" });
+    const ff = await packExtension(defaultFirefoxZipPath, { target: "firefox" });
+    console.log(
+      `Packed ${cr.count} chromium files into ${path.relative(rootDir, cr.outputPath)} (${cr.byteLength} bytes)`
+    );
+    console.log(
+      `Packed ${ff.count} firefox files into ${path.relative(rootDir, ff.outputPath)} (${ff.byteLength} bytes)`
+    );
+  };
+
+  run().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
 }

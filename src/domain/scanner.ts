@@ -179,6 +179,11 @@ const LEXICAL_RULES: LexicalRule[] = [
       "multilingual",
       "multi-language",
       "user roles",
+      "role-based access",
+      "file uploads",
+      "file upload",
+      "search and filter",
+      "filters",
     ],
     riskReason:
       "High-effort technical capability mentioned casually without specifying providers, roles, or acceptance scope.",
@@ -279,7 +284,7 @@ export function scanAmbiguities(
   }> = [
     {
       pattern:
-        /\b(?:next|within|in)\s+\d+\s+(?:hour|hours|day|days|week|weeks)\b/gi,
+        /\b(?:next|within|in\s+under|in)\s+\d+\s+(?:hour|hours|day|days|week|weeks)\b/gi,
       category: "urgency",
       riskReason:
         "Relative or compressed timeline without a confirmed calendar date, milestone plan, or dependency sign-off.",

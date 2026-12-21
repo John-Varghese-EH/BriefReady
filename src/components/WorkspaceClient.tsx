@@ -55,6 +55,10 @@ import {
   unmaskText,
 } from "@/domain/pii";
 import {
+  buildPlainEnglishBrief,
+  formatPlainEnglishText,
+} from "@/domain/plain-english";
+import {
   type AppPreferences,
   type ByokSettings,
   type DefaultExportFormat,
@@ -235,6 +239,7 @@ export function WorkspaceClient() {
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [scopeDriftOpen, setScopeDriftOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [plainSummaryOpen, setPlainSummaryOpen] = useState(true);
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [byokSettings, setByokSettings] = useState<ByokSettings>(DEFAULT_BYOK);
   const [byokWarning, setByokWarning] = useState<string | null>(null);
@@ -757,6 +762,11 @@ export function WorkspaceClient() {
       }
     }
   }, []);
+
+  const plainEnglishSummary = useMemo(
+    () => (compiledBrief ? buildPlainEnglishBrief(compiledBrief) : null),
+    [compiledBrief]
+  );
 
   const handleSaveOverride = (itemId: string, overrideValue = editDraftValue) => {
     if (!compiledBrief) return;
@@ -1607,6 +1617,121 @@ export function WorkspaceClient() {
                       value="audit"
                       className="flex-1 space-y-2.5 p-3.5 pb-28 sm:space-y-3 sm:p-5 lg:pb-6"
                     >
+                      {plainEnglishSummary && auditFilter === "all" && (
+                        <div className="rounded-xl border border-hairline bg-subtle/40 p-3.5 sm:p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                                Plain-English Summary
+                              </div>
+                              <p className="mt-0.5 text-xs font-medium text-ink">
+                                {plainEnglishSummary.oneLiner}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCopy(
+                                    "plain-english",
+                                    formatPlainEnglishText(
+                                      plainEnglishSummary,
+                                      compiledBrief.projectTitle
+                                    )
+                                  )
+                                }
+                                className="tactile-btn inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:border-strong"
+                              >
+                                {copiedTarget === "plain-english" ? (
+                                  <>
+                                    <Check className="h-3 w-3" strokeWidth={1.75} />
+                                    <span>Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3 w-3" strokeWidth={1.5} />
+                                    <span>Copy Summary</span>
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPlainSummaryOpen((v) => !v)}
+                                aria-expanded={plainSummaryOpen}
+                                className="tactile-btn inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary hover:text-ink"
+                              >
+                                <span>{plainSummaryOpen ? "Hide" : "Show"}</span>
+                                <ChevronDown
+                                  className={`h-3 w-3 transition-transform ${
+                                    plainSummaryOpen ? "rotate-180" : ""
+                                  }`}
+                                  strokeWidth={1.75}
+                                />
+                              </button>
+                            </div>
+                          </div>
+
+                          {plainSummaryOpen && (
+                            <div className="mt-3 grid gap-3 border-t border-hairline/70 pt-3 sm:grid-cols-2">
+                              <div className="space-y-1.5">
+                                <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                                  Requirements (Point-Wise)
+                                </div>
+                                <ul className="space-y-1.5 text-xs leading-relaxed text-ink">
+                                  {plainEnglishSummary.requirements.map((req) => (
+                                    <li
+                                      key={req.pillar}
+                                      className="flex items-start gap-2"
+                                    >
+                                      <span
+                                        aria-hidden="true"
+                                        className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                                          req.status === "confirmed"
+                                            ? "bg-emerald-500"
+                                            : req.status === "unclear"
+                                              ? "bg-amber-500"
+                                              : "bg-rose-500"
+                                        }`}
+                                      />
+                                      <span className="min-w-0 break-words">
+                                        <span className="font-semibold text-ink">
+                                          {req.label}:
+                                        </span>{" "}
+                                        <span className="text-ink-secondary">
+                                          {req.point}
+                                        </span>
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+
+                              <div className="space-y-1.5">
+                                <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                                  What the Client Actually Meant
+                                </div>
+                                <ul className="space-y-1.5 text-xs leading-relaxed text-ink">
+                                  {plainEnglishSummary.whatClientMeant.map(
+                                    (item, idx) => (
+                                      <li
+                                        key={`${item.phrase}-${idx}`}
+                                        className="rounded-lg border border-hairline/70 bg-surface/80 px-2.5 py-1.5 break-words"
+                                      >
+                                        <span className="font-mono text-[11px] font-medium text-ink">
+                                          &ldquo;{item.phrase}&rdquo;
+                                        </span>{" "}
+                                        <span className="text-ink-secondary">
+                                          {item.plainMeaning}
+                                        </span>
+                                      </li>
+                                    )
+                                  )}
+                                </ul>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {(() => {
                         const filteredAuditItems = compiledBrief.items.filter(
                           (item) => {

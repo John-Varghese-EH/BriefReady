@@ -879,6 +879,40 @@ textarea:focus {
   margin-top: 10px;
 }
 
+.plain-summary-box {
+  margin-top: 10px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+}
+
+.plain-subhead {
+  margin-top: 8px;
+}
+
+.plain-list {
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plain-item {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.plain-item-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+
 .hidden {
   display: none !important;
 }

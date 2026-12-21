@@ -27,7 +27,7 @@ const SAFE_CSS_COLOR_ARGS_RE =
   /^(?:rgba?|hsla?|oklch|oklab|lch|lab)\(\s*(?:\d+(?:\.\d+)?|\.\d+)(?:%|deg|rad|grad|turn)?(?:\s*,\s*|\s+)(?:\d+(?:\.\d+)?|\.\d+)%?(?:\s*,\s*|\s+)(?:\d+(?:\.\d+)?|\.\d+)(?:%|deg|rad|grad|turn)?(?:\s*(?:,|\/)\s*(?:\d+(?:\.\d+)?|\.\d+)%?)?\s*\)$/i;
 
 const TICKET_PREFIX_RE =
-  /\b(?:ticket|issue|order|room|ext|invoice|pr|bug|item|no\.?|number|step|page|chapter|line|error|http)\s*$/i;
+  /\b(?:ticket|issue|order|room|ext|invoice|pr|bug|item|no\.?|number|step|page|chapter|line|error|http|case|ref|id)\s*$/i;
 
 const FONT_CLASSIFICATION_SUFFIX =
   "(?:Sans|Serif|Mono|Display|Grotesk|Grotesque|Condensed|Slab|Script|Rounded|Neue|Geist|Inter|Roboto|Poppins|Lato|Open Sans|Montserrat|Avenir|Futura|Georgia|Helvetica|Verdana|Tahoma|Times|Courier|Arial|Satoshi|Manrope|Outfit|Fraunces|Figtree|Switzer|Syne|Nunito|Raleway|Merriweather|Work Sans|Bricolage)";
@@ -210,9 +210,9 @@ export function extractDesignTokens(sourceText: string): DesignTokensResult {
     if (raw.startsWith("#")) {
       const before = sourceText[m.index - 1];
       if (before && /[A-Za-z0-9]/.test(before)) continue;
-      // Avoid matching issue/ticket/invoice numbers like "Ticket #404" or "Issue #123"
-      if (raw.length === 4) {
-        const prefixWindow = sourceText.slice(Math.max(0, m.index - 16), m.index);
+      // Avoid matching numeric issue/ticket/invoice IDs like "Ticket #404" or "Ticket #123456"
+      if (/^#\d{3,8}$/.test(raw)) {
+        const prefixWindow = sourceText.slice(Math.max(0, m.index - 24), m.index);
         if (TICKET_PREFIX_RE.test(prefixWindow)) continue;
       }
     } else if (!SAFE_CSS_COLOR_ARGS_RE.test(raw)) {

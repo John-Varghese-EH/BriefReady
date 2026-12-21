@@ -90,10 +90,15 @@ const FEATURE_DRIFT_TERMS = [
   "inventory",
   "shipping",
   "order tracking",
+  "role-based access",
+  "search",
+  "filters",
+  "file uploads",
+  "file upload",
 ];
 
 const INTEGRATION_RE =
-  /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp|notion|airtable|analytics|amplitude|mixpanel|sentry)\b/gi;
+  /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp|notion|airtable|analytics|amplitude|mixpanel|sentry|posthog|segment|datadog|clerk|auth0|resend|sendgrid|algolia|intercom|zendesk|linear|jira|github|aws|cloudflare)\b/gi;
 
 const MINIMIZER_RE =
   /\b(?:small change|quick tweak|tiny tweak|just add|just one more|minor addition|quick addition|easy fix|also add|can you also|one small thing|while you're at it)\b/gi;
@@ -138,7 +143,7 @@ const BUDGET_CUR_PREFIX = "(?:₹|\\$|€|£|\\b(?:rs\\.?|inr|usd|eur|gbp)\\b)";
 const BUDGET_CUR_SUFFIX =
   "(?:\\b(?:rupees|rupee|rs\\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp)\\b|\\/-)";
 const RATE_SUFFIX =
-  "(?:\\s?(?:\\/\\s*(?:hr|hour|mo|month|wk|week|project)|per\\s+(?:hour|month|week))\\b)?";
+  "(?:\\s?(?:\\/\\s*(?:hr|hour|day|mo|month|wk|week|project)|per\\s+(?:hour|day|month|week))\\b)?";
 
 const BUDGET_RANGE_RE = new RegExp(
   `(?<![\\d,])(?:${BUDGET_CUR_PREFIX}\\s?)?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?\\s*(?:-|to)\\s*(?:${BUDGET_CUR_PREFIX}\\s?)?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?(?:\\s*${BUDGET_CUR_SUFFIX})?${RATE_SUFFIX}`,
@@ -156,7 +161,7 @@ const BUDGET_CONTEXT_BARE_RE = new RegExp(
 );
 
 const BUDGET_SHORTHAND_RE = new RegExp(
-  `(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?\\s?(?:k|m)\\b${RATE_SUFFIX}`,
+  `(?<![\\d,])(?:\\d+(?:,\\d{2,3})*(?:\\.\\d+)?\\s?(?:k|m)\\b|\\d{1,3}(?:,\\d{2,3})+)${RATE_SUFFIX}`,
   "gi"
 );
 
@@ -594,7 +599,17 @@ function parseMonetaryValue(raw) {
 }
 
 function isRateExpression(raw) {
-  return /(?:\s*\/\s*(?:hr|hour|mo|month|wk|week)|per\s+(?:hour|month|week))\b/i.test(raw);
+  return /(?:\s*\/\s*(?:hr|hour|day|mo|month|wk|week)|per\s+(?:hour|day|month|week))\b/i.test(raw);
+}
+
+function isLikelyYearOrPhone(cleaned, hasCurrencyOrUnit) {
+  if (hasCurrencyOrUnit) return false;
+  const digitsOnly = cleaned.replace(/\D/g, "");
+  // Reject 10+ digit phone-like bare numbers
+  if (digitsOnly.length >= 10 && !cleaned.includes(",")) return true;
+  // Reject bare 4-digit calendar years (1990-2099)
+  if (/^(?:199\d|20\d{2})$/.test(cleaned)) return true;
+  return false;
 }
 
 function extractBudgetCandidates(text) {
@@ -603,12 +618,18 @@ function extractBudgetCandidates(text) {
   const push = (raw, index, isRange, fromContext) => {
     const cleaned = raw.trim().replace(/[,.;:!?]+$/, "").trim();
     if (!cleaned) return;
+    const hasCurrencyOrUnit = new RegExp(
+      `${BUDGET_CUR_PREFIX}|${BUDGET_CUR_SUFFIX}|\\d\\s?${BUDGET_UNIT}`,
+      "i"
+    ).test(cleaned);
+    if (isLikelyYearOrPhone(cleaned, hasCurrencyOrUnit)) return;
     const spanKey = `${index}:${index + cleaned.length}`;
     if (seenSpan.has(spanKey)) return;
     seenSpan.add(spanKey);
     const currency = detectCurrencyCode(cleaned);
     const numVal = parseMonetaryValue(cleaned);
     const isRate = isRateExpression(cleaned);
+    const kind = isRate ? "rate" : "project_budget";
     candidates.push({
       raw: cleaned,
       index,
@@ -618,7 +639,8 @@ function extractBudgetCandidates(text) {
       currency,
       numVal,
       isRate,
-      canonicalKey: `${currency}:${numVal}${isRate ? "/rate" : ""}`,
+      kind,
+      canonicalKey: `${currency}:${numVal}:${kind}`,
     });
   };
 
@@ -705,7 +727,7 @@ function extractBestBudget(text) {
 function detectContradictions(text, budgetInfo) {
   const contradictions = [];
   const hasShortHorizon =
-    /\b(?:(?:next|in|within)\s+[1-7]\s+days?|24\s*hours?|48\s*hours?|by\s+(?:friday|tomorrow|monday)|this\s+weekend)\b/i.test(
+    /\b(?:(?:next|in|within|in\s+under)\s+[1-7]\s+days?|24\s*hours?|48\s*hours?|by\s+(?:friday|tomorrow|monday)|this\s+weekend)\b/i.test(
       text
     );
   const hasMultiPlatformOrComplex =
@@ -732,16 +754,16 @@ function detectContradictions(text, budgetInfo) {
     });
   }
 
-  // Currency-aware tight-budget contradiction check; never fire on hourly/monthly rates or unknown currencies
+  // Currency-aware tight-budget contradiction check; never fire on hourly/daily/monthly rates or unknown currencies
   if (
     budgetInfo &&
-    !budgetInfo.isRate &&
+    budgetInfo.kind === "project_budget" &&
     budgetInfo.currency !== "UNKNOWN" &&
     hasMultiPlatformOrComplex &&
     /\b(?:tight|under)\b/i.test(text) &&
     budgetInfo.numVal > 0
   ) {
-    const lowCapThreshold = budgetInfo.currency === "INR" ? 25_000 : 1_500;
+    const lowCapThreshold = budgetInfo.currency === "INR" ? 20_000 : 1_000;
     if (budgetInfo.numVal <= lowCapThreshold) {
       contradictions.push({
         title: "Tight Budget vs. Enterprise Scope",
@@ -875,7 +897,80 @@ function runAudit(text) {
       : "";
   const summary = `${risks.length} risk ${risks.length === 1 ? "phrase" : "phrases"} flagged across 6 pillars.${contradictionNote}${design.colors.length || design.fonts.length ? ` Found ${design.colors.length} color and ${design.fonts.length} font tokens.` : ""}`;
 
-  return { score, verdict, summary, pillars, risks, design, contradictions };
+  // Build concise plain-English point-wise summary + what client actually meant
+  const plainRequirements = [
+    {
+      label: "Build",
+      text: deliverableOk
+        ? "Deliverable and page count stated clearly."
+        : hasDeliverable
+          ? "Deliverable named, but exact page/screen count is unconfirmed."
+          : "Missing clear deliverable type.",
+    },
+    {
+      label: "Features",
+      text: featuresOk
+        ? "Core features listed cleanly."
+        : hasFeatures
+          ? "Features named, but scope has open-ended wording."
+          : "No concrete features listed yet.",
+    },
+    {
+      label: "Timeline",
+      text:
+        deadlineState === "ok"
+          ? `Target date: ${validDates[0].raw}.`
+          : deadlineState === "warn"
+            ? "Urgent or relative deadline without locked calendar milestone."
+            : "No target deadline given.",
+    },
+    {
+      label: "Budget",
+      text: budgetInfo
+        ? budgetInfo.kind === "rate"
+          ? `Rate mentioned (${budgetInfo.raw}), not a fixed project cap.`
+          : budgetInfo.isApprox
+            ? `Ballpark budget (${budgetInfo.raw}), not a locked fixed quote.`
+            : `Budget stated: ${budgetInfo.raw}.`
+        : "No budget figure stated.",
+    },
+  ];
+
+  const plainIntent = [];
+  const seenIntent = new Set();
+  const pushIntent = (phrase, meaning) => {
+    if (seenIntent.has(meaning) || plainIntent.length >= 4) return;
+    seenIntent.add(meaning);
+    plainIntent.push({ phrase, meaning });
+  };
+  for (const r of risks) {
+    const t = r.term.toLowerCase();
+    if (t.includes("dynamic")) pushIntent(r.term, "Needs a CMS/backend so client can edit content.");
+    else if (t.includes("real-time") || t.includes("booking")) pushIntent(r.term, "Needs live server alerts/scheduling, not a static page.");
+    else if (t.includes("dashboard")) pushIntent(r.term, "Needs auth roles, metrics schema, and staff views.");
+    else if (t.includes("razorpay") || t.includes("stripe") || t.includes("online ordering")) pushIntent(r.term, "Needs cart/payment keys and refund edge-case handling.");
+    else if (t.includes("you handle")) pushIntent(r.term, "Client expects you to supply copy and photos.");
+    else if (t.includes("flexibility") || t === "etc") pushIntent(r.term, "Open-ended scope; lock page count and revisions first.");
+    else if (["modern", "clean", "sleek", "attractive"].includes(t)) pushIntent(r.term, "Subjective visual taste; ask for 2 to 3 example sites.");
+  }
+  if (contradictions.length > 0) {
+    pushIntent("Scope conflict", "Timeline, budget, or complexity asks contradict each other.");
+  }
+  if (plainIntent.length === 0) {
+    pushIntent("Direct brief", "Core asks are straightforward; confirm any missing pillars before quoting.");
+  }
+
+  return {
+    score,
+    verdict,
+    summary,
+    pillars,
+    risks,
+    design,
+    contradictions,
+    plainRequirements,
+    plainIntent,
+  };
 }
 
 function extractClauseLabel(text, index) {
@@ -897,7 +992,7 @@ function isDeadlineContextForDate(text, start, end) {
       clause
     );
   const hasMeeting =
-    /\b(?:meeting|call|sync|catchup|catch-up|zoom|interview|chat|standup|check-in)\b/i.test(
+    /\b(?:meet|meeting|call|sync|catchup|catch-up|zoom|demo|interview|chat|discuss|standup|check-in)\b/i.test(
       clause
     );
   if (hasMeeting && !/\b(?:launch|deliver|deadline|due|ship|release|milestone|phase)\b/i.test(clause)) {
@@ -1091,7 +1186,10 @@ let latestDrift = null;
 let statusTimer = null;
 let baselineTimer = null;
 let currentWindowId = null;
+let windowIdResolved = false;
+let deferredPendingSelection = null;
 let lastConsumedNonce = "";
+let latestRequestedNonce = "";
 let unmaskedHandoffConfirmed = false;
 
 function resetUnmaskedHandoffConfirmation() {
@@ -1284,6 +1382,35 @@ function renderAll() {
       }
     } else {
       contradictionsBox.classList.add("hidden");
+    }
+  }
+
+  const plainBox = el("plain-summary-box");
+  const plainReqList = el("plain-req-list");
+  const plainIntentList = el("plain-intent-list");
+  if (plainBox && plainReqList && plainIntentList) {
+    plainReqList.textContent = "";
+    plainIntentList.textContent = "";
+    plainBox.classList.remove("hidden");
+    for (const req of latestAudit.plainRequirements) {
+      const li = document.createElement("li");
+      li.className = "plain-item";
+      const lbl = document.createElement("span");
+      lbl.className = "plain-item-label";
+      lbl.textContent = `${req.label}: `;
+      li.appendChild(lbl);
+      li.appendChild(document.createTextNode(req.text));
+      plainReqList.appendChild(li);
+    }
+    for (const item of latestAudit.plainIntent) {
+      const li = document.createElement("li");
+      li.className = "plain-item";
+      const lbl = document.createElement("span");
+      lbl.className = "plain-item-label";
+      lbl.textContent = `"${item.phrase}" -> `;
+      li.appendChild(lbl);
+      li.appendChild(document.createTextNode(item.meaning));
+      plainIntentList.appendChild(li);
     }
   }
 
@@ -1654,10 +1781,17 @@ function isPendingForThisWindow(pendingWindowId) {
 
 function consumePendingSelection(payload) {
   if (!payload || typeof payload !== "object" || !payload.text) return;
+  if (!windowIdResolved) {
+    deferredPendingSelection = payload;
+    return;
+  }
   if (!isPendingForThisWindow(payload.windowId)) return;
   const nonce = payload.nonce ? String(payload.nonce) : "";
-  if (nonce && nonce === lastConsumedNonce) return;
-  if (nonce) lastConsumedNonce = nonce;
+  if (nonce) {
+    if (nonce === lastConsumedNonce) return;
+    if (latestRequestedNonce && nonce !== latestRequestedNonce) return;
+    lastConsumedNonce = nonce;
+  }
   allowedPii.clear();
   resetUnmaskedHandoffConfirmation();
   inputEl.value = safeSlice(String(payload.text), 8000);
@@ -1689,6 +1823,13 @@ async function resolveCurrentWindowId() {
 
 void resolveCurrentWindowId().then((winId) => {
   currentWindowId = winId;
+  windowIdResolved = true;
+  if (deferredPendingSelection) {
+    const queued = deferredPendingSelection;
+    deferredPendingSelection = null;
+    if (queued.nonce) latestRequestedNonce = String(queued.nonce);
+    consumePendingSelection(queued);
+  }
   chrome.storage.local.get(
     [PENDING_KEY, LEGACY_STORAGE_KEY, LEGACY_MODE_KEY, URL_KEY, BASELINE_KEY, THEME_KEY],
     (data) => {
@@ -1705,8 +1846,12 @@ void resolveCurrentWindowId().then((winId) => {
         baselineText = safeSlice(String(safeData[BASELINE_KEY]), 8000);
       }
       if (safeData[PENDING_KEY]) {
+        if (safeData[PENDING_KEY].nonce) {
+          latestRequestedNonce = String(safeData[PENDING_KEY].nonce);
+        }
         consumePendingSelection(safeData[PENDING_KEY]);
       } else if (safeData[LEGACY_STORAGE_KEY]) {
+        latestRequestedNonce = "legacy";
         consumePendingSelection({
           text: safeData[LEGACY_STORAGE_KEY],
           mode: safeData[LEGACY_MODE_KEY],
@@ -1748,7 +1893,11 @@ if (chrome.storage && chrome.storage.onChanged) {
     }
 
     if (changes[PENDING_KEY] && changes[PENDING_KEY].newValue) {
-      consumePendingSelection(changes[PENDING_KEY].newValue);
+      const incoming = changes[PENDING_KEY].newValue;
+      if (incoming && incoming.nonce) {
+        latestRequestedNonce = String(incoming.nonce);
+      }
+      consumePendingSelection(incoming);
     }
   });
 }
