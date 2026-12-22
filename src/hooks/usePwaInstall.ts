@@ -47,15 +47,28 @@ export function usePwaInstall() {
       }
     };
 
+    const clearInstalledFlag = () => {
+      try {
+        window.localStorage.removeItem(INSTALLED_STORAGE_KEY);
+      } catch {
+        // Ignore storage removal errors
+      }
+    };
+
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {
         // Ignore registration errors in restricted contexts
       });
     }
 
-    if (checkStandalone() || readInstalledFlag()) {
+    if (checkStandalone()) {
+      writeInstalledFlag();
       queueMicrotask(() => setStatus("installed"));
       return;
+    }
+
+    if (readInstalledFlag()) {
+      queueMicrotask(() => setStatus("installed"));
     }
 
     const nav = window.navigator as NavigatorWithPwa;
@@ -84,6 +97,7 @@ export function usePwaInstall() {
 
     const onBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
+      clearInstalledFlag();
       setDeferredPrompt(event as BeforeInstallPromptEvent);
       setStatus("installable");
     };

@@ -2264,7 +2264,7 @@ export function WorkspaceClient() {
                                         }}
                                         className="text-lg font-semibold tracking-tight text-ink"
                                       >
-                                        {compiledBrief.projectTitle} — Project Brief
+                                        {compiledBrief.projectTitle}: Project Brief
                                       </h2>
                                       <button
                                         type="button"
@@ -2303,7 +2303,7 @@ export function WorkspaceClient() {
                                 >
                                   <span>{compiledBrief.summary}</span>
                                   <span className="ml-2 inline-flex items-center rounded border border-hairline bg-subtle/80 px-2 py-0.5 font-mono text-[11px] text-ink [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:bg-white/[0.05] [[data-theme=dark]_&]:text-zinc-300">
-                                    Receipt: &ldquo;{compiledBrief.providerLabel}&rdquo;
+                                    Engine: {compiledBrief.providerLabel}
                                   </span>
                                   <button
                                     type="button"

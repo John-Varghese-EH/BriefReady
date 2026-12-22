@@ -231,7 +231,7 @@ export default async function HomePage() {
                   Manifest V3
                 </span>
                 <span className="rounded-md border border-hairline bg-subtle/70 px-2 py-0.5">
-                  Chrome / Edge / Brave
+                  Edge Add-ons · Chrome · Firefox · Brave
                 </span>
                 <span className="rounded-md border border-hairline bg-subtle/70 px-2 py-0.5">
                   Zero tracking

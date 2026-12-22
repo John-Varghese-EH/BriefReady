@@ -22,16 +22,26 @@ export const GITHUB_RELEASES_URL =
 
 export const EXTENSION_ZIP_URL =
   process.env.NEXT_PUBLIC_EXTENSION_ZIP_URL?.trim() ||
-  GITHUB_RELEASES_URL;
+  "/downloads/briefready-extension.zip";
+
+export const EXTENSION_FIREFOX_ZIP_URL =
+  process.env.NEXT_PUBLIC_EXTENSION_FIREFOX_ZIP_URL?.trim() ||
+  "/downloads/briefready-extension-firefox.zip";
+
+const edgeStoreUrl =
+  process.env.NEXT_PUBLIC_EDGE_STORE_URL?.trim() ||
+  "https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf";
+const firefoxStoreUrl = process.env.NEXT_PUBLIC_FIREFOX_STORE_URL?.trim() || "";
+const operaStoreUrl = process.env.NEXT_PUBLIC_OPERA_STORE_URL?.trim() || "";
 
 export const STORE_URLS = {
-  edge:
-    process.env.NEXT_PUBLIC_EDGE_STORE_URL?.trim() ||
-    "https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf",
-  firefox:
-    process.env.NEXT_PUBLIC_FIREFOX_STORE_URL?.trim() ||
-    GITHUB_RELEASES_URL,
-  opera:
-    process.env.NEXT_PUBLIC_OPERA_STORE_URL?.trim() ||
-    GITHUB_RELEASES_URL,
+  edge: edgeStoreUrl,
+  firefox: firefoxStoreUrl || EXTENSION_FIREFOX_ZIP_URL,
+  opera: operaStoreUrl || EXTENSION_ZIP_URL,
+} as const;
+
+export const STORE_LISTING_LIVE = {
+  edge: true,
+  firefox: Boolean(firefoxStoreUrl),
+  opera: Boolean(operaStoreUrl),
 } as const;
