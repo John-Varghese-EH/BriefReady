@@ -3,7 +3,7 @@
 Audit raw client chats right inside **WhatsApp Web**, **Gmail**, **Slack**, **Upwork**, or **Fiverr** without switching tabs.
 
 ## Privacy & Permissions
-- Minimal permissions only: `activeTab`, `sidePanel`, `contextMenus`, `storage`.
+- Minimal permissions only: `activeTab`, `scripting`, `sidePanel` (Chromium) / `sidebar_action` (Firefox), `contextMenus`, `storage`.
 - Zero `<all_urls>` access, zero background tracking, zero server uploads.
 - Masks emails, phone numbers, URLs, and labeled addresses locally before handing off to `/workspace`.
 

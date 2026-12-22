@@ -29,6 +29,7 @@ import {
   EXTENSION_VERSION,
   EXTENSION_ZIP_URL,
   GITHUB_RELEASES_URL,
+  STORE_LISTING_LIVE,
   STORE_URLS,
 } from "@/lib/downloads";
 import {
@@ -38,11 +39,14 @@ import {
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 
 interface StoreItem {
-  id: Exclude<DetectedBrowser, "other" | "chromium">;
+  id: Exclude<DetectedBrowser, "other" | "chromium" | "brave">;
   name: string;
   channel: string;
   detail: string;
   href: string;
+  isLiveStore: boolean;
+  downloadName?: string;
+  ctaLabel: string;
   tintClass: string;
   Icon: typeof EdgeIcon;
 }
@@ -54,6 +58,8 @@ const STORE_ITEMS: StoreItem[] = [
     channel: "Edge Add-ons",
     detail: "Sidebar integration with one-click selection audit and PII masking.",
     href: STORE_URLS.edge,
+    isLiveStore: STORE_LISTING_LIVE.edge,
+    ctaLabel: "Install from Edge Add-ons",
     tintClass:
       "from-[#0078D4]/10 via-[#33C481]/5 to-transparent [[data-theme=dark]_&]:from-[#28AFEA]/14 [[data-theme=dark]_&]:via-[#33C481]/6",
     Icon: EdgeIcon,
@@ -61,9 +67,18 @@ const STORE_ITEMS: StoreItem[] = [
   {
     id: "firefox",
     name: "Mozilla Firefox",
-    channel: "Firefox Add-ons (AMO)",
+    channel: STORE_LISTING_LIVE.firefox
+      ? "Firefox Add-ons (AMO)"
+      : "Firefox MV3 Package",
     detail: "Firefox 121+ sidebar panel with zero data collection declared.",
     href: STORE_URLS.firefox,
+    isLiveStore: STORE_LISTING_LIVE.firefox,
+    downloadName: STORE_LISTING_LIVE.firefox
+      ? undefined
+      : "briefready-extension-firefox.zip",
+    ctaLabel: STORE_LISTING_LIVE.firefox
+      ? "Install from Firefox Add-ons"
+      : "Download Firefox .zip",
     tintClass:
       "from-[#FF7139]/10 via-[#9059FF]/5 to-transparent [[data-theme=dark]_&]:from-[#FF7139]/14 [[data-theme=dark]_&]:via-[#9059FF]/8",
     Icon: FirefoxIcon,
@@ -71,9 +86,16 @@ const STORE_ITEMS: StoreItem[] = [
   {
     id: "opera",
     name: "Opera",
-    channel: "Opera Add-ons",
+    channel: STORE_LISTING_LIVE.opera ? "Opera Add-ons" : "Chromium MV3 Package",
     detail: "Compact panel designed for side-by-side client chat reviews.",
     href: STORE_URLS.opera,
+    isLiveStore: STORE_LISTING_LIVE.opera,
+    downloadName: STORE_LISTING_LIVE.opera
+      ? undefined
+      : "briefready-extension.zip",
+    ctaLabel: STORE_LISTING_LIVE.opera
+      ? "Install from Opera Add-ons"
+      : "Download Opera .zip",
     tintClass:
       "from-[#FF1B2D]/10 via-[#FF4F5E]/4 to-transparent [[data-theme=dark]_&]:from-[#FF1B2D]/14 [[data-theme=dark]_&]:via-[#FF4F5E]/6",
     Icon: OperaIcon,
@@ -113,7 +135,7 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 export function DownloadCenter() {
   const detectedBrowser = useBrowserDetect();
   const { status: pwaStatus, isPrompting, promptInstall } = usePwaInstall();
-  const [selectedUrlIndex, setSelectedUrlIndex] = useState(0);
+  const [selectedUrlIndex, setSelectedUrlIndex] = useState<number | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [guideOpenMobile, setGuideOpenMobile] = useState(false);
   const [manualPwaHelpOpen, setManualPwaHelpOpen] = useState(false);
@@ -127,7 +149,17 @@ export function DownloadCenter() {
     };
   }, []);
 
-  const activeBrowserUrl = MANUAL_BROWSER_URLS[selectedUrlIndex] ?? MANUAL_BROWSER_URLS[0];
+  const defaultUrlIndex =
+    detectedBrowser === "edge"
+      ? 1
+      : detectedBrowser === "brave"
+        ? 2
+        : detectedBrowser === "opera"
+          ? 3
+          : 0;
+  const effectiveUrlIndex = selectedUrlIndex ?? defaultUrlIndex;
+  const activeBrowserUrl =
+    MANUAL_BROWSER_URLS[effectiveUrlIndex] ?? MANUAL_BROWSER_URLS[0];
 
   const handleCopyExtensionsUrl = async () => {
     const value = activeBrowserUrl.url;
@@ -154,7 +186,8 @@ export function DownloadCenter() {
     }, 1800);
   };
 
-  const isChromiumOther = detectedBrowser === "chromium";
+  const isChromiumOther =
+    detectedBrowser === "chromium" || detectedBrowser === "brave";
 
   return (
     <main className="relative z-10 mx-auto max-w-6xl px-4 pb-8 pt-6 sm:px-6 sm:pb-12 sm:pt-10">
@@ -310,16 +343,26 @@ export function DownloadCenter() {
                 <div className="relative z-10 mt-5">
                   <a
                     href={item.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    download={item.downloadName}
+                    target={item.isLiveStore ? "_blank" : undefined}
+                    rel={item.isLiveStore ? "noopener noreferrer" : undefined}
                     className={`tactile-btn inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg text-xs font-medium focus-visible:ring-2 focus-visible:ring-accent ${
                       isDetected
                         ? "glass-cta bg-accent text-accent-ink hover:opacity-95"
                         : "border border-hairline bg-subtle/75 text-ink hover:border-strong hover:bg-subtle"
                     }`}
                   >
-                    <span>Install Extension</span>
-                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+                    {item.isLiveStore ? (
+                      <>
+                        <span>{item.ctaLabel}</span>
+                        <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+                        <span>{item.ctaLabel}</span>
+                      </>
+                    )}
                   </a>
                 </div>
               </motion.div>
@@ -382,12 +425,20 @@ export function DownloadCenter() {
           <div className="flex flex-wrap items-center gap-2.5 md:shrink-0">
             <a
               href={EXTENSION_ZIP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
+              download="briefready-extension.zip"
               className="tactile-btn glass-cta inline-flex h-9 items-center gap-2 rounded-lg bg-accent px-4 text-xs font-medium text-accent-ink hover:opacity-95 focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Download className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-              <span>Latest Release</span>
+              <span>Download .zip</span>
+            </a>
+            <a
+              href={GITHUB_RELEASES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tactile-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-hairline bg-subtle/75 px-3.5 text-xs font-medium text-ink hover:border-strong hover:bg-subtle focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <span>GitHub Releases</span>
+              <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
             </a>
           </div>
         </div>
@@ -414,7 +465,11 @@ export function DownloadCenter() {
               />
             </button>
 
-            <div className="hidden items-center gap-0.5 rounded-lg border border-hairline bg-canvas p-0.5 md:inline-flex">
+            <div
+              className={`items-center gap-0.5 rounded-lg border border-hairline bg-canvas p-0.5 ${
+                guideOpenMobile ? "inline-flex" : "hidden md:inline-flex"
+              }`}
+            >
               {MANUAL_BROWSER_URLS.map((entry, idx) => (
                 <button
                   key={entry.url}
@@ -424,7 +479,7 @@ export function DownloadCenter() {
                     setCopiedUrl(false);
                   }}
                   className={`rounded-md px-2.5 py-0.5 font-mono text-[10px] font-medium transition ${
-                    selectedUrlIndex === idx
+                    effectiveUrlIndex === idx
                       ? "bg-surface text-ink shadow-xs"
                       : "text-ink-muted hover:text-ink"
                   }`}
@@ -446,7 +501,7 @@ export function DownloadCenter() {
                 01
               </span>
               <p className="mt-1.5 leading-relaxed text-ink">
-                Download and extract the <code className="font-mono text-[11px]">.zip</code> archive from GitHub Releases.
+                Download and extract the <code className="font-mono text-[11px]">.zip</code> archive above (or from GitHub Releases).
               </p>
             </li>
 
