@@ -137,11 +137,10 @@ export async function withRpmBackoff<T>(
     try {
       return await fn();
     } catch (err) {
-      if (
+      const isRetryable =
         err instanceof ProviderError &&
-        err.kind === "rpm" &&
-        attempt < maxRetries
-      ) {
+        (err.kind === "rpm" || err.status === 503 || err.status === 502);
+      if (isRetryable && attempt < maxRetries) {
         attempt += 1;
         const base = err.retryAfterMs ?? 500 * 2 ** (attempt - 1);
         const jitter = Math.floor(Math.random() * 250);

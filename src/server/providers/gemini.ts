@@ -144,6 +144,20 @@ export function classifyGeminiError(
     };
   }
 
+  if (
+    status === 503 ||
+    status === 502 ||
+    lower.includes("unavailable") ||
+    lower.includes("overloaded") ||
+    lower.includes("high demand")
+  ) {
+    return {
+      status: 503,
+      kind: "network",
+      userMessage: `${MODEL_DISPLAY_NAMES[model]} is temporarily overloaded (HTTP 503). Retry in a moment or switch to Gemini 3.5 Flash-Lite.`,
+    };
+  }
+
   return {
     status,
     kind: "network",

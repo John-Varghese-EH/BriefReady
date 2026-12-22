@@ -623,21 +623,43 @@ export function SettingsModal({
                             {discoveringModels ? "Checking key" : "Refresh list"}
                           </button>
                         </div>
+                        <select
+                          aria-label="Select AI model"
+                          value={
+                            modelIds.includes(draftByok.model)
+                              ? draftByok.model
+                              : "__custom__"
+                          }
+                          onChange={(e) => {
+                            invalidateKeyTest();
+                            const nextVal = e.target.value;
+                            if (nextVal === "__custom__") return;
+                            setDraftByok({ ...draftByok, model: nextVal });
+                          }}
+                          className="mt-1.5 w-full rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          {modelIds.map((id) => (
+                            <option key={id} value={id}>
+                              {discoveredForMode?.find((m) => m.id === id)?.label ?? id}
+                            </option>
+                          ))}
+                          {!modelIds.includes(draftByok.model) && (
+                            <option value="__custom__">
+                              {draftByok.model || "Custom model..."}
+                            </option>
+                          )}
+                        </select>
                         <input
                           type="text"
-                          list={`byok-model-options-${draftByok.mode}`}
+                          aria-label="Custom model ID"
                           value={draftByok.model}
                           onChange={(e) => {
                             invalidateKeyTest();
                             setDraftByok({ ...draftByok, model: e.target.value });
                           }}
-                          className="mt-1.5 w-full rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
+                          placeholder="Or enter a custom model ID"
+                          className="mt-1.5 w-full rounded-lg border border-hairline bg-subtle/60 px-3 py-1.5 font-mono text-[11px] text-ink-secondary focus:border-strong focus:bg-canvas focus:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         />
-                        <datalist id={`byok-model-options-${draftByok.mode}`}>
-                          {modelIds.map((id) => (
-                            <option key={id} value={id} />
-                          ))}
-                        </datalist>
                         {modelDiscoveryError ? (
                           <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[var(--ev-missing-ink)]">
                             <AlertTriangle

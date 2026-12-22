@@ -95,5 +95,15 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
     expect(quota429.status).toBe(429);
     expect(quota429.kind).toBe("rpd");
     expect(quota429.userMessage).toContain("Key is valid");
+
+    const overloaded503 = classifyGeminiError(
+      Object.assign(new Error("UNAVAILABLE: model is overloaded"), {
+        status: 503,
+      }),
+      "gemini-4-hydrogen"
+    );
+    expect(overloaded503.status).toBe(503);
+    expect(overloaded503.userMessage).toContain("temporarily overloaded");
+    expect(overloaded503.userMessage).not.toContain("Verify your key");
   });
 });
