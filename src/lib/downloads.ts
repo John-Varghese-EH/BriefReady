@@ -34,14 +34,14 @@ const edgeStoreUrl =
 const firefoxStoreUrl = process.env.NEXT_PUBLIC_FIREFOX_STORE_URL?.trim() || "";
 const operaStoreUrl = process.env.NEXT_PUBLIC_OPERA_STORE_URL?.trim() || "";
 
+export const STORE_LISTING_LIVE = {
+  edge: Boolean(edgeStoreUrl),
+  firefox: Boolean(firefoxStoreUrl),
+  opera: Boolean(operaStoreUrl),
+} as const;
+
 export const STORE_URLS = {
-  edge:
-    process.env.NEXT_PUBLIC_EDGE_STORE_URL?.trim() ||
-    "https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf",
-  firefox:
-    process.env.NEXT_PUBLIC_FIREFOX_STORE_URL?.trim() ||
-    "https://addons.mozilla.org/en-US/firefox/addon/briefready/",
-  opera:
-    process.env.NEXT_PUBLIC_OPERA_STORE_URL?.trim() ||
-    "https://addons.opera.com/en/extensions/details/briefready/",
+  edge: edgeStoreUrl,
+  firefox: firefoxStoreUrl || EXTENSION_FIREFOX_ZIP_URL,
+  opera: operaStoreUrl || EXTENSION_ZIP_URL,
 } as const;
