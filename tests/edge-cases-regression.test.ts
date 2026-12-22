@@ -194,6 +194,12 @@ describe("PII Masking & Unmasking Edge Cases", () => {
     expect(res.replacements[0]?.token).not.toBe("[EMAIL_1]");
     expect(unmaskText(res.maskedText, res.replacements)).toBe(raw);
 
+    // Also unmasks bare tokens when an AI paraphrases away square brackets
+    const figma = maskPii("We have a Figma draft at https://figma.com/file/campus-v1.");
+    expect(
+      unmaskText("Client provides a Figma draft at URL_1 and logos.", figma.replacements)
+    ).toBe("Client provides a Figma draft at https://figma.com/file/campus-v1 and logos.");
+
     // Direct single-pass unmask check even if a token's original value references another placeholder
     const singlePass = unmaskText("[EMAIL_1] [EMAIL_2]", [
       {

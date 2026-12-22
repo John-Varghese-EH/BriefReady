@@ -1679,16 +1679,6 @@ export function WorkspaceClient() {
                               {getVerdictLabel(briefRisk.riskLevel)}
                             </span>
                           )}
-                          {compiledBrief.providerLabel !== "Instant Scan" && (
-                            <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
-                              {compiledBrief.providerLabel}
-                            </span>
-                          )}
-                          {compiledBrief.downgradedHallucinations > 0 && (
-                            <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
-                              {compiledBrief.downgradedHallucinations} blocked
-                            </span>
-                          )}
                         </div>
                       </div>
 
@@ -1750,15 +1740,24 @@ export function WorkspaceClient() {
                     <Tooltip.Provider delayDuration={120}>
                       <div className="no-print relative overflow-hidden rounded-2xl border border-hairline bg-gradient-to-br from-subtle/80 via-surface to-surface px-4 py-3.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:from-white/[0.07] [[data-theme=dark]_&]:via-white/[0.03] [[data-theme=dark]_&]:to-transparent [[data-theme=dark]_&]:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] backdrop-blur-sm">
                         <div className="flex items-start justify-between gap-4">
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <span className="block font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
                               6 Pillar Readiness
                             </span>
                             <div className="mt-1.5 flex flex-col gap-1">
-                              <span className="inline-flex w-fit items-center rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-ink">
-                                Instant Scan (Deterministic Engine)
-                              </span>
-                              <p className="max-w-xs text-[11px] leading-relaxed text-ink-secondary">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex w-fit items-center rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-ink">
+                                  {compiledBrief.providerLabel !== "Instant Scan"
+                                    ? compiledBrief.providerLabel
+                                    : "Instant Scan (Deterministic Engine)"}
+                                </span>
+                                {compiledBrief.downgradedHallucinations > 0 && (
+                                  <span className="inline-flex w-fit items-center rounded-full border border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ev-unclear-ink)]">
+                                    {compiledBrief.downgradedHallucinations} blocked
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] leading-relaxed text-ink-secondary">
                                 {compiledBrief.summary}
                               </p>
                             </div>
@@ -2658,9 +2657,6 @@ export function WorkspaceClient() {
                                   className="text-sm leading-relaxed text-ink-secondary"
                                 >
                                   <span>{compiledBrief.summary}</span>
-                                  <span className="ml-2 inline-flex items-center rounded border border-hairline bg-subtle/80 px-2 py-0.5 font-mono text-[11px] text-ink [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:bg-white/[0.05] [[data-theme=dark]_&]:text-zinc-300">
-                                    Receipt: &ldquo;{compiledBrief.providerLabel}&rdquo;
-                                  </span>
                                   <button
                                     type="button"
                                     aria-label="Edit executive overview"
