@@ -409,14 +409,19 @@ export function SettingsModal({
 
                       <div className="flex items-center justify-between gap-4 rounded-xl border border-hairline bg-subtle/40 p-3.5">
                         <div>
-                          <div className="text-xs font-medium text-ink">
+                          <label
+                            htmlFor="settings-default-export-format"
+                            className="text-xs font-medium text-ink"
+                          >
                             Primary Export Format
-                          </div>
+                          </label>
                           <div className="text-[11px] text-ink-secondary">
                             Default handoff target for client questions.
                           </div>
                         </div>
                         <select
+                          id="settings-default-export-format"
+                          name="defaultExportFormat"
                           value={draftPrefs.defaultExportFormat}
                           onChange={(e) =>
                             setDraftPrefs({
@@ -436,14 +441,19 @@ export function SettingsModal({
 
                       <div className="flex items-center justify-between gap-4 rounded-xl border border-hairline bg-subtle/40 p-3.5">
                         <div>
-                          <div className="text-xs font-medium text-ink">
+                          <label
+                            htmlFor="settings-scope-profile"
+                            className="text-xs font-medium text-ink"
+                          >
                             Studio Scope Profile
-                          </div>
+                          </label>
                           <div className="text-[11px] text-ink-secondary">
                             Tailors audit focus for your primary service line.
                           </div>
                         </div>
                         <select
+                          id="settings-scope-profile"
+                          name="scopeProfile"
                           value={draftPrefs.scopeProfile}
                           onChange={(e) =>
                             setDraftPrefs({
@@ -543,9 +553,9 @@ export function SettingsModal({
                     </div>
                   )}
                   <div>
-                    <label className="block text-xs font-medium text-ink-secondary">
+                    <span className="block text-xs font-medium text-ink-secondary">
                       Execution Provider
-                    </label>
+                    </span>
                     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
                       {(
                         [
@@ -607,7 +617,10 @@ export function SettingsModal({
                     <>
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <label className="block text-xs font-medium text-ink-secondary">
+                          <label
+                            htmlFor="byok-model-select"
+                            className="block text-xs font-medium text-ink-secondary"
+                          >
                             Model
                           </label>
                           <button
@@ -624,6 +637,8 @@ export function SettingsModal({
                           </button>
                         </div>
                         <select
+                          id="byok-model-select"
+                          name="byokModel"
                           aria-label="Select AI model"
                           value={
                             modelIds.includes(draftByok.model)
@@ -650,6 +665,8 @@ export function SettingsModal({
                           )}
                         </select>
                         <input
+                          id="byok-model-custom"
+                          name="byokModelCustom"
                           type="text"
                           aria-label="Custom model ID"
                           value={draftByok.model}
@@ -716,7 +733,10 @@ export function SettingsModal({
 
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <label className="block text-xs font-medium text-ink-secondary">
+                          <label
+                            htmlFor="byok-api-key"
+                            className="block text-xs font-medium text-ink-secondary"
+                          >
                             API Key
                           </label>
                           {draftByok.mode === "gemini" && (
@@ -732,6 +752,8 @@ export function SettingsModal({
                         </div>
                         <div className="mt-1.5 flex gap-2">
                           <input
+                            id="byok-api-key"
+                            name="byokApiKey"
                             type="password"
                             autoComplete="off"
                             value={draftByok.apiKey}
@@ -797,10 +819,15 @@ export function SettingsModal({
                   </p>
 
                   <div className="rounded-xl border border-hairline bg-subtle/40 p-3.5">
-                    <label className="block text-xs font-semibold text-ink">
+                    <label
+                      htmlFor="settings-whatsapp-country-code"
+                      className="block text-xs font-semibold text-ink"
+                    >
                       WhatsApp Default Country Code
                     </label>
                     <input
+                      id="settings-whatsapp-country-code"
+                      name="defaultCountryCode"
                       type="text"
                       value={draftPrefs.defaultCountryCode}
                       onChange={(e) =>
@@ -815,10 +842,15 @@ export function SettingsModal({
                   </div>
 
                   <div className="rounded-xl border border-hairline bg-subtle/40 p-3.5">
-                    <label className="block text-xs font-semibold text-ink">
+                    <label
+                      htmlFor="settings-slack-webhook"
+                      className="block text-xs font-semibold text-ink"
+                    >
                       Slack Incoming Webhook URL
                     </label>
                     <input
+                      id="settings-slack-webhook"
+                      name="slackWebhookUrl"
                       type="url"
                       value={draftPrefs.slackWebhookUrl}
                       onChange={(e) =>
@@ -833,10 +865,15 @@ export function SettingsModal({
                   </div>
 
                   <div className="rounded-xl border border-hairline bg-subtle/40 p-3.5">
-                    <label className="block text-xs font-semibold text-ink">
+                    <label
+                      htmlFor="settings-discord-webhook"
+                      className="block text-xs font-semibold text-ink"
+                    >
                       Discord Webhook URL
                     </label>
                     <input
+                      id="settings-discord-webhook"
+                      name="discordWebhookUrl"
                       type="url"
                       value={draftPrefs.discordWebhookUrl}
                       onChange={(e) =>
@@ -851,10 +888,15 @@ export function SettingsModal({
                   </div>
 
                   <div className="rounded-xl border border-hairline bg-subtle/40 p-3.5">
-                    <label className="block text-xs font-semibold text-ink">
+                    <label
+                      htmlFor="settings-custom-webhook"
+                      className="block text-xs font-semibold text-ink"
+                    >
                       Custom JSON Webhook (Zapier / Make / n8n)
                     </label>
                     <input
+                      id="settings-custom-webhook"
+                      name="customWebhookUrl"
                       type="url"
                       value={draftPrefs.customWebhookUrl}
                       onChange={(e) =>

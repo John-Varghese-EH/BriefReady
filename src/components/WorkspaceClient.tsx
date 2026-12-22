@@ -160,7 +160,7 @@ const DEFAULT_BYOK: ByokSettings = {
   persistInBrowser: false,
 };
 
-const AI_AUDIT_TIMEOUT_MS = 20_000;
+const AI_AUDIT_TIMEOUT_MS = 45_000;
 
 function getAiModelDisplayLabel(byok: ByokSettings): string {
   if (byok.mode === "demo") return "Gemini 4 Hydrogen";
@@ -873,13 +873,19 @@ export function WorkspaceClient() {
         const errData = (await res.json().catch(() => ({}))) as {
           error?: string;
         };
-        const notice =
-          res.status === 429
-            ? "Deep AI check is busy (HTTP 429). Showing the instant scan."
-            : `Deep AI check failed (HTTP ${res.status}). Showing the instant scan.`;
         const fallbackNotice = errData.error
           ? `${errData.error} Showing the instant scan.`
-          : notice;
+          : res.status === 400
+            ? "The AI request was rejected. Double-check your selected model and API key in Settings. Showing the instant scan."
+            : res.status === 401 || res.status === 403
+              ? "Your API key was rejected or lacks permission. Update it in Settings. Showing the instant scan."
+              : res.status === 404
+                ? "The selected AI model isn't available for your API key. Pick another model in Settings. Showing the instant scan."
+                : res.status === 429
+                  ? "The AI service hit its rate limit. Wait a minute or switch models in Settings. Showing the instant scan."
+                  : res.status === 502 || res.status === 503 || res.status === 504
+                    ? "The AI service is temporarily busy or unavailable. Try again shortly or switch to a faster model in Settings. Showing the instant scan."
+                    : `The AI service couldn't complete the check (error ${res.status}). Showing the instant scan.`;
         setAiEnabled(false);
         setAiFallbackReason(fallbackNotice);
         applyAuditSnapshot(
@@ -940,11 +946,14 @@ export function WorkspaceClient() {
         return;
       }
       const notice = timedOut
-        ? "Deep AI check timed out. Showing the instant scan."
-        : fetchErr instanceof TypeError ||
-            (typeof navigator !== "undefined" && !navigator.onLine)
-          ? "Network error during deep AI check. Showing the instant scan."
-          : "Deep AI check could not finish. Showing the instant scan.";
+        ? `The AI service took too long to respond (over ${Math.round(
+            AI_AUDIT_TIMEOUT_MS / 1000
+          )} seconds). It may be busy—try again in a moment or switch to a faster model in Settings. Showing the instant scan.`
+        : typeof navigator !== "undefined" && !navigator.onLine
+          ? "You appear to be offline, so the AI check couldn't run. Showing the instant scan."
+          : fetchErr instanceof TypeError
+            ? "The connection dropped while contacting the AI service. Check your network and try again. Showing the instant scan."
+            : "Something interrupted the AI check. Try again in a moment. Showing the instant scan.";
       setAiEnabled(false);
       setAiFallbackReason(notice);
       applyAuditSnapshot(fallbackToDeterministic(optimisticSnapshot, notice));
