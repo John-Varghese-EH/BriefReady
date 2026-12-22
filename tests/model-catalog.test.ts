@@ -12,8 +12,8 @@ describe("Key-scoped model discovery", () => {
     const models = parseGeminiModels({
       models: [
         {
-          name: "models/gemini-helium",
-          displayName: "Gemini Helium",
+          name: "models/gemini-4-hydrogen",
+          displayName: "Gemini 4 Hydrogen",
           supportedGenerationMethods: ["generateContent"],
         },
         {
@@ -29,8 +29,8 @@ describe("Key-scoped model discovery", () => {
       ],
     });
 
-    expect(models.map((model) => model.id)).toEqual(["gemini-helium"]);
-    expect(models[0].label).toBe("Gemini Helium");
+    expect(models.map((model) => model.id)).toEqual(["gemini-4-hydrogen"]);
+    expect(models[0].label).toBe("Gemini 4 Hydrogen");
     expect(models[0].strictJsonSchema).toBe(true);
   });
 
@@ -118,16 +118,16 @@ describe("Provider and thinking level parsing", () => {
 
   it("shows thinking effort only for models that support it", () => {
     expect(supportsThinkingLevel("gemini", "gemini-3.5-flash-lite")).toBe(true);
-    expect(supportsThinkingLevel("gemini", "gemini-helium")).toBe(true);
+    expect(supportsThinkingLevel("gemini", "gemini-4-hydrogen")).toBe(true);
     expect(supportsThinkingLevel("openai", "gpt-5.1")).toBe(true);
     expect(supportsThinkingLevel("openai", "gpt-4.1")).toBe(false);
     expect(supportsThinkingLevel("groq", "openai/gpt-oss-120b")).toBe(true);
     expect(supportsThinkingLevel("groq", "qwen/qwen3.8-27b")).toBe(true);
-    expect(supportsThinkingLevel("demo", "gemini-helium")).toBe(false);
+    expect(supportsThinkingLevel("demo", "gemini-4-hydrogen")).toBe(false);
   });
 
   it("marks strict JSON schema support per provider and model", () => {
-    expect(supportsStrictJsonSchema("gemini", "gemini-helium")).toBe(true);
+    expect(supportsStrictJsonSchema("gemini", "gemini-4-hydrogen")).toBe(true);
     expect(supportsStrictJsonSchema("openai", "gpt-4.1")).toBe(true);
     expect(supportsStrictJsonSchema("openai", "unknown-model")).toBe(false);
     expect(supportsStrictJsonSchema("groq", "qwen/qwen3.8-27b")).toBe(false);

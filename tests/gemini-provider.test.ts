@@ -9,19 +9,19 @@ import {
 } from "@/server/providers/gemini";
 
 const EXPECTED_GEMINI_MODELS = [
-  "gemini-helium",
   "gemini-4-hydrogen",
   "gemini-4-neon",
   "gemini-4-carbon",
-  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
 ] as const;
 
 describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
-  it("defaults to gemini-helium and resolves every expected Gemini 4 and 3 model", () => {
-    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-helium");
-    expect(resolveGeminiModel(undefined)).toBe("gemini-helium");
-    expect(resolveGeminiModel("unknown-model")).toBe("gemini-helium");
+  it("defaults to gemini-4-hydrogen and resolves every expected Gemini 4 and 3 model", () => {
+    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-4-hydrogen");
+    expect(resolveGeminiModel(undefined)).toBe("gemini-4-hydrogen");
+    expect(resolveGeminiModel("unknown-model")).toBe("gemini-4-hydrogen");
+    expect(resolveGeminiModel("gemini-helium")).toBe("gemini-4-hydrogen");
 
     // Independently verify ALLOWED_GEMINI_MODELS contains the full expected set
     expect([...ALLOWED_GEMINI_MODELS]).toEqual([...EXPECTED_GEMINI_MODELS]);
@@ -71,7 +71,7 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
       Object.assign(new Error("API_KEY_INVALID: API key not valid"), {
         status: 400,
       }),
-      "gemini-helium"
+      "gemini-4-hydrogen"
     );
     expect(badKey400.status).toBe(400);
     expect(badKey400.kind).toBe("auth");
@@ -84,13 +84,13 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
       "gemini-3.5-flash-lite"
     );
     expect(model404.status).toBe(404);
-    expect(model404.userMessage).toContain("gemini-helium");
+    expect(model404.userMessage).toContain("gemini-4-hydrogen");
 
     const quota429 = classifyGeminiError(
       Object.assign(new Error("RESOURCE_EXHAUSTED: daily quota exceeded"), {
         status: 429,
       }),
-      "gemini-helium"
+      "gemini-4-hydrogen"
     );
     expect(quota429.status).toBe(429);
     expect(quota429.kind).toBe("rpd");

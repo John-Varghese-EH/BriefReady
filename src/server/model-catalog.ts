@@ -53,6 +53,9 @@ export function parseGeminiModels(payload: unknown): DiscoveredModel[] {
       const name = model.name?.replace(/^models\//, "") ?? "";
       return (
         name.startsWith("gemini-") &&
+        !/(?:1\.5|2\.0|2\.5|tts|image|embedding|transcribe|lyria|genie)/.test(
+          name
+        ) &&
         Array.isArray(model.supportedGenerationMethods) &&
         model.supportedGenerationMethods.includes("generateContent")
       );

@@ -44,12 +44,11 @@ export interface ByokSelection {
 
 export const DEFAULT_MODELS: Record<Exclude<ByokMode, "demo">, string[]> = {
   gemini: [
-    "gemini-helium",
     "gemini-4-hydrogen",
     "gemini-4-neon",
     "gemini-4-carbon",
-    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
   ],
   groq: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
   openrouter: ["google/gemini-2.0-flash-exp:free"],
@@ -60,7 +59,7 @@ export function supportsThinkingLevel(mode: ByokMode, model: string): boolean {
   const id = model.trim().toLowerCase();
   if (!id) return false;
   if (mode === "gemini") {
-    return /gemini-(?:3\.[5-9]|[4-9]|helium|hydrogen|neon|carbon)/.test(id);
+    return /gemini-(?:3\.[15]|[4-9]|hydrogen|neon|carbon)/.test(id);
   }
   if (mode === "openai") {
     return /^(?:gpt-5|o[1-9])/.test(id);
@@ -230,7 +229,7 @@ export function loadByokSelection(): ByokSelection | null {
       typeof rec.model === "string" && rec.model.trim().length > 0
         ? rec.model.trim().slice(0, 128)
         : mode === "demo"
-          ? "gemini-helium"
+          ? "gemini-4-hydrogen"
           : DEFAULT_MODELS[mode][0];
     const thinkingLevel =
       typeof rec.thinkingLevel === "string" &&

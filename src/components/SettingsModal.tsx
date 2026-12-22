@@ -234,7 +234,7 @@ export function SettingsModal({
       .slice(0, 50);
     const normalizedModel =
       draftByok.mode === "demo"
-        ? "gemini-helium"
+        ? "gemini-4-hydrogen"
         : draftByok.model.trim().slice(0, 128) || DEFAULT_MODELS[draftByok.mode][0];
     onSavePreferences({ ...draftPrefs, customRiskTerms: parsedTerms });
     onSaveByok({
@@ -569,7 +569,7 @@ export function SettingsModal({
                                   ...draftByok,
                                   mode: "demo",
                                   apiKey: "",
-                                  model: "gemini-helium",
+                                  model: "gemini-4-hydrogen",
                                 });
                               } else {
                                 const models = DEFAULT_MODELS[item.id];
@@ -599,7 +599,7 @@ export function SettingsModal({
                     <div className="rounded-xl border border-hairline bg-subtle/50 p-3.5 text-xs leading-relaxed text-ink-secondary">
                       Uses the built-in server quota (
                       <code className="font-mono text-ink">
-                        gemini-helium
+                        gemini-4-hydrogen
                       </code>
                       ) via the Gemini Interactions API when configured, with automatic fallback to the Deterministic Engine.
                     </div>

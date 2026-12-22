@@ -155,7 +155,7 @@ function deriveDefaultSelectedQuestionIds(brief: CompiledBrief): Set<string> {
 const DEFAULT_BYOK: ByokSettings = {
   mode: "demo",
   apiKey: "",
-  model: "gemini-helium",
+  model: "gemini-4-hydrogen",
   thinkingLevel: DEFAULT_THINKING_LEVEL,
   persistInBrowser: false,
 };
@@ -163,9 +163,9 @@ const DEFAULT_BYOK: ByokSettings = {
 const AI_AUDIT_TIMEOUT_MS = 20_000;
 
 function getAiModelDisplayLabel(byok: ByokSettings): string {
-  if (byok.mode === "demo") return "Gemini Helium";
-  if (byok.mode === "gemini" && byok.model === "gemini-helium") {
-    return "Gemini Helium";
+  if (byok.mode === "demo") return "Gemini 4 Hydrogen";
+  if (byok.mode === "gemini" && byok.model === "gemini-4-hydrogen") {
+    return "Gemini 4 Hydrogen";
   }
   const providerLabel =
     byok.mode === "gemini"
@@ -501,12 +501,17 @@ export function WorkspaceClient() {
         const canRestoreKey = Boolean(
           savedByok?.persistInBrowser && savedByok.mode === restoredMode
         );
+        const restoredModel =
+          selection?.model === "gemini-helium" || selection?.model === "gemini-3.8-flash"
+            ? "gemini-4-hydrogen"
+            : selection?.model ??
+              (restoredMode === "demo"
+                ? "gemini-4-hydrogen"
+                : DEFAULT_MODELS[restoredMode][0]);
         setByokSettings({
           mode: restoredMode,
           apiKey: canRestoreKey ? savedByok?.apiKey ?? "" : "",
-          model:
-            selection?.model ??
-            (restoredMode === "demo" ? "gemini-helium" : DEFAULT_MODELS[restoredMode][0]),
+          model: restoredModel,
           thinkingLevel: selection?.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
           persistInBrowser: Boolean(savedByok?.persistInBrowser),
         });
