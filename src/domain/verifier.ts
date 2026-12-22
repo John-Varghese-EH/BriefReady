@@ -7,7 +7,11 @@ import {
   PillarKey,
 } from "./schemas";
 import { extractDesignTokens } from "./design-tokens";
-import { LexicalMatch, scanAmbiguities } from "./scanner";
+import {
+  LexicalMatch,
+  hasExactCalendarDate,
+  scanAmbiguities,
+} from "./scanner";
 
 export interface TextSpan {
   start: number;
@@ -37,6 +41,7 @@ export interface ContradictionAlert {
   id: string;
   title: string;
   description: string;
+  severity?: "high" | "medium" | "low";
   quoteA: string;
   spanA: TextSpan;
   quoteB: string;
@@ -333,6 +338,7 @@ export function detectContradictions(sourceText: string): ContradictionAlert[] {
       id: rule.id,
       title: rule.title,
       description: rule.description,
+      severity: "high",
       quoteA: matchA[0],
       spanA: { start: matchA.index, end: matchA.index + matchA[0].length },
       quoteB: matchB[0],
@@ -544,6 +550,25 @@ export function verifyAndCompileBrief(params: {
       };
     }
   );
+
+  // Stage 1 veto: exact deadline cannot be confirmed unless a calendar date exists in source
+  if (!hasExactCalendarDate(sourceText)) {
+    for (const item of verifiedItems) {
+      if (
+        item.pillar === "exact_deadline" &&
+        (item.status === "confirmed" || item.status === "unclear") &&
+        item.downgradedFromAi === false &&
+        item.status === "confirmed"
+      ) {
+        // Only veto AI-confirmed claims; keep user overrides untouched
+        item.status = "unclear";
+        item.riskNote =
+          item.riskNote ||
+          "Stage 1 veto: no calendar date found in source text.";
+        downgradedHallucinations += 1;
+      }
+    }
+  }
 
   // Guarantee all 6 pillars are represented with unique IDs
   for (const pillar of PILLAR_KEYS) {

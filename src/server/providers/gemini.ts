@@ -1,7 +1,16 @@
 import { GoogleGenAI } from "@google/genai";
 import { getBriefExtractionJsonSchema } from "@/domain/schemas";
-import type { ScopeProfile } from "@/domain/preferences";
-import { buildSystemInstruction, wrapUntrustedClientMessage } from "../prompt";
+import {
+  supportsThinkingLevel,
+  type ScopeProfile,
+  type ThinkingLevel,
+} from "@/domain/preferences";
+import { buildStage1AnchorSummary } from "@/domain/scanner";
+import {
+  buildSystemInstruction,
+  generateUntrustedDelimiter,
+  wrapUntrustedClientMessage,
+} from "../prompt";
 import {
   ProviderError,
   ProviderResult,
@@ -12,26 +21,24 @@ import {
   withRpmBackoff,
 } from "./types";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-helium" as const;
+export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen" as const;
 
 export const ALLOWED_GEMINI_MODELS = [
-  "gemini-helium",
   "gemini-4-hydrogen",
   "gemini-4-neon",
   "gemini-4-carbon",
-  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
 ] as const;
 
 export type GeminiModel = (typeof ALLOWED_GEMINI_MODELS)[number];
 
 const MODEL_DISPLAY_NAMES: Record<GeminiModel, string> = {
-  "gemini-helium": "Gemini Helium",
   "gemini-4-hydrogen": "Gemini 4 Hydrogen",
   "gemini-4-neon": "Gemini 4 Neon",
   "gemini-4-carbon": "Gemini 4 Carbon",
-  "gemini-3.8-flash": "Gemini 3.8 Flash",
   "gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
+  "gemini-3.1-flash-lite": "Gemini 3.1 Flash-Lite",
 };
 
 export function resolveGeminiModel(requested?: string | null): GeminiModel {
@@ -108,7 +115,7 @@ export function classifyGeminiError(
     return {
       status: 404,
       kind: "network",
-      userMessage: `Model "${model}" is not enabled for this API key. Switch to gemini-helium and retry.`,
+      userMessage: `Model "${model}" is not enabled for this API key. Switch to ${DEFAULT_GEMINI_MODEL} and retry.`,
     };
   }
 
@@ -134,6 +141,20 @@ export function classifyGeminiError(
       status: 504,
       kind: "network",
       userMessage: `Gemini request timed out with ${MODEL_DISPLAY_NAMES[model]}. Please retry or switch models.`,
+    };
+  }
+
+  if (
+    status === 503 ||
+    status === 502 ||
+    lower.includes("unavailable") ||
+    lower.includes("overloaded") ||
+    lower.includes("high demand")
+  ) {
+    return {
+      status: 503,
+      kind: "network",
+      userMessage: `${MODEL_DISPLAY_NAMES[model]} is temporarily overloaded (HTTP 503). Retry in a moment or switch to Gemini 3.5 Flash-Lite.`,
     };
   }
 
@@ -190,9 +211,12 @@ export async function runGeminiExtraction(
   clientMessage: string,
   apiKey: string,
   requestedModel?: string | null,
-  scopeProfile?: ScopeProfile
+  scopeProfile?: ScopeProfile,
+  thinkingLevel?: ThinkingLevel | null
 ): Promise<ProviderResult> {
   const model = resolveGeminiModel(requestedModel);
+  const thinkingLevelForModel =
+    thinkingLevel && supportsThinkingLevel("gemini", model) ? thinkingLevel : null;
   const cleanKey = sanitizeApiKey(apiKey);
   if (!cleanKey) {
     throw new ProviderError(
@@ -205,9 +229,15 @@ export async function runGeminiExtraction(
     apiKey: cleanKey,
     httpOptions: { timeout: 25_000 },
   });
+  const delimiter = generateUntrustedDelimiter();
+  const anchorSummary = buildStage1AnchorSummary(clientMessage);
   const schema = getBriefExtractionJsonSchema();
-  const prompt = wrapUntrustedClientMessage(clientMessage);
-  const systemInstruction = buildSystemInstruction(scopeProfile);
+  const prompt = wrapUntrustedClientMessage(clientMessage, delimiter);
+  const systemInstruction = buildSystemInstruction(
+    scopeProfile,
+    delimiter,
+    anchorSummary
+  );
 
   return withRpmBackoff(async () => {
     try {
@@ -215,6 +245,9 @@ export async function runGeminiExtraction(
         model,
         system_instruction: systemInstruction,
         input: prompt,
+        ...(thinkingLevelForModel
+          ? { generation_config: { thinking_level: thinkingLevelForModel } }
+          : {}),
         response_format: {
           type: "text",
           mime_type: "application/json",

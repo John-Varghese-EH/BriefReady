@@ -6,6 +6,7 @@ import type { EvidenceStatus } from "@/domain/schemas";
 interface EvidenceBadgeProps {
   status: EvidenceStatus;
   compact?: boolean;
+  iconOnly?: boolean;
 }
 
 const STATUS_STYLES: Record<
@@ -48,9 +49,26 @@ const STATUS_STYLES: Record<
   },
 };
 
-export function EvidenceBadge({ status, compact = false }: EvidenceBadgeProps) {
+export function EvidenceBadge({
+  status,
+  compact = false,
+  iconOnly = false,
+}: EvidenceBadgeProps) {
   const cfg = STATUS_STYLES[status];
   const Icon = cfg.Icon;
+
+  if (iconOnly) {
+    return (
+      <span
+        role="img"
+        aria-label={cfg.label}
+        title={cfg.label}
+        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${cfg.bg} ${cfg.border} ${cfg.text}`}
+      >
+        <Icon className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+      </span>
+    );
+  }
 
   return (
     <span

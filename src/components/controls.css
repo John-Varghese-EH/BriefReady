@@ -44,8 +44,7 @@
 }
 
 .glass-ui-root:focus-visible {
-	outline: 2px solid var(--glass-switch-focus, var(--glass-accent));
-	outline-offset: 3px;
+	outline: none;
 }
 
 .glass-ui-slider {

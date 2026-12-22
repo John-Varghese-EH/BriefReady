@@ -74,7 +74,12 @@ export function GlassSwitchSurface({
 			className={["glass-switch__box", className].filter(Boolean).join(" ")}
 			data-theme={theme}
 			data-disabled={disabled ? "" : undefined}
-			style={{ ...rootStyle, ...style, width, height } as CSSProperties}
+			style={{
+			...rootStyle,
+			...style,
+			width: geometry.containerWidth,
+			height: geometry.containerHeight,
+		} as CSSProperties}
 		>
 			<Glass
 				className="glass-switch__glass"

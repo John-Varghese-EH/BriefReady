@@ -1,6 +1,15 @@
 import { getBriefExtractionJsonSchema } from "@/domain/schemas";
-import type { ScopeProfile } from "@/domain/preferences";
-import { buildSystemInstruction, wrapUntrustedClientMessage } from "../prompt";
+import {
+  supportsThinkingLevel,
+  type ScopeProfile,
+  type ThinkingLevel,
+} from "@/domain/preferences";
+import { buildStage1AnchorSummary } from "@/domain/scanner";
+import {
+  buildSystemInstruction,
+  generateUntrustedDelimiter,
+  wrapUntrustedClientMessage,
+} from "../prompt";
 import {
   ProviderError,
   ProviderResult,
@@ -21,7 +30,8 @@ export async function runOpenRouterExtraction(
   clientMessage: string,
   apiKey: string,
   requestedModel?: string | null,
-  scopeProfile?: ScopeProfile
+  scopeProfile?: ScopeProfile,
+  thinkingLevel?: ThinkingLevel | null
 ): Promise<ProviderResult> {
   const cleanKey = sanitizeHeaderApiKey(apiKey);
   if (!cleanKey) {
@@ -29,7 +39,9 @@ export async function runOpenRouterExtraction(
   }
 
   const model = resolveOpenRouterModel(requestedModel);
-  const systemInstruction = buildSystemInstruction(scopeProfile);
+  const delimiter = generateUntrustedDelimiter();
+  const anchorSummary = buildStage1AnchorSummary(clientMessage);
+  const systemInstruction = buildSystemInstruction(scopeProfile, delimiter, anchorSummary);
   const schema = getBriefExtractionJsonSchema();
 
   return withRpmBackoff(async () => {
@@ -46,6 +58,9 @@ export async function runOpenRouterExtraction(
         body: JSON.stringify({
           model,
           temperature: 0.1,
+          ...(thinkingLevel && supportsThinkingLevel("openrouter", model)
+            ? { reasoning: { effort: thinkingLevel } }
+            : {}),
           response_format: {
             type: "json_schema",
             json_schema: {
@@ -58,7 +73,7 @@ export async function runOpenRouterExtraction(
             { role: "system", content: systemInstruction },
             {
               role: "user",
-              content: wrapUntrustedClientMessage(clientMessage),
+              content: wrapUntrustedClientMessage(clientMessage, delimiter),
             },
           ],
         }),

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { testGeminiConnection } from "@/server/providers/gemini";
 import { testGroqConnection } from "@/server/providers/groq";
+import { testOpenAIConnection } from "@/server/providers/openai";
 import { testOpenRouterConnection } from "@/server/providers/openrouter";
 import {
   hasInvalidApiKeyChars,
@@ -47,6 +48,13 @@ export async function POST(request: NextRequest) {
     }
     if (provider === "openrouter") {
       const result = await testOpenRouterConnection(apiKey);
+      return NextResponse.json(result, {
+        status: result.ok ? 200 : 400,
+        headers: NO_STORE_HEADERS,
+      });
+    }
+    if (provider === "openai") {
+      const result = await testOpenAIConnection(apiKey);
       return NextResponse.json(result, {
         status: result.ok ? 200 : 400,
         headers: NO_STORE_HEADERS,

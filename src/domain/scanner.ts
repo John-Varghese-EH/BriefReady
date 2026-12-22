@@ -219,6 +219,83 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+export function buildStage1AnchorSummary(text: string): string {
+  const matches = scanAmbiguities(text);
+  const vaguePhrases = Array.from(
+    new Set(matches.map((m) => m.term.trim()).filter(Boolean))
+  ).slice(0, 12);
+
+  const budgetMatches = Array.from(
+    text.matchAll(
+      /(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)?\s*\d[\d,]*(?:\.\d+)?\s*(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)?(?:\s*(?:-|to)\s*(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)?\s*\d[\d,]*(?:\.\d+)?\s*(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)?)?/gi
+    )
+  )
+    .map((m) => m[0].trim())
+    .filter((v) => /\d/.test(v))
+    .slice(0, 8);
+
+  const dateMatches = Array.from(
+    text.matchAll(
+      /\b(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s*\d{0,4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}\s*\d{0,4}|\d{4}-\d{2}-\d{2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\b/gi
+    )
+  )
+    .map((m) => m[0].trim())
+    .slice(0, 8);
+
+  const relativeTimelines = Array.from(
+    new Set(
+      matches
+        .filter((m) => m.category === "urgency")
+        .map((m) => m.term.trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 8);
+
+  const integrations = Array.from(
+    new Set(
+      Array.from(
+        text.matchAll(
+          /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp)\b/gi
+        )
+      ).map((m) => m[0].trim())
+    )
+  ).slice(0, 12);
+
+  const lines = [
+    "STAGE 1 DETERMINISTIC ANCHORS (read-only evidence; do not invent facts beyond these):",
+    `- Budgets/figures: ${budgetMatches.length ? budgetMatches.join(", ") : "none detected"}`,
+    `- Calendar dates: ${dateMatches.length ? dateMatches.join(", ") : "none detected"}`,
+    `- Relative timelines: ${relativeTimelines.length ? relativeTimelines.join(", ") : "none detected"}`,
+    `- Integrations: ${integrations.length ? integrations.join(", ") : "none detected"}`,
+    `- Vague phrases: ${vaguePhrases.length ? vaguePhrases.join(", ") : "none detected"}`,
+  ];
+  return lines.join("\n");
+}
+
+export function hasExactCalendarDate(text: string): boolean {
+  const MONTH_NAMES =
+    "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)";
+  const exactDateRe = new RegExp(
+    `\\b(?:(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?\\s+${MONTH_NAMES}(?:,?\\s+\\d{4})?|${MONTH_NAMES}\\s+(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])|(?:0?[1-9]|[12]\\d|3[01])[/-](?:0?[1-9]|1[0-2])[/-]\\d{2,4})\\b`,
+    "gi"
+  );
+  for (const dm of text.matchAll(exactDateRe)) {
+    if (dm.index === undefined) continue;
+    const candidate = dm[0];
+    if (/^may\s+\d{1,2}$/i.test(candidate)) {
+      const afterDate = text.slice(
+        dm.index + candidate.length,
+        dm.index + candidate.length + 14
+      );
+      if (/^\s+(?:weeks?|days?|months?|hours?|pages?|users?|people)\b/i.test(afterDate)) {
+        continue;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
 export function scanAmbiguities(
   text: string,
   customRiskTerms: string[] = []

@@ -1,13 +1,25 @@
 import { BriefExtraction, BriefExtractionSchema } from "@/domain/schemas";
+import { THINKING_LEVELS, type ThinkingLevel } from "@/domain/preferences";
 
-export type ProviderId = "gemini" | "groq" | "openrouter";
+export type ProviderId = "gemini" | "groq" | "openrouter" | "openai";
 
 export function parseProviderId(raw: string | null | undefined): ProviderId {
   const normalized = raw?.trim().toLowerCase();
-  if (normalized === "groq" || normalized === "openrouter") {
+  if (
+    normalized === "groq" ||
+    normalized === "openrouter" ||
+    normalized === "openai"
+  ) {
     return normalized;
   }
   return "gemini";
+}
+
+export function parseThinkingLevel(
+  raw: string | null | undefined
+): ThinkingLevel | null {
+  const normalized = raw?.trim().toLowerCase();
+  return THINKING_LEVELS.find((level) => level === normalized) ?? null;
 }
 
 export function sanitizeHeaderApiKey(rawKey: string | null | undefined): string {
@@ -125,11 +137,10 @@ export async function withRpmBackoff<T>(
     try {
       return await fn();
     } catch (err) {
-      if (
+      const isRetryable =
         err instanceof ProviderError &&
-        err.kind === "rpm" &&
-        attempt < maxRetries
-      ) {
+        (err.kind === "rpm" || err.status === 503 || err.status === 502);
+      if (isRetryable && attempt < maxRetries) {
         attempt += 1;
         const base = err.retryAfterMs ?? 500 * 2 ** (attempt - 1);
         const jitter = Math.floor(Math.random() * 250);

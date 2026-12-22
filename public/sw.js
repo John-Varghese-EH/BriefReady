@@ -52,20 +52,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for navigation / HTML pages with offline cache fallback
+  // Network-only for navigation / HTML pages (no offline cache)
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return res;
-        })
-        .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match("/workspace"))
-        )
-    );
+    event.respondWith(fetch(request));
   }
 });

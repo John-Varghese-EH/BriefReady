@@ -273,11 +273,18 @@ function validateSharedContradictions(
       }
     }
 
+    const severity =
+      rec.severity === "high" ||
+      rec.severity === "medium" ||
+      rec.severity === "low"
+        ? rec.severity
+        : "high";
     seenIds.add(rec.id);
     result.push({
       id: rec.id,
       title: rec.title,
       description: rec.description,
+      severity,
       quoteA: rec.quoteA,
       spanA: { start: rec.spanA.start, end: rec.spanA.end },
       quoteB: rec.quoteB,
@@ -477,6 +484,7 @@ export function scrubBriefForSharing(
         id: `shared-contra-${idx + 1}`,
         title: scrubField(c.title),
         description: scrubField(c.description),
+        severity: c.severity ?? "high",
         quoteA: validA
           ? sharedSourceText.slice(mappedA.start, mappedA.end)
           : scrubField(c.quoteA),

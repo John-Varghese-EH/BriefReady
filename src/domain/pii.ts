@@ -258,10 +258,14 @@ export function unmaskText(
     tokenMap.set(rep.token, rep.original);
   }
   // Single-pass regex replacement prevents cascading expansion when an original
-  // value itself happens to contain another placeholder string.
+  // value itself happens to contain another placeholder string. Also matches
+  // bare tokens (e.g. "URL_1") when an AI paraphrases away the square brackets.
   return text.replace(
-    /\[(?:EMAIL|URL|PHONE|ADDRESS)_\d+\]/g,
-    (match) => tokenMap.get(match) ?? match
+    /\[((?:EMAIL|URL|PHONE|ADDRESS)_\d+)\]|\b((?:EMAIL|URL|PHONE|ADDRESS)_\d+)\b/g,
+    (match, bracketed: string | undefined, bare: string | undefined) => {
+      const key = `[${bracketed ?? bare}]`;
+      return tokenMap.get(key) ?? match;
+    }
   );
 }
 
