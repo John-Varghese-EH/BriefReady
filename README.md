@@ -16,8 +16,8 @@
   <img src="https://img.shields.io/badge/Zod-v4-111111?style=flat-square&logo=zod&logoColor=white" alt="Zod v4" />
   <img src="https://img.shields.io/badge/Tests-84%2F84_Passing-166534?style=flat-square" alt="Tests Passing" />
   <a href="https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf"><img src="https://img.shields.io/badge/Edge_Add--on-Store-0078D4?style=flat-square&logo=microsoftedge&logoColor=white" alt="Microsoft Edge Add-on" /></a>
-  <a href="https://github.com/John-Varghese-EH/BriefReady/releases/latest"><img src="https://img.shields.io/badge/Firefox_Add--on-Store-FF7139?style=flat-square&logo=firefoxbrowser&logoColor=white" alt="Firefox Add-on" /></a>
-  <a href="https://github.com/John-Varghese-EH/BriefReady/releases/latest"><img src="https://img.shields.io/badge/Opera_Add--on-Store-FF1B2D?style=flat-square&logo=opera&logoColor=white" alt="Opera Add-on" /></a>
+  <a href="https://addons.mozilla.org/en-US/firefox/addon/briefready/"><img src="https://img.shields.io/badge/Firefox_Add--on-Store-FF7139?style=flat-square&logo=firefoxbrowser&logoColor=white" alt="Firefox Add-on" /></a>
+  <a href="https://addons.opera.com/en/extensions/details/briefready/"><img src="https://img.shields.io/badge/Opera_Add--on-Store-FF1B2D?style=flat-square&logo=opera&logoColor=white" alt="Opera Add-on" /></a>
   <img src="https://img.shields.io/badge/Chrome_Extension-Manifest_V3-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Manifest V3 Extension" />
   <img src="https://img.shields.io/badge/Privacy-Zero_Retention-0F172A?style=flat-square" alt="Zero Server Retention" />
   <img src="https://img.shields.io/badge/Offline-Deterministic_Scanner-1E293B?style=flat-square" alt="Offline Deterministic Scanner" />
@@ -151,6 +151,8 @@ Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **
 
 ### Install
 - **Microsoft Edge Add-ons**: [Install BriefReady for Microsoft Edge](https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf).
+- **Firefox Add-ons**: [Install BriefReady for Firefox](https://addons.mozilla.org/en-US/firefox/addon/briefready/).
+- **Opera Add-ons**: [Install BriefReady for Opera](https://addons.opera.com/en/extensions/details/briefready/).
 - **Manual install**: Download the latest extension `.zip` from [GitHub Releases](https://github.com/John-Varghese-EH/BriefReady/releases/latest) (or use the `extension/` directory in this repo) and unzip it.
   1. Open `chrome://extensions` (Chrome, Edge, or Brave) and enable **Developer mode**.
   2. Click **Load unpacked** and select the unzipped folder.

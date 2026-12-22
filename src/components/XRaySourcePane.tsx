@@ -47,6 +47,9 @@ interface XRaySourcePaneProps {
   onChangeText: (text: string) => void;
   piiEnabled: boolean;
   onTogglePii: (enabled: boolean) => void;
+  aiEnabled: boolean;
+  onToggleAi: (enabled: boolean) => void;
+  aiFallbackReason?: string | null;
   allowedPiiValues?: ReadonlySet<string>;
   onToggleAllowPiiValue?: (value: string) => void;
   compiledBrief: CompiledBrief | null;
@@ -55,6 +58,7 @@ interface XRaySourcePaneProps {
   activeHighlightId: string | null;
   onSelectSpan: (itemId: string | null, spanId: string) => void;
   onAudit: () => void;
+  onLoadSample: (text: string) => void;
   onOpenImport: () => void;
   byokSettings?: ByokSettings;
   isAnalyzing: boolean;
@@ -65,6 +69,9 @@ export function XRaySourcePane({
   onChangeText,
   piiEnabled,
   onTogglePii,
+  aiEnabled,
+  onToggleAi,
+  aiFallbackReason,
   allowedPiiValues,
   onToggleAllowPiiValue,
   compiledBrief,
@@ -73,6 +80,7 @@ export function XRaySourcePane({
   activeHighlightId,
   onSelectSpan,
   onAudit,
+  onLoadSample,
   onOpenImport,
   byokSettings,
   isAnalyzing,
@@ -461,8 +469,8 @@ export function XRaySourcePane({
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 text-xs text-ink-secondary">
+        <div className="ml-auto flex flex-nowrap items-center gap-3">
+          <div className="inline-flex items-center gap-2 text-xs text-ink-secondary">
             <Shield className="h-3.5 w-3.5 text-ink-secondary" strokeWidth={1.5} />
             <span>PII Masking</span>
             <Switch
@@ -471,6 +479,21 @@ export function XRaySourcePane({
               width={60}
               height={24}
               aria-label="Toggle client-side PII masking"
+            />
+          </div>
+          <div
+            className={`inline-flex items-center gap-2 text-xs text-ink-secondary ${
+              aiFallbackReason ? "opacity-60" : ""
+            }`}
+            title={aiFallbackReason ?? "Run the deep AI audit when it is available."}
+          >
+            <span>AI Deep Audit</span>
+            <Switch
+              checked={aiEnabled}
+              onCheckedChange={onToggleAi}
+              width={60}
+              height={24}
+              aria-label="Toggle AI Deep Audit"
             />
           </div>
 
@@ -560,8 +583,7 @@ export function XRaySourcePane({
                     type="button"
                     role="menuitem"
                     onClick={() => {
-                      onChangeText(sample.text);
-                      onToggleEditRaw(true);
+                      onLoadSample(sample.text);
                       setSamplesOpen(false);
                     }}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${

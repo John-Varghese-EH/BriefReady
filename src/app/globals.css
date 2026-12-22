@@ -81,6 +81,7 @@
   --color-ink: var(--ink-primary);
   --color-ink-secondary: var(--ink-secondary);
   --color-ink-muted: var(--ink-muted);
+  --color-background: var(--bg-canvas);
   --color-accent: var(--accent-primary);
   --color-accent-ink: var(--accent-ink);
 }
@@ -240,6 +241,50 @@ body {
 
 .animate-quote-pulse {
   animation: quote-pulse 600ms ease-out 1;
+}
+
+@keyframes ai-scope-sweep {
+  0% {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(360%);
+    opacity: 0;
+  }
+}
+
+.ai-scope-overlay-wash {
+  background: rgba(249, 248, 246, 0.34);
+}
+
+[data-theme="dark"] .ai-scope-overlay-wash {
+  background: rgba(11, 11, 13, 0.34);
+}
+
+.ai-scope-sweep {
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(22, 22, 20, 0.04) 35%,
+    rgba(255, 255, 255, 0.42) 50%,
+    rgba(22, 22, 20, 0.04) 65%,
+    transparent 100%
+  );
+  animation: ai-scope-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-scope-sweep {
+    animation: none;
+    opacity: 0;
+  }
 }
 
 /* Tactile liquid-glass CTA sheen on hover (zero idle cost, GPU-only) */

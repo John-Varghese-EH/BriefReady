@@ -1,13 +1,25 @@
 import { BriefExtraction, BriefExtractionSchema } from "@/domain/schemas";
+import { THINKING_LEVELS, type ThinkingLevel } from "@/domain/preferences";
 
-export type ProviderId = "gemini" | "groq" | "openrouter";
+export type ProviderId = "gemini" | "groq" | "openrouter" | "openai";
 
 export function parseProviderId(raw: string | null | undefined): ProviderId {
   const normalized = raw?.trim().toLowerCase();
-  if (normalized === "groq" || normalized === "openrouter") {
+  if (
+    normalized === "groq" ||
+    normalized === "openrouter" ||
+    normalized === "openai"
+  ) {
     return normalized;
   }
   return "gemini";
+}
+
+export function parseThinkingLevel(
+  raw: string | null | undefined
+): ThinkingLevel | null {
+  const normalized = raw?.trim().toLowerCase();
+  return THINKING_LEVELS.find((level) => level === normalized) ?? null;
 }
 
 export function sanitizeHeaderApiKey(rawKey: string | null | undefined): string {

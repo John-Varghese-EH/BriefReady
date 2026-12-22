@@ -14,7 +14,7 @@ import { hasInvalidApiKeyChars } from "@/server/providers/types";
 import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_IMAGE_MULTIPART_BYTES = MAX_IMAGE_BYTES + 256 * 1024;
 
 export async function POST(request: NextRequest) {
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
   const contentLength = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_MULTIPART_BYTES) {
     return NextResponse.json(
-      { error: "Image upload exceeds the 8 MB size limit." },
+      { error: "Image upload exceeds the 4 MB size limit." },
       { status: 413, headers: NO_STORE_HEADERS }
     );
   }
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
 
   if (file.size === 0 || file.size > MAX_IMAGE_BYTES) {
     return NextResponse.json(
-      { error: "Image must be between 1 byte and 8 MB." },
+      { error: "Image must be between 1 byte and 4 MB." },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }

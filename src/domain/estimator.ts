@@ -13,11 +13,20 @@ export function assessCommercialRisk(
   const missingCount = brief.items.filter((i) => i.status === "missing").length;
   const unclearCount = brief.items.filter((i) => i.status === "unclear").length;
   const contradictionCount = brief.contradictions.length;
+  const hasHighSeverityContradiction = brief.contradictions.some(
+    (c) => (c.severity ?? "high") === "high"
+  );
   const customFlagCount = brief.lexicalMatches.filter(
     (m) => m.category === "custom_risk"
   ).length;
+  const hasDowngradedHallucinations = brief.downgradedHallucinations > 0;
 
-  if (contradictionCount > 0 || brief.readinessScore < 50) {
+  if (
+    contradictionCount > 0 ||
+    hasHighSeverityContradiction ||
+    hasDowngradedHallucinations ||
+    brief.readinessScore < 50
+  ) {
     const buffer = Math.min(40, 20 + contradictionCount * 10 + customFlagCount * 5);
     return {
       verdict: "Do Not Quote Yet",

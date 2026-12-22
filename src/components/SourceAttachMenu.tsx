@@ -39,6 +39,150 @@ interface SpeechRecognitionEventLike {
   }>;
 }
 
+async function resizeImageIfNeeded(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.size < 512 * 1024) {
+    return file;
+  }
+  if (typeof document === "undefined") return file;
+  return new Promise<File>((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const maxDim = 1280;
+      let { width, height } = img;
+      if (width <= maxDim && height <= maxDim) {
+        resolve(file);
+        return;
+      }
+      const scale = Math.min(maxDim / width, maxDim / height);
+      width = Math.round(width * scale);
+      height = Math.round(height * scale);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          resolve(
+            new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), {
+              type: "image/jpeg",
+            })
+          );
+        },
+        "image/jpeg",
+        0.82
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
+  });
+}
+
+function audioBufferToWav(buffer: AudioBuffer): Blob {
+  const numChannels = buffer.numberOfChannels;
+  const sampleRate = buffer.sampleRate;
+  const format = 1; // PCM
+  const bitDepth = 16;
+  const bytesPerSample = bitDepth / 8;
+  const blockAlign = numChannels * bytesPerSample;
+  const byteRate = sampleRate * blockAlign;
+  const dataSize = buffer.length * blockAlign;
+  const headerSize = 44;
+  const arrayBuffer = new ArrayBuffer(headerSize + dataSize);
+  const view = new DataView(arrayBuffer);
+
+  const writeString = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i += 1) {
+      view.setUint8(offset + i, value.charCodeAt(i));
+    }
+  };
+
+  writeString(0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeString(8, "WAVE");
+  writeString(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, format, true);
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitDepth, true);
+  writeString(36, "data");
+  view.setUint32(40, dataSize, true);
+
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < numChannels; c += 1) {
+    channels.push(buffer.getChannelData(c));
+  }
+
+  let offset = 44;
+  for (let i = 0; i < buffer.length; i += 1) {
+    for (let c = 0; c < numChannels; c += 1) {
+      let sample = channels[c][i];
+      sample = Math.max(-1, Math.min(1, sample));
+      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      offset += 2;
+    }
+  }
+
+  return new Blob([arrayBuffer], { type: "audio/wav" });
+}
+
+async function chunkAudioIfNeeded(file: File): Promise<File[]> {
+  const MAX_CHUNK_BYTES = 3.5 * 1024 * 1024;
+  if (file.size <= MAX_CHUNK_BYTES) return [file];
+  if (typeof window === "undefined" || typeof AudioContext === "undefined") {
+    return [file];
+  }
+  try {
+    const ctx = new AudioContext();
+    if (ctx.state === "suspended") await ctx.resume();
+    const arrayBuffer = await file.arrayBuffer();
+    const audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    const sampleRate = audioBuffer.sampleRate;
+    const channels = audioBuffer.numberOfChannels;
+    const chunkDurationSec = 25;
+    const samplesPerChunk = Math.floor(sampleRate * chunkDurationSec);
+    const totalSamples = audioBuffer.length;
+    const chunks: File[] = [];
+    for (let start = 0; start < totalSamples; start += samplesPerChunk) {
+      const end = Math.min(start + samplesPerChunk, totalSamples);
+      const length = end - start;
+      if (length <= 0) continue;
+      const chunkBuffer = ctx.createBuffer(channels, length, sampleRate);
+      for (let c = 0; c < channels; c += 1) {
+        const dst = chunkBuffer.getChannelData(c);
+        const src = audioBuffer.getChannelData(c);
+        for (let i = 0; i < length; i += 1) dst[i] = src[start + i];
+      }
+      const wavBlob = audioBufferToWav(chunkBuffer);
+      chunks.push(
+        new File([wavBlob], `voice-chunk-${chunks.length + 1}.wav`, {
+          type: "audio/wav",
+        })
+      );
+    }
+    await ctx.close();
+    return chunks.length ? chunks : [file];
+  } catch {
+    return [file];
+  }
+}
+
 function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as {
@@ -167,28 +311,41 @@ export function SourceAttachMenu({
   const handleAudioUpload = async (file: File) => {
     if (busyLabel) return;
     setStatusError(null);
-    setBusyLabel("Transcribing audio...");
+    setBusyLabel("Preparing audio...");
     uploadAbortRef.current?.abort();
     const controller = new AbortController();
     uploadAbortRef.current = controller;
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/transcribe", {
-        method: "POST",
-        headers: buildByokHeaders(),
-        signal: controller.signal,
-        body: form,
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        text?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.text) {
-        setStatusError(data.error || "Audio transcription failed.");
-        return;
+      const chunks = await chunkAudioIfNeeded(file);
+      const transcripts: string[] = [];
+      for (let i = 0; i < chunks.length; i += 1) {
+        if (controller.signal.aborted) return;
+        setBusyLabel(
+          chunks.length > 1
+            ? `Transcribing audio ${i + 1}/${chunks.length}...`
+            : "Transcribing audio..."
+        );
+        const form = new FormData();
+        form.append("file", chunks[i]);
+        const res = await fetch("/api/transcribe", {
+          method: "POST",
+          headers: buildByokHeaders(),
+          signal: controller.signal,
+          body: form,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          text?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.text) {
+          setStatusError(data.error || "Audio transcription failed.");
+          return;
+        }
+        transcripts.push(data.text);
       }
-      onInsertTextRef.current(data.text, "append");
+      if (transcripts.length > 0) {
+        onInsertTextRef.current(transcripts.join(" "), "append");
+      }
     } catch {
       if (!controller.signal.aborted) {
         setStatusError("Unable to reach transcription endpoint.");
@@ -209,8 +366,9 @@ export function SourceAttachMenu({
     const controller = new AbortController();
     uploadAbortRef.current = controller;
     try {
+      const uploadFile = await resizeImageIfNeeded(file);
       const form = new FormData();
-      form.append("file", file);
+      form.append("file", uploadFile);
       const res = await fetch("/api/extract-image", {
         method: "POST",
         headers: buildByokHeaders(),

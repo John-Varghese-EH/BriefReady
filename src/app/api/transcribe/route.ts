@@ -13,7 +13,7 @@ import {
 import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 
-const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 const MAX_AUDIO_MULTIPART_BYTES = MAX_AUDIO_BYTES + 256 * 1024;
 
 export async function POST(request: NextRequest) {
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
   const contentLength = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(contentLength) && contentLength > MAX_AUDIO_MULTIPART_BYTES) {
     return NextResponse.json(
-      { error: "Audio upload exceeds the 25 MB size limit." },
+      { error: "Audio upload exceeds the 4 MB size limit." },
       { status: 413, headers: NO_STORE_HEADERS }
     );
   }
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
 
   if (file.size === 0 || file.size > MAX_AUDIO_BYTES) {
     return NextResponse.json(
-      { error: "Audio file must be between 1 byte and 25 MB." },
+      { error: "Audio file must be between 1 byte and 4 MB." },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }
@@ -143,6 +143,7 @@ export async function POST(request: NextRequest) {
           "Idempotency-Key": idempotencyKey,
         },
         signal: AbortSignal.timeout(30_000),
+        redirect: "error",
         body: upstreamForm,
       }
     );

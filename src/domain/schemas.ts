@@ -102,7 +102,22 @@ function enforceStrictJsonSchema(node: unknown): unknown {
   return node;
 }
 
-export function getBriefExtractionJsonSchema(): Record<string, unknown> {
+export function getBriefExtractionJsonSchema(
+  provider?: string
+): Record<string, unknown> {
   const raw = z.toJSONSchema(BriefExtractionSchema);
-  return enforceStrictJsonSchema(raw) as Record<string, unknown>;
+  const normalized = enforceStrictJsonSchema(raw) as Record<string, unknown>;
+  const providerKey = (provider ?? "").trim().toLowerCase();
+  if (providerKey === "groq" || providerKey === "openai") {
+    // OpenAI/Groq strict mode requires every property in `required`
+    // and additionalProperties:false (already enforced above).
+    return normalized;
+  }
+  if (providerKey === "openrouter") {
+    return normalized;
+  }
+  if (providerKey === "gemini") {
+    return normalized;
+  }
+  return normalized;
 }

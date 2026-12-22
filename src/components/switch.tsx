@@ -31,6 +31,7 @@ export function Switch({
 	lens,
 	liquid,
 	className,
+	style,
 	...rootProps
 }: SwitchProps) {
 	const controls = useRef<UseGlassSwitchResult>(null);
@@ -45,6 +46,8 @@ export function Switch({
 		onCheckedChange?.(next, eventDetails);
 	};
 
+	const trackWidth = width ?? 74;
+	const trackHeight = height ?? 28;
 	return (
 		<BaseSwitch.Root
 			{...rootProps}
@@ -57,7 +60,11 @@ export function Switch({
 				commit(next, eventDetails);
 				controls.current?.flash();
 			}}
-			className={cx("glass-ui-root glass-ui-switch", className)}
+			className={cx(
+				"glass-ui-root glass-ui-switch relative min-h-0 min-w-0 p-0 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-background after:content-[''] after:absolute after:-inset-2",
+				className,
+			)}
+			style={{ width: trackWidth, height: trackHeight, ...style }}
 		>
 			<GlassSwitchSurface
 				checked={current}

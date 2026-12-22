@@ -1,6 +1,15 @@
 import { getBriefExtractionJsonSchema } from "@/domain/schemas";
-import type { ScopeProfile } from "@/domain/preferences";
-import { buildSystemInstruction, wrapUntrustedClientMessage } from "../prompt";
+import {
+  supportsThinkingLevel,
+  type ScopeProfile,
+  type ThinkingLevel,
+} from "@/domain/preferences";
+import { buildStage1AnchorSummary } from "@/domain/scanner";
+import {
+  buildSystemInstruction,
+  generateUntrustedDelimiter,
+  wrapUntrustedClientMessage,
+} from "../prompt";
 import {
   ProviderError,
   ProviderResult,
@@ -32,7 +41,8 @@ export async function runGroqExtraction(
   clientMessage: string,
   apiKey: string,
   requestedModel?: string | null,
-  scopeProfile?: ScopeProfile
+  scopeProfile?: ScopeProfile,
+  thinkingLevel?: ThinkingLevel | null
 ): Promise<ProviderResult> {
   const cleanKey = sanitizeHeaderApiKey(apiKey);
   if (!cleanKey) {
@@ -40,7 +50,9 @@ export async function runGroqExtraction(
   }
 
   const model = resolveGroqModel(requestedModel);
-  const systemInstruction = buildSystemInstruction(scopeProfile);
+  const delimiter = generateUntrustedDelimiter();
+  const anchorSummary = buildStage1AnchorSummary(clientMessage);
+  const systemInstruction = buildSystemInstruction(scopeProfile, delimiter, anchorSummary);
   const supportsStrict = model.startsWith("openai/gpt-oss");
   const schema = getBriefExtractionJsonSchema();
 
@@ -69,11 +81,14 @@ export async function runGroqExtraction(
           model,
           temperature: 0.1,
           response_format: responseFormat,
+          ...(thinkingLevel && supportsThinkingLevel("groq", model)
+            ? { reasoning_effort: thinkingLevel }
+            : {}),
           messages: [
             { role: "system", content: systemInstruction },
             {
               role: "user",
-              content: wrapUntrustedClientMessage(clientMessage),
+              content: wrapUntrustedClientMessage(clientMessage, delimiter),
             },
           ],
         }),

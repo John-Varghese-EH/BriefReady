@@ -1,7 +1,16 @@
 import { GoogleGenAI } from "@google/genai";
 import { getBriefExtractionJsonSchema } from "@/domain/schemas";
-import type { ScopeProfile } from "@/domain/preferences";
-import { buildSystemInstruction, wrapUntrustedClientMessage } from "../prompt";
+import {
+  supportsThinkingLevel,
+  type ScopeProfile,
+  type ThinkingLevel,
+} from "@/domain/preferences";
+import { buildStage1AnchorSummary } from "@/domain/scanner";
+import {
+  buildSystemInstruction,
+  generateUntrustedDelimiter,
+  wrapUntrustedClientMessage,
+} from "../prompt";
 import {
   ProviderError,
   ProviderResult,
@@ -190,9 +199,12 @@ export async function runGeminiExtraction(
   clientMessage: string,
   apiKey: string,
   requestedModel?: string | null,
-  scopeProfile?: ScopeProfile
+  scopeProfile?: ScopeProfile,
+  thinkingLevel?: ThinkingLevel | null
 ): Promise<ProviderResult> {
   const model = resolveGeminiModel(requestedModel);
+  const thinkingLevelForModel =
+    thinkingLevel && supportsThinkingLevel("gemini", model) ? thinkingLevel : null;
   const cleanKey = sanitizeApiKey(apiKey);
   if (!cleanKey) {
     throw new ProviderError(
@@ -205,9 +217,15 @@ export async function runGeminiExtraction(
     apiKey: cleanKey,
     httpOptions: { timeout: 25_000 },
   });
+  const delimiter = generateUntrustedDelimiter();
+  const anchorSummary = buildStage1AnchorSummary(clientMessage);
   const schema = getBriefExtractionJsonSchema();
-  const prompt = wrapUntrustedClientMessage(clientMessage);
-  const systemInstruction = buildSystemInstruction(scopeProfile);
+  const prompt = wrapUntrustedClientMessage(clientMessage, delimiter);
+  const systemInstruction = buildSystemInstruction(
+    scopeProfile,
+    delimiter,
+    anchorSummary
+  );
 
   return withRpmBackoff(async () => {
     try {
@@ -215,6 +233,7 @@ export async function runGeminiExtraction(
         model,
         system_instruction: systemInstruction,
         input: prompt,
+        ...(thinkingLevelForModel ? { thinking_level: thinkingLevelForModel } : {}),
         response_format: {
           type: "text",
           mime_type: "application/json",

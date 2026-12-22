@@ -29,6 +29,17 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  acceptAiResult,
+  createIdleAuditSnapshot,
+  disableAiAudit,
+  enableAiAuditFromCache,
+  fallbackToDeterministic,
+  getItemProvenance,
+  startOptimisticAudit,
+  type AuditLifecycle,
+  type AuditSnapshot,
+} from "@/domain/audit-lifecycle";
 import { extractDesignTokens } from "@/domain/design-tokens";
 import {
   type DraftSaveContext,
@@ -54,15 +65,21 @@ import {
   unmaskText,
 } from "@/domain/pii";
 import {
+  SHORT_PILLAR_LABELS,
   buildPlainEnglishBrief,
   formatPlainEnglishText,
 } from "@/domain/plain-english";
 import {
   type AppPreferences,
+  type ByokMode,
   type ByokSettings,
   type DefaultExportFormat,
+  DEFAULT_MODELS,
   DEFAULT_PREFERENCES,
+  DEFAULT_THINKING_LEVEL,
+  loadByokSelection,
   loadPreferences,
+  saveByokSelection,
   savePreferences,
 } from "@/domain/preferences";
 import {
@@ -76,6 +93,7 @@ import { scanAmbiguities } from "@/domain/scanner";
 import { PILLAR_META } from "@/domain/schemas";
 import {
   CompiledBrief,
+  type VerifiedBriefItem,
   addCustomChecklistItem,
   applyManualOverride,
   buildDeliverablesChecklist,
@@ -88,6 +106,7 @@ import {
 } from "@/domain/verifier";
 import { BrandMark } from "./BrandMark";
 import { ChatImportDialog } from "./ChatImportDialog";
+import { CollapsibleSection } from "./CollapsibleSection";
 import { EvidenceBadge } from "./EvidenceBadge";
 import { IntegrationsDialog } from "./IntegrationsDialog";
 import { ScopeDriftDialog } from "./ScopeDriftDialog";
@@ -97,17 +116,21 @@ import { ThemeSwitcher } from "./ThemeSwitcher";
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
 import { GlassSegmented } from "./glass";
+import { Switch } from "./switch";
 import { XRaySourcePane } from "./XRaySourcePane";
 import { WorkspaceLink } from "./WorkspaceTransition";
 
-const PILLAR_SHORT_LABELS: Record<keyof typeof PILLAR_META, string> = {
-  deliverables: "Deliv",
-  features: "Feat",
-  content_ownership: "Asset",
-  exact_deadline: "Date",
-  constraints: "Cost",
-  definition_of_done: "DoD",
-};
+function getAuditCardReason(item: VerifiedBriefItem): string {
+  if (item.status === "confirmed") {
+    return item.verbatimQuote
+      ? "Verified against the client quote."
+      : "Confirmed in the compiled brief.";
+  }
+  if (item.status === "user_confirmed") {
+    return "Confirmed by manual override.";
+  }
+  return item.riskNote ?? item.claim;
+}
 
 const STORAGE_BYOK_KEY = "briefready:byok:v1";
 
@@ -133,8 +156,152 @@ const DEFAULT_BYOK: ByokSettings = {
   mode: "demo",
   apiKey: "",
   model: "gemini-helium",
+  thinkingLevel: DEFAULT_THINKING_LEVEL,
   persistInBrowser: false,
 };
+
+const AI_AUDIT_TIMEOUT_MS = 20_000;
+
+function getAiModelDisplayLabel(byok: ByokSettings): string {
+  if (byok.mode === "demo") return "Gemini Helium";
+  if (byok.mode === "gemini" && byok.model === "gemini-helium") {
+    return "Gemini Helium";
+  }
+  const providerLabel =
+    byok.mode === "gemini"
+      ? "Gemini"
+      : byok.mode === "groq"
+        ? "Groq"
+        : byok.mode === "openrouter"
+          ? "OpenRouter"
+          : byok.mode === "openai"
+            ? "OpenAI"
+            : byok.mode;
+  return `${providerLabel} ${byok.model}`;
+}
+
+type CommercialRiskLevel = ReturnType<typeof assessCommercialRisk>["riskLevel"];
+
+function getVerdictLabel(riskLevel: CommercialRiskLevel): string {
+  if (riskLevel === "high") return "Do Not Quote";
+  if (riskLevel === "moderate") return "Conditional";
+  return "Safe to Quote";
+}
+
+function getVerdictTone(riskLevel: CommercialRiskLevel): string {
+  if (riskLevel === "high") {
+    return "border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] text-[var(--ev-missing-ink)]";
+  }
+  if (riskLevel === "moderate") {
+    return "border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)]";
+  }
+  return "border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)]";
+}
+
+
+function restoreBriefFromPii(
+  brief: CompiledBrief,
+  submittedText: string,
+  piiResult: ReturnType<typeof maskPii>,
+  customRiskTerms: string[]
+): CompiledBrief {
+  const customMatches = scanAmbiguities(
+    piiResult.maskedText,
+    customRiskTerms
+  ).filter((m) => m.category === "custom_risk");
+  const mergedLexical = [
+    ...brief.lexicalMatches,
+    ...customMatches.filter(
+      (cm) =>
+        !brief.lexicalMatches.some(
+          (sm) => cm.start < sm.end && cm.end > sm.start
+        )
+    ),
+  ].sort((a, b) => a.start - b.start);
+
+  const enrichedBrief: CompiledBrief = {
+    ...brief,
+    lexicalMatches: mergedLexical,
+  };
+
+  if (piiResult.replacements.length === 0) {
+    return { ...enrichedBrief, sourceText: submittedText };
+  }
+
+  return {
+    ...enrichedBrief,
+    sourceText: submittedText,
+    projectTitle: unmaskText(
+      enrichedBrief.projectTitle,
+      piiResult.replacements
+    ),
+    summary: unmaskText(enrichedBrief.summary, piiResult.replacements),
+    questions: enrichedBrief.questions.map((q) => ({
+      ...q,
+      question: unmaskText(q.question, piiResult.replacements),
+      rationale: unmaskText(q.rationale, piiResult.replacements),
+    })),
+    items: enrichedBrief.items.map((item) => ({
+      ...item,
+      claim: unmaskText(item.claim, piiResult.replacements),
+      verbatimQuote: item.verbatimQuote
+        ? unmaskText(item.verbatimQuote, piiResult.replacements)
+        : null,
+      quoteSpan: item.quoteSpan
+        ? remapSpanToOriginal(
+            item.quoteSpan.start,
+            item.quoteSpan.end,
+            piiResult.replacements
+          )
+        : null,
+      riskNote: item.riskNote
+        ? unmaskText(item.riskNote, piiResult.replacements)
+        : null,
+    })),
+    checklist: (
+      enrichedBrief.checklist ??
+      buildDeliverablesChecklist(enrichedBrief.items)
+    ).map((chk) => ({
+      ...chk,
+      title: unmaskText(chk.title, piiResult.replacements),
+      blockerNote: chk.blockerNote
+        ? unmaskText(chk.blockerNote, piiResult.replacements)
+        : null,
+    })),
+    contradictions: enrichedBrief.contradictions.map((c) => {
+      const remappedA = remapSpanToOriginal(
+        c.spanA.start,
+        c.spanA.end,
+        piiResult.replacements
+      );
+      const remappedB = remapSpanToOriginal(
+        c.spanB.start,
+        c.spanB.end,
+        piiResult.replacements
+      );
+      return {
+        ...c,
+        quoteA: unmaskText(c.quoteA, piiResult.replacements),
+        quoteB: unmaskText(c.quoteB, piiResult.replacements),
+        spanA: remappedA,
+        spanB: remappedB,
+      };
+    }),
+    lexicalMatches: enrichedBrief.lexicalMatches.map((lex) => {
+      const remapped = remapSpanToOriginal(
+        lex.start,
+        lex.end,
+        piiResult.replacements
+      );
+      return {
+        ...lex,
+        start: remapped.start,
+        end: remapped.end,
+        term: submittedText.slice(remapped.start, remapped.end),
+      };
+    }),
+  };
+}
 
 function getExportOptions(
   brief: CompiledBrief,
@@ -202,14 +369,20 @@ export function WorkspaceClient() {
   );
   const [isEditingRaw, setIsEditingRaw] = useState(true);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [loadingStep, setLoadingStep] = useState<1 | 2 | 3>(1);
+  const [auditLifecycle, setAuditLifecycle] =
+    useState<AuditLifecycle>("idle");
+  const [deterministicResult, setDeterministicResult] =
+    useState<CompiledBrief | null>(null);
+  const [aiResult, setAiResult] = useState<CompiledBrief | null>(null);
+  const [aiEnabled, setAiEnabled] = useState(true);
+  const [aiFallbackReason, setAiFallbackReason] = useState<string | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState("audit");
   const [auditFilter, setAuditFilter] = useState<
     "all" | "confirmed" | "unclear" | "missing"
   >("all");
-  const [contradictionsExpanded, setContradictionsExpanded] = useState(false);
   const [customQuestionText, setCustomQuestionText] = useState("");
   const [customQuestionPriority, setCustomQuestionPriority] = useState<
     "P0" | "P1"
@@ -247,7 +420,6 @@ export function WorkspaceClient() {
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [scopeDriftOpen, setScopeDriftOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [plainSummaryOpen, setPlainSummaryOpen] = useState(true);
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [byokSettings, setByokSettings] = useState<ByokSettings>(DEFAULT_BYOK);
   const [byokWarning, setByokWarning] = useState<string | null>(null);
@@ -260,6 +432,15 @@ export function WorkspaceClient() {
   const auditAbortRef = useRef<AbortController | null>(null);
   const draftClearDeleteGenRef = useRef(0);
   const rawTextRef = useRef(rawText);
+
+  const applyAuditSnapshot = (snapshot: AuditSnapshot) => {
+    setAuditLifecycle(snapshot.lifecycle);
+    setDeterministicResult(snapshot.deterministicResult);
+    setAiResult(snapshot.aiResult);
+    setCompiledBrief(snapshot.activeResult);
+    setAiNotice(snapshot.notice);
+    setIsAnalyzing(snapshot.lifecycle === "ai_enhancing");
+  };
 
   const handleTabChange = (nextTab: string) => {
     setActiveTab(nextTab);
@@ -291,6 +472,10 @@ export function WorkspaceClient() {
       auditAbortRef.current = null;
     }
     auditGenerationRef.current += 1;
+    setAuditLifecycle((prev) =>
+      prev === "ai_enhancing" ? "deterministic_ready" : prev
+    );
+    setAiNotice(null);
     setIsAnalyzing(false);
     setRawText(nextText);
   };
@@ -303,20 +488,45 @@ export function WorkspaceClient() {
         const loadedPrefs = loadPreferences();
         setPreferences(loadedPrefs);
         setPiiEnabled(loadedPrefs.defaultPiiMasking);
-        const savedByok = localStorage.getItem(STORAGE_BYOK_KEY);
-        if (savedByok) {
-          const parsed = JSON.parse(savedByok) as ByokSettings;
-          if (parsed.persistInBrowser) {
-            setByokSettings(parsed);
-          }
+        let savedByok: Partial<ByokSettings> | null = null;
+        try {
+          const rawByok = localStorage.getItem(STORAGE_BYOK_KEY);
+          savedByok = rawByok ? (JSON.parse(rawByok) as Partial<ByokSettings>) : null;
+        } catch {
+          savedByok = null;
         }
+        const selection = loadByokSelection();
+        const restoredMode: ByokMode =
+          selection?.mode ?? (savedByok?.persistInBrowser ? savedByok.mode ?? "demo" : "demo");
+        const canRestoreKey = Boolean(
+          savedByok?.persistInBrowser && savedByok.mode === restoredMode
+        );
+        setByokSettings({
+          mode: restoredMode,
+          apiKey: canRestoreKey ? savedByok?.apiKey ?? "" : "",
+          model:
+            selection?.model ??
+            (restoredMode === "demo" ? "gemini-helium" : DEFAULT_MODELS[restoredMode][0]),
+          thinkingLevel: selection?.thinkingLevel ?? DEFAULT_THINKING_LEVEL,
+          persistInBrowser: Boolean(savedByok?.persistInBrowser),
+        });
         setSavedDrafts(readDraftsSnapshot());
         const hash = window.location.hash;
         const sharedBrief = parseShareHash(hash);
+        if (hash.startsWith("#brief=") && !sharedBrief) {
+          setAiNotice(
+            "Shared proof link could not be re-verified and may have been tampered with."
+          );
+        }
         if (sharedBrief) {
           rawTextRef.current = sharedBrief.sourceText;
           setRawText(sharedBrief.sourceText);
           setCompiledBrief(sharedBrief);
+          setDeterministicResult(sharedBrief);
+          setAiResult(null);
+          setAuditLifecycle("deterministic_ready");
+          setAiNotice(null);
+          setIsAnalyzing(false);
           setSelectedQuestionIds(deriveDefaultSelectedQuestionIds(sharedBrief));
           setIsEditingRaw(false);
           setMobilePane("audit");
@@ -456,6 +666,11 @@ export function WorkspaceClient() {
   const saveByokSettings = (next: ByokSettings) => {
     setByokSettings(next);
     setByokWarning(null);
+    saveByokSelection({
+      mode: next.mode,
+      model: next.model,
+      thinkingLevel: next.thinkingLevel,
+    });
     try {
       if (next.persistInBrowser && next.mode !== "demo") {
         localStorage.setItem(STORAGE_BYOK_KEY, JSON.stringify(next));
@@ -519,189 +734,128 @@ export function WorkspaceClient() {
     [compiledBrief]
   );
 
-  const runAudit = async () => {
-    const submittedText = rawText;
+  const briefRisk = useMemo(
+    () => (compiledBrief ? assessCommercialRisk(compiledBrief) : null),
+    [compiledBrief]
+  );
+
+
+  const openSavedDraft = (draft: SavedDraft) => {
+    updateRawText(draft.rawText);
+    const nextSelected = draft.selectedQuestionIds
+      ? new Set(draft.selectedQuestionIds)
+      : deriveDefaultSelectedQuestionIds(draft.brief);
+    setCompiledBrief(draft.brief);
+    setDeterministicResult(draft.brief);
+    setAiResult(draft.brief.mode === "ai_verified" ? draft.brief : null);
+    setAuditLifecycle(
+      draft.brief.mode === "ai_verified"
+        ? "ai_verified"
+        : "deterministic_ready"
+    );
+    setAiNotice(null);
+    setAiEnabled(true);
+    setAiFallbackReason(null);
+    setIsAnalyzing(false);
+    setSelectedQuestionIds(nextSelected);
+    setIsEditingRaw(false);
+    setAllowedPiiValues(new Set());
+    rightPaneScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+  };
+
+  const runAudit = async (
+    textOverride?: string,
+    options?: { forceAi?: boolean }
+  ) => {
+    const submittedText = textOverride ?? rawText;
     if (!submittedText.trim()) return;
 
     auditAbortRef.current?.abort();
-    const controller = new AbortController();
-    auditAbortRef.current = controller;
+    auditAbortRef.current = null;
     const generation = ++auditGenerationRef.current;
     const auditDraftContext = captureDraftContext(submittedText);
+    const shouldUseAi =
+      options?.forceAi ?? (aiEnabled || aiFallbackReason !== null);
+    if (shouldUseAi) {
+      setAiEnabled(true);
+      setAiFallbackReason(null);
+    }
 
-    setIsAnalyzing(true);
     setErrorMessage(null);
-    setContradictionsExpanded(false);
-    setLoadingStep(1);
 
-    const stepTimer1 = setTimeout(() => {
-      if (generation === auditGenerationRef.current) setLoadingStep(2);
-    }, 350);
-    const stepTimer2 = setTimeout(() => {
-      if (generation === auditGenerationRef.current) setLoadingStep(3);
-    }, 900);
+    const piiResult = piiEnabled
+      ? maskPii(submittedText, allowedPiiValues)
+      : { maskedText: submittedText, replacements: [], maskedCount: 0 };
+
+    const deterministicBase = buildOfflineDeterministicBrief(
+      piiResult.maskedText,
+      undefined,
+      preferences.customRiskTerms
+    );
+    const deterministicBrief: CompiledBrief = {
+      ...restoreBriefFromPii(
+        deterministicBase,
+        submittedText,
+        piiResult,
+        preferences.customRiskTerms
+      ),
+      providerLabel: "Instant Scan",
+    };
+    const optimisticSnapshot = startOptimisticAudit(
+      deterministicBrief,
+      shouldUseAi
+    );
+    const defaultSelected =
+      deriveDefaultSelectedQuestionIds(deterministicBrief);
+
+    applyAuditSnapshot(optimisticSnapshot);
+    setSelectedQuestionIds(defaultSelected);
+    setIsEditingRaw(false);
+    setActiveTab("audit");
+    setMobilePane("audit");
+    rightPaneScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+    persistDraft(
+      submittedText,
+      deterministicBrief,
+      defaultSelected,
+      auditDraftContext
+    );
+
+    if (!shouldUseAi) return;
+
+    const controller = new AbortController();
+    auditAbortRef.current = controller;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      if (generation === auditGenerationRef.current) {
+        timedOut = true;
+        controller.abort();
+      }
+    }, AI_AUDIT_TIMEOUT_MS);
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (byokSettings.mode !== "demo") {
+      headers["x-byok-provider"] = byokSettings.mode;
+      headers["x-byok-model"] = byokSettings.model;
+      headers["x-byok-thinking-level"] = byokSettings.thinkingLevel;
+      if (byokSettings.apiKey.trim()) {
+        headers["x-byok-key"] = byokSettings.apiKey.trim();
+      }
+    }
 
     try {
-      const piiResult = piiEnabled
-        ? maskPii(submittedText, allowedPiiValues)
-        : { maskedText: submittedText, replacements: [], maskedCount: 0 };
-
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (byokSettings.mode !== "demo") {
-        headers["x-byok-provider"] = byokSettings.mode;
-        headers["x-byok-model"] = byokSettings.model;
-        if (byokSettings.apiKey.trim()) {
-          headers["x-byok-key"] = byokSettings.apiKey.trim();
-        }
-      }
-
-      let serverBrief: CompiledBrief;
-      try {
-        const res = await fetch("/api/analyze", {
-          method: "POST",
-          headers,
-          signal: controller.signal,
-          body: JSON.stringify({
-            text: piiResult.maskedText,
-            scopeProfile: preferences.scopeProfile,
-            customRiskTerms: preferences.customRiskTerms,
-          }),
-        });
-
-        if (!res.ok) {
-          const errData = (await res.json().catch(() => ({}))) as {
-            error?: string;
-          };
-          throw new Error(errData.error || `Request failed (${res.status})`);
-        }
-
-        serverBrief = (await res.json()) as CompiledBrief;
-        if (serverBrief.byokFallbackWarning) {
-          setByokWarning(serverBrief.byokFallbackWarning);
-        } else if (
-          serverBrief.mode === "ai_verified" &&
-          serverBrief.providerLabel.includes("(BYOK)")
-        ) {
-          setByokWarning(null);
-        }
-      } catch (fetchErr) {
-        if (
-          controller.signal.aborted ||
-          generation !== auditGenerationRef.current
-        ) {
-          return;
-        }
-        const isNetworkError =
-          fetchErr instanceof TypeError ||
-          (typeof navigator !== "undefined" && !navigator.onLine);
-        if (!isNetworkError) throw fetchErr;
-        serverBrief = buildOfflineDeterministicBrief(
-          piiResult.maskedText,
-          "Offline or network unreachable. Compiled locally using the Offline Deterministic Engine.",
-          preferences.customRiskTerms
-        );
-      }
-
-      if (generation !== auditGenerationRef.current) return;
-
-      // Merge custom studio red-flag terms into lexicalMatches cleanly
-      const customMatches = scanAmbiguities(
-        piiResult.maskedText,
-        preferences.customRiskTerms
-      ).filter((m) => m.category === "custom_risk");
-      const mergedLexical = [
-        ...serverBrief.lexicalMatches,
-        ...customMatches.filter(
-          (cm) =>
-            !serverBrief.lexicalMatches.some(
-              (sm) => cm.start < sm.end && cm.end > sm.start
-            )
-        ),
-      ].sort((a, b) => a.start - b.start);
-
-      const enrichedServerBrief: CompiledBrief = {
-        ...serverBrief,
-        lexicalMatches: mergedLexical,
-      };
-
-      const restoredBrief: CompiledBrief =
-        piiResult.replacements.length > 0
-          ? {
-              ...enrichedServerBrief,
-              sourceText: submittedText,
-              projectTitle: unmaskText(
-                enrichedServerBrief.projectTitle,
-                piiResult.replacements
-              ),
-              summary: unmaskText(
-                enrichedServerBrief.summary,
-                piiResult.replacements
-              ),
-              questions: enrichedServerBrief.questions.map((q) => ({
-                ...q,
-                question: unmaskText(q.question, piiResult.replacements),
-                rationale: unmaskText(q.rationale, piiResult.replacements),
-              })),
-              items: enrichedServerBrief.items.map((item) => ({
-                ...item,
-                claim: unmaskText(item.claim, piiResult.replacements),
-                verbatimQuote: item.verbatimQuote
-                  ? unmaskText(item.verbatimQuote, piiResult.replacements)
-                  : null,
-                quoteSpan: item.quoteSpan
-                  ? remapSpanToOriginal(
-                      item.quoteSpan.start,
-                      item.quoteSpan.end,
-                      piiResult.replacements
-                    )
-                  : null,
-              })),
-              checklist: (
-                enrichedServerBrief.checklist ??
-                buildDeliverablesChecklist(enrichedServerBrief.items)
-              ).map((chk) => ({
-                ...chk,
-                title: unmaskText(chk.title, piiResult.replacements),
-                blockerNote: chk.blockerNote
-                  ? unmaskText(chk.blockerNote, piiResult.replacements)
-                  : null,
-              })),
-              contradictions: enrichedServerBrief.contradictions.map((c) => {
-                const remappedA = remapSpanToOriginal(
-                  c.spanA.start,
-                  c.spanA.end,
-                  piiResult.replacements
-                );
-                const remappedB = remapSpanToOriginal(
-                  c.spanB.start,
-                  c.spanB.end,
-                  piiResult.replacements
-                );
-                return {
-                  ...c,
-                  quoteA: unmaskText(c.quoteA, piiResult.replacements),
-                  quoteB: unmaskText(c.quoteB, piiResult.replacements),
-                  spanA: remappedA,
-                  spanB: remappedB,
-                };
-              }),
-              lexicalMatches: enrichedServerBrief.lexicalMatches.map((lex) => {
-                const remapped = remapSpanToOriginal(
-                  lex.start,
-                  lex.end,
-                  piiResult.replacements
-                );
-                return {
-                  ...lex,
-                  start: remapped.start,
-                  end: remapped.end,
-                  term: submittedText.slice(remapped.start, remapped.end),
-                };
-              }),
-            }
-          : enrichedServerBrief;
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          text: piiResult.maskedText,
+          scopeProfile: preferences.scopeProfile,
+          customRiskTerms: preferences.customRiskTerms,
+        }),
+      });
 
       if (
         generation !== auditGenerationRef.current ||
@@ -710,36 +864,166 @@ export function WorkspaceClient() {
         return;
       }
 
-      const defaultSelected = deriveDefaultSelectedQuestionIds(restoredBrief);
-      setCompiledBrief(restoredBrief);
-      setSelectedQuestionIds(defaultSelected);
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        const notice =
+          res.status === 429
+            ? "Deep AI check is busy (HTTP 429). Showing the instant scan."
+            : `Deep AI check failed (HTTP ${res.status}). Showing the instant scan.`;
+        const fallbackNotice = errData.error
+          ? `${errData.error} Showing the instant scan.`
+          : notice;
+        setAiEnabled(false);
+        setAiFallbackReason(fallbackNotice);
+        applyAuditSnapshot(
+          fallbackToDeterministic(optimisticSnapshot, fallbackNotice)
+        );
+        return;
+      }
+
+      const serverBrief = (await res.json()) as CompiledBrief;
+      if (serverBrief.byokFallbackWarning) {
+        setByokWarning(serverBrief.byokFallbackWarning);
+      } else if (
+        serverBrief.mode === "ai_verified" &&
+        serverBrief.providerLabel.includes("(BYOK)")
+      ) {
+        setByokWarning(null);
+      }
+
+      if (
+        generation !== auditGenerationRef.current ||
+        rawTextRef.current !== submittedText
+      ) {
+        return;
+      }
+
+      if (serverBrief.mode === "offline_deterministic") {
+        const fallbackNotice =
+          serverBrief.fallbackReason ||
+          serverBrief.byokFallbackWarning ||
+          "Deep AI check fell back to the instant scan.";
+        setAiEnabled(false);
+        setAiFallbackReason(fallbackNotice);
+        applyAuditSnapshot(
+          fallbackToDeterministic(optimisticSnapshot, fallbackNotice)
+        );
+        return;
+      }
+
+      const restoredBrief = restoreBriefFromPii(
+        serverBrief,
+        submittedText,
+        piiResult,
+        preferences.customRiskTerms
+      );
+      const aiSelected = deriveDefaultSelectedQuestionIds(restoredBrief);
+      applyAuditSnapshot(acceptAiResult(optimisticSnapshot, restoredBrief));
+      setSelectedQuestionIds(aiSelected);
       setIsEditingRaw(false);
       setActiveTab("audit");
       setMobilePane("audit");
       rightPaneScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
-      persistDraft(
-        submittedText,
-        restoredBrief,
-        defaultSelected,
-        auditDraftContext
-      );
-    } catch (err) {
+      persistDraft(submittedText, restoredBrief, aiSelected, auditDraftContext);
+    } catch (fetchErr) {
       if (
-        controller.signal.aborted ||
-        generation !== auditGenerationRef.current
+        generation !== auditGenerationRef.current ||
+        rawTextRef.current !== submittedText
       ) {
         return;
       }
-      setErrorMessage(
-        err instanceof Error ? err.message : "Failed to audit brief."
-      );
+      const notice = timedOut
+        ? "Deep AI check timed out. Showing the instant scan."
+        : fetchErr instanceof TypeError ||
+            (typeof navigator !== "undefined" && !navigator.onLine)
+          ? "Network error during deep AI check. Showing the instant scan."
+          : "Deep AI check could not finish. Showing the instant scan.";
+      setAiEnabled(false);
+      setAiFallbackReason(notice);
+      applyAuditSnapshot(fallbackToDeterministic(optimisticSnapshot, notice));
     } finally {
-      clearTimeout(stepTimer1);
-      clearTimeout(stepTimer2);
-      if (generation === auditGenerationRef.current) {
-        setIsAnalyzing(false);
+      clearTimeout(timeoutId);
+      if (auditAbortRef.current === controller) {
+        auditAbortRef.current = null;
       }
     }
+  };
+
+  const cancelAiAudit = () => {
+    if (auditLifecycle !== "ai_enhancing") return;
+    auditGenerationRef.current += 1;
+    auditAbortRef.current?.abort();
+    auditAbortRef.current = null;
+    const currentSnapshot: AuditSnapshot = {
+      lifecycle: auditLifecycle,
+      deterministicResult,
+      aiResult,
+      activeResult: compiledBrief,
+      notice: aiNotice,
+    };
+    setAiEnabled(false);
+    applyAuditSnapshot(
+      fallbackToDeterministic(
+        currentSnapshot,
+        "Deep AI check canceled. Showing the instant scan."
+      )
+    );
+  };
+
+  const handleToggleAi = (nextEnabled: boolean) => {
+    setAiEnabled(nextEnabled);
+    setAiFallbackReason(null);
+    const currentSnapshot: AuditSnapshot = {
+      lifecycle: auditLifecycle,
+      deterministicResult,
+      aiResult,
+      activeResult: compiledBrief,
+      notice: aiNotice,
+    };
+
+    if (!nextEnabled) {
+      if (auditAbortRef.current) {
+        auditGenerationRef.current += 1;
+        auditAbortRef.current.abort();
+        auditAbortRef.current = null;
+      }
+      const nextSnapshot = disableAiAudit(currentSnapshot);
+      applyAuditSnapshot(nextSnapshot);
+      if (nextSnapshot.activeResult) {
+        setSelectedQuestionIds(
+          deriveDefaultSelectedQuestionIds(nextSnapshot.activeResult)
+        );
+      }
+      return;
+    }
+
+    if (aiResult && aiResult.sourceText === rawText) {
+      const restoredSnapshot = enableAiAuditFromCache({
+        ...currentSnapshot,
+        aiResult,
+      });
+      applyAuditSnapshot(restoredSnapshot);
+      if (restoredSnapshot.activeResult) {
+        setSelectedQuestionIds(
+          deriveDefaultSelectedQuestionIds(restoredSnapshot.activeResult)
+        );
+      }
+      return;
+    }
+
+    if (deterministicResult && rawText.trim()) {
+      void runAudit(undefined, { forceAi: true });
+    }
+  };
+
+  const handleLoadSample = (sampleText: string) => {
+    rawTextRef.current = sampleText;
+    setRawText(sampleText);
+    setAllowedPiiValues(new Set());
+    setIsEditingRaw(true);
+    void runAudit(sampleText);
   };
 
   const handleCopy = useCallback(async (label: string, content: string) => {
@@ -910,6 +1194,9 @@ export function WorkspaceClient() {
     };
   });
 
+  const isAiEnhancing = auditLifecycle === "ai_enhancing";
+  const aiModelLabel = getAiModelDisplayLabel(byokSettings);
+
   return (
     <div className="relative flex h-dvh flex-col overflow-hidden overscroll-none bg-canvas text-ink">
       <div className="no-print workspace-enter-header z-30 mx-auto w-full max-w-[1440px] shrink-0 px-3 pt-3 sm:px-6 sm:pt-4">
@@ -958,19 +1245,7 @@ export function WorkspaceClient() {
                             type="button"
                             onClick={() => {
                               setDraftsMenuOpen(false);
-                              updateRawText(d.rawText);
-                              setCompiledBrief(d.brief);
-                              setSelectedQuestionIds(
-                                d.selectedQuestionIds
-                                  ? new Set(d.selectedQuestionIds)
-                                  : deriveDefaultSelectedQuestionIds(d.brief)
-                              );
-                              setIsEditingRaw(false);
-                              setAllowedPiiValues(new Set());
-                              rightPaneScrollRef.current?.scrollTo({
-                                top: 0,
-                                behavior: "auto",
-                              });
+                              openSavedDraft(d);
                             }}
                             className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left text-xs text-ink"
                           >
@@ -1075,19 +1350,7 @@ export function WorkspaceClient() {
                             type="button"
                             onClick={() => {
                               setMoreMenuOpen(false);
-                              updateRawText(d.rawText);
-                              setCompiledBrief(d.brief);
-                              setSelectedQuestionIds(
-                                d.selectedQuestionIds
-                                  ? new Set(d.selectedQuestionIds)
-                                  : deriveDefaultSelectedQuestionIds(d.brief)
-                              );
-                              setIsEditingRaw(false);
-                              setAllowedPiiValues(new Set());
-                              rightPaneScrollRef.current?.scrollTo({
-                                top: 0,
-                                behavior: "auto",
-                              });
+                              openSavedDraft(d);
                             }}
                             className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-left text-xs text-ink hover:bg-subtle"
                           >
@@ -1172,8 +1435,10 @@ export function WorkspaceClient() {
                       onClick={() => {
                         setMoreMenuOpen(false);
                         updateRawText("");
-                        setCompiledBrief(null);
+                        applyAuditSnapshot(createIdleAuditSnapshot());
                         setAllowedPiiValues(new Set());
+                        setAiEnabled(true);
+                        setAiFallbackReason(null);
                         setIsEditingRaw(true);
                       }}
                       className="flex w-full items-center rounded-lg px-3 py-2 text-left text-xs text-[var(--ev-missing-ink)] hover:bg-[var(--ev-missing-bg)]"
@@ -1189,7 +1454,7 @@ export function WorkspaceClient() {
       </div>
 
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 min-h-0 flex-col overflow-hidden px-3 pb-3 pt-3 sm:px-6 sm:pb-4 sm:pt-4">
-        <div className="grid flex-1 min-h-0 grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="grid flex-1 min-h-0 grid-cols-1 gap-5 lg:grid-cols-12">
           <div
             className={`no-print workspace-enter-pane-left min-h-0 lg:col-span-5 lg:flex lg:flex-col ${
               mobilePane === "source" ? "flex flex-1 flex-col" : "hidden lg:flex"
@@ -1200,13 +1465,22 @@ export function WorkspaceClient() {
               onChangeText={(nextText) => {
                 updateRawText(nextText);
                 if (!nextText) {
-                  setCompiledBrief(null);
+                  applyAuditSnapshot(createIdleAuditSnapshot());
                   setErrorMessage(null);
                   setAllowedPiiValues(new Set());
                 }
               }}
               piiEnabled={piiEnabled}
               onTogglePii={setPiiEnabled}
+              aiEnabled={aiEnabled}
+              onToggleAi={(next) => {
+                if (!compiledBrief) {
+                  setAiEnabled(next);
+                  setAiFallbackReason(null);
+                  return;
+                }
+                handleToggleAi(next);
+              }}
               allowedPiiValues={allowedPiiValues}
               onToggleAllowPiiValue={toggleAllowPiiValue}
               compiledBrief={compiledBrief}
@@ -1220,10 +1494,12 @@ export function WorkspaceClient() {
                   setMobilePane("audit");
                 }
               }}
-              onAudit={runAudit}
+              onAudit={() => void runAudit()}
+              onLoadSample={handleLoadSample}
               onOpenImport={() => setImportOpen(true)}
               byokSettings={byokSettings}
               isAnalyzing={isAnalyzing}
+              aiFallbackReason={aiFallbackReason}
             />
           </div>
 
@@ -1234,67 +1510,10 @@ export function WorkspaceClient() {
           >
             <section
               aria-label="Audit and Compiled Brief"
-              className="flex h-full min-h-0 flex-col overflow-clip rounded-[22px] border border-hairline bg-surface squircle-card"
+              className="relative flex h-full min-h-0 flex-col overflow-clip rounded-[22px] border border-hairline bg-surface squircle-card shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)] [[data-theme=dark]_&]:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.07)]"
             >
-              {isAnalyzing ? (
-                <div className="flex-1 overflow-y-auto p-5 pb-28 sm:p-6 lg:pb-6">
-                  <div className="flex items-center justify-between gap-4 border-b border-hairline pb-4">
-                    <div>
-                      <h2 className="text-sm font-semibold text-ink">
-                        Compiling Evidence-First Brief
-                      </h2>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {[
-                          { step: 1, label: "1. Lexical Scan" },
-                          { step: 2, label: "2. Claim Extraction" },
-                          { step: 3, label: "3. Quote Verification" },
-                        ].map((s) => (
-                          <span
-                            key={s.step}
-                            className={`rounded-md border px-2 py-0.5 font-mono text-[11px] ${
-                              loadingStep >= s.step
-                                ? "border-strong bg-subtle font-medium text-ink"
-                                : "border-hairline bg-canvas text-ink-muted"
-                            }`}
-                          >
-                            {s.label}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="skeleton-line h-12 w-24 rounded-lg" />
-                  </div>
 
-                  {/* Zero-bloat skeleton mirroring exact 3x2 pillar grid & audit cards */}
-                  <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {Array.from({ length: 6 }).map((_, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-lg border border-hairline bg-subtle/40 p-2.5"
-                      >
-                        <div className="skeleton-line h-3 w-20 rounded" />
-                        <div className="skeleton-line mt-2 h-4 w-12 rounded" />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mt-5 space-y-3">
-                    {Array.from({ length: 3 }).map((_, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-xl border border-hairline bg-surface p-4"
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="skeleton-line h-3.5 w-32 rounded" />
-                          <div className="skeleton-line h-5 w-20 rounded-md" />
-                        </div>
-                        <div className="skeleton-line mt-3 h-4 w-5/6 rounded" />
-                        <div className="skeleton-line mt-2 h-3 w-1/2 rounded" />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : errorMessage ? (
+              {errorMessage && !compiledBrief ? (
                 <div className="overflow-y-auto p-5 pb-28 sm:p-6 lg:pb-6">
                   <div className="flex items-start gap-3 rounded-xl border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] p-4 text-xs text-[var(--ev-missing-ink)]">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
@@ -1304,7 +1523,7 @@ export function WorkspaceClient() {
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={runAudit}
+                          onClick={() => void runAudit()}
                           disabled={!rawText.trim()}
                           className="tactile-btn rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90 disabled:opacity-45"
                         >
@@ -1330,17 +1549,31 @@ export function WorkspaceClient() {
                   <p className="mt-1.5 max-w-md text-xs leading-relaxed text-ink-secondary">
                     Select a sample brief or paste any raw client message on the left, then click <strong>Audit Brief</strong> to inspect verified quotes, ambiguity risks, and locked <code className="font-mono">To be confirmed</code> fields.
                   </p>
+                  <div className="no-print mt-5 inline-flex items-center gap-2 text-xs text-ink-secondary">
+                    <span>AI Deep Audit</span>
+                    <Switch
+                      checked={aiEnabled}
+                      onCheckedChange={(next) => {
+                        setAiEnabled(next);
+                        setAiFallbackReason(null);
+                      }}
+                      width={60}
+                      height={24}
+                      aria-label="Toggle AI Deep Audit"
+                    />
+                  </div>
                 </div>
               ) : (
+                <div className="relative flex min-h-0 flex-1 flex-col">
                 <motion.div
                   ref={rightPaneScrollRef}
-                  key={compiledBrief.projectTitle + compiledBrief.sourceText.length}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  key={`${compiledBrief.projectTitle}-${compiledBrief.sourceText.length}-${auditLifecycle === "ai_verified" ? "ai" : "instant"}`}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                   className="relative flex h-full min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [overflow-anchor:none]"
                 >
-                  <div className="shrink-0 border-b border-hairline p-3.5 sm:p-5">
+                  <div className="shrink-0 space-y-5 border-b border-hairline p-4 sm:p-6">
                     {compiledBrief.mode === "offline_deterministic" &&
                       compiledBrief.fallbackReason && (
                         <div className="no-print mb-4 flex items-start gap-2.5 rounded-lg border border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] px-3.5 py-2.5 text-xs text-[var(--ev-unclear-ink)]">
@@ -1352,27 +1585,118 @@ export function WorkspaceClient() {
                         </div>
                       )}
 
+                    {aiNotice && (
+                      <div
+                        role="status"
+                        className="no-print mb-4 flex items-start justify-between gap-3 rounded-lg border border-hairline bg-subtle/60 px-3.5 py-2.5 text-xs text-ink-secondary"
+                      >
+                        <span className="flex items-start gap-2">
+                          <AlertCircle
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                            strokeWidth={1.5}
+                          />
+                          <span>{aiNotice}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAiNotice(null)}
+                          className="shrink-0 text-[11px] font-medium text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+
+                    {errorMessage && (
+                      <div
+                        role="alert"
+                        className="no-print mb-4 flex items-start justify-between gap-3 rounded-lg border border-hairline bg-subtle/60 px-3.5 py-2.5 text-xs text-ink-secondary"
+                      >
+                        <span className="flex items-start gap-2">
+                          <AlertCircle
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                            strokeWidth={1.5}
+                          />
+                          <span>{errorMessage}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setErrorMessage(null)}
+                          className="shrink-0 text-[11px] font-medium text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+
+                    {isAiEnhancing && (
+                      <div
+                        role="status"
+                        className="no-print flex items-center gap-2 rounded-lg border border-hairline bg-canvas/70 px-3 py-2 text-[11px] text-ink-secondary"
+                      >
+                        <Sparkles
+                          className="h-3.5 w-3.5 shrink-0 text-accent"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 truncate">
+                          Verifying deeper scope with {aiModelLabel}...
+                        </span>
+                        <button
+                          type="button"
+                          onClick={cancelAiAudit}
+                          className="ml-auto shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-ink hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h1 className="text-lg font-semibold tracking-tight text-ink">
+                          <h1 className="min-w-0 text-xl font-semibold tracking-tight text-ink">
                             {compiledBrief.projectTitle}
                           </h1>
-                          <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
-                            {compiledBrief.providerLabel}
-                          </span>
+                          {briefRisk && (
+                            <span
+                              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${getVerdictTone(briefRisk.riskLevel)}`}
+                            >
+                              {getVerdictLabel(briefRisk.riskLevel)}
+                            </span>
+                          )}
+                          {compiledBrief.providerLabel !== "Instant Scan" && (
+                            <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
+                              {compiledBrief.providerLabel}
+                            </span>
+                          )}
                           {compiledBrief.downgradedHallucinations > 0 && (
                             <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
                               {compiledBrief.downgradedHallucinations} blocked
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                          {compiledBrief.summary}
-                        </p>
                       </div>
 
-                      <div className="no-print flex shrink-0 flex-wrap items-center gap-1.5">
+                      <div className="no-print flex w-full shrink-0 flex-wrap items-center gap-1.5 sm:w-auto sm:justify-end">
+                        <div
+                          className={`inline-flex items-center gap-2 text-xs text-ink-secondary ${
+                            aiFallbackReason ? "opacity-60" : ""
+                          }`}
+                          title={
+                            aiFallbackReason ??
+                            "Run the deep AI audit when it is available."
+                          }
+                        >
+                          <span id="ai-deep-audit-label">AI Deep Audit</span>
+                          <Switch
+                            checked={aiEnabled}
+                            onCheckedChange={handleToggleAi}
+                            width={60}
+                            height={24}
+                            aria-labelledby="ai-deep-audit-label"
+                          />
+                        </div>
                         <button
                           type="button"
                           onClick={() => setScopeDriftOpen(true)}
@@ -1409,72 +1733,94 @@ export function WorkspaceClient() {
                       </div>
                     </div>
 
-                    {/* Compact Readiness & 6-Pillar Telemetry Bar */}
                     <Tooltip.Provider delayDuration={120}>
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-subtle/40 px-3.5 py-2.5 [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:bg-white/[0.02]">
-                        <div className="flex shrink-0 items-center gap-2.5">
-                          <div className="relative h-8 w-8 shrink-0">
-                            <svg
-                              viewBox="0 0 36 36"
-                              className="h-8 w-8 -rotate-90"
-                              aria-hidden="true"
-                            >
-                              <circle
-                                cx="18"
-                                cy="18"
-                                r="14"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="3.2"
-                                className="text-hairline"
-                              />
-                              <circle
-                                cx="18"
-                                cy="18"
-                                r="14"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="3.2"
-                                strokeLinecap="round"
-                                strokeDasharray={87.96}
-                                strokeDashoffset={
-                                  87.96 *
-                                  (1 - Math.min(100, Math.max(0, compiledBrief.readinessScore)) / 100)
-                                }
-                                className={
-                                  compiledBrief.readinessScore >= 75
-                                    ? "text-emerald-500"
-                                    : compiledBrief.readinessScore >= 45
-                                      ? "text-amber-500"
-                                      : "text-ink"
-                                }
-                              />
-                            </svg>
+                      <div className="no-print relative overflow-hidden rounded-2xl border border-hairline bg-gradient-to-br from-subtle/80 via-surface to-surface px-4 py-3.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:from-white/[0.07] [[data-theme=dark]_&]:via-white/[0.03] [[data-theme=dark]_&]:to-transparent [[data-theme=dark]_&]:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] backdrop-blur-sm">
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="min-w-0">
+                            <span className="block font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                              6 Pillar Readiness
+                            </span>
+                            <div className="mt-1.5 flex flex-col gap-1">
+                              <span className="inline-flex w-fit items-center rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-ink">
+                                Instant Scan (Deterministic Engine)
+                              </span>
+                              <p className="max-w-xs text-[11px] leading-relaxed text-ink-secondary">
+                                {compiledBrief.summary}
+                              </p>
+                            </div>
                           </div>
-                          <div className="leading-tight">
-                            <div className="font-mono text-sm font-semibold tabular-nums text-ink">
-                              {compiledBrief.readinessScore}%
+                          <div className="flex shrink-0 flex-col items-center gap-1">
+                            <div className="relative h-12 w-12">
+                              <svg
+                                viewBox="0 0 36 36"
+                                className="h-12 w-12 -rotate-90 drop-shadow-[0_0_6px_rgba(16,185,129,0.25)]"
+                                role="img"
+                                aria-label={`Readiness score ${compiledBrief.readinessScore} of 100`}
+                              >
+                                <circle
+                                  cx="18"
+                                  cy="18"
+                                  r="14"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="3.2"
+                                  className="text-hairline"
+                                />
+                                <circle
+                                  cx="18"
+                                  cy="18"
+                                  r="14"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="3.2"
+                                  strokeLinecap="round"
+                                  strokeDasharray={87.96}
+                                  strokeDashoffset={
+                                    87.96 *
+                                    (1 -
+                                      Math.min(
+                                        100,
+                                        Math.max(0, compiledBrief.readinessScore)
+                                      ) /
+                                        100)
+                                  }
+                                  className={
+                                    compiledBrief.readinessScore >= 75
+                                      ? "text-emerald-500"
+                                      : compiledBrief.readinessScore >= 45
+                                        ? "text-amber-500"
+                                        : "text-ink"
+                                  }
+                                />
+                              </svg>
+                              <span className="absolute inset-0 flex items-center justify-center font-mono text-[13px] font-semibold tabular-nums text-ink">
+                                {compiledBrief.readinessScore}
+                              </span>
                             </div>
-                            <div className="text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                            <span className="text-[9px] font-medium uppercase leading-none tracking-wider text-ink-muted">
                               Readiness
-                            </div>
+                            </span>
                           </div>
                         </div>
-
-                        <div className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-2 sm:justify-end">
+                        <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
                           {compiledBrief.pillars.map((p) => {
                             const pct =
                               p.weight > 0
-                                ? Math.min(100, Math.round((p.earned / p.weight) * 100))
+                                ? Math.min(
+                                    100,
+                                    Math.round((p.earned / p.weight) * 100)
+                                  )
                                 : 0;
                             const dotClass =
-                              p.status === "confirmed" || p.status === "user_confirmed"
+                              p.status === "confirmed" ||
+                              p.status === "user_confirmed"
                                 ? "bg-emerald-500"
                                 : p.status === "unclear"
                                   ? "bg-amber-500"
                                   : "bg-rose-500/80";
                             const barClass =
-                              p.status === "confirmed" || p.status === "user_confirmed"
+                              p.status === "confirmed" ||
+                              p.status === "user_confirmed"
                                 ? "bg-emerald-500"
                                 : p.status === "unclear"
                                   ? "bg-amber-500"
@@ -1497,13 +1843,19 @@ export function WorkspaceClient() {
                                     <div className="flex items-center gap-1.5">
                                       <span
                                         aria-hidden="true"
-                                        className={`h-1.5 w-1.5 rounded-full ${dotClass}`}
+                                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`}
                                       />
-                                      <span className="font-mono text-[11px] font-medium text-ink-secondary group-hover:text-ink">
-                                        {PILLAR_SHORT_LABELS[p.pillar]}
+                                      <span className="min-w-0 truncate font-mono text-[11px] font-medium text-ink-secondary group-hover:text-ink">
+                                        {SHORT_PILLAR_LABELS[p.pillar]}
+                                      </span>
+                                      <span className="ml-auto font-mono text-[10px] tabular-nums text-ink-muted">
+                                        {pct}%
                                       </span>
                                     </div>
-                                    <div className="h-1 w-10 overflow-hidden rounded-full bg-hairline">
+                                    <div
+                                      aria-hidden="true"
+                                      className="h-1.5 w-full overflow-hidden rounded-full bg-hairline"
+                                    >
                                       <div
                                         className={`h-full rounded-full transition-all duration-300 ${barClass}`}
                                         style={{ width: `${pct}%` }}
@@ -1533,117 +1885,92 @@ export function WorkspaceClient() {
 
                     {(() => {
                       const risk = assessCommercialRisk(compiledBrief);
-                      const badgeTone =
-                        risk.riskLevel === "high"
-                          ? "border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] text-[var(--ev-missing-ink)]"
-                          : risk.riskLevel === "moderate"
-                          ? "border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] text-[var(--ev-unclear-ink)]"
-                          : "border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)]";
                       return (
-                        <div
-                          className={`mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${badgeTone}`}
+                        <CollapsibleSection
+                          title="Commercial Risk & Buffer Math"
+                          defaultOpen
+                          meta={
+                            <span className="rounded-md border border-hairline px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-secondary">
+                              +{risk.recommendedBufferPct}% Buffer
+                            </span>
+                          }
                         >
-                          <div>
+                          <p className="text-xs leading-relaxed text-ink">
                             <span className="font-semibold">{risk.verdict}:</span>{" "}
                             {risk.summary}
-                          </div>
-                          <span className="rounded bg-surface/60 px-2 py-0.5 font-mono text-[11px] font-semibold">
-                            +{risk.recommendedBufferPct}% Buffer
-                          </span>
-                        </div>
+                          </p>
+                          <p className="mt-2 font-mono text-[11px] text-ink-muted">
+                            Recommended buffer: +{risk.recommendedBufferPct}%
+                          </p>
+                        </CollapsibleSection>
                       );
                     })()}
 
                     {compiledBrief.contradictions.length > 0 && (
-                      <div className="mt-3 space-y-2">
-                        {compiledBrief.contradictions.length >= 2 && (
-                          <button
-                            type="button"
-                            aria-expanded={contradictionsExpanded}
-                            onClick={() =>
-                              setContradictionsExpanded((prev) => !prev)
-                            }
-                            className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-3.5 py-2 text-left text-xs text-[var(--ev-missing-ink)] transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                          >
-                            <span className="flex items-center gap-2 font-medium">
-                              <ShieldAlert
-                                className="h-4 w-4 shrink-0"
-                                strokeWidth={1.5}
-                              />
-                              <span>
-                                {compiledBrief.contradictions.length} scope contradictions detected
-                              </span>
-                            </span>
-                            <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] font-semibold">
-                              <span>
-                                {contradictionsExpanded ? "Collapse" : "Expand"}
-                              </span>
-                              <ChevronDown
-                                className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                                  contradictionsExpanded ? "rotate-180" : ""
-                                }`}
-                                strokeWidth={1.75}
-                              />
-                            </span>
-                          </button>
-                        )}
-
-                        {(compiledBrief.contradictions.length === 1 ||
-                          contradictionsExpanded) && (
-                          <div className="space-y-2">
-                            {compiledBrief.contradictions.map((c) => (
-                              <div
-                                key={c.id}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] px-3.5 py-2.5 text-xs text-[var(--ev-missing-ink)]"
-                              >
-                                <div className="flex items-start gap-2">
-                                  <ShieldAlert
-                                    className="mt-0.5 h-4 w-4 shrink-0"
-                                    strokeWidth={1.5}
-                                  />
-                                  <div>
-                                    <span className="font-semibold">
-                                      {c.title}:
-                                    </span>{" "}
-                                    {c.description}{" "}
-                                    <span className="font-mono text-[11px]">
-                                      (
-                                      {c.spanA.end > c.spanA.start ? (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            jumpToQuote(`contra-${c.id}-a`)
-                                          }
-                                          className="underline decoration-dotted underline-offset-2 hover:opacity-80"
-                                        >
-                                          &ldquo;{c.quoteA}&rdquo;
-                                        </button>
-                                      ) : (
-                                        <span>&ldquo;{c.quoteA}&rdquo;</span>
-                                      )}{" "}
-                                      vs{" "}
-                                      {c.spanB.end > c.spanB.start ? (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            jumpToQuote(`contra-${c.id}-b`)
-                                          }
-                                          className="underline decoration-dotted underline-offset-2 hover:opacity-80"
-                                        >
-                                          &ldquo;{c.quoteB}&rdquo;
-                                        </button>
-                                      ) : (
-                                        <span>&ldquo;{c.quoteB}&rdquo;</span>
-                                      )}
-                                      )
-                                    </span>
-                                  </div>
+                      <CollapsibleSection
+                        title={`Scope Contradictions (${compiledBrief.contradictions.length})`}
+                        defaultOpen
+                        meta={
+                          <ShieldAlert
+                            className="h-4 w-4 text-[var(--ev-missing-ink)]"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                        }
+                      >
+                        <div className="space-y-3">
+                          {compiledBrief.contradictions.map((c) => (
+                            <div
+                              key={c.id}
+                              className="rounded-lg border border-[var(--ev-missing-border)] bg-[var(--ev-missing-bg)] p-4 text-xs text-[var(--ev-missing-ink)]"
+                            >
+                              <div className="flex items-start gap-2.5">
+                                <ShieldAlert
+                                  className="mt-0.5 h-4 w-4 shrink-0"
+                                  strokeWidth={1.5}
+                                />
+                                <div className="min-w-0">
+                                  <span className="font-semibold">
+                                    {c.title}:
+                                  </span>{" "}
+                                  {c.description}{" "}
+                                  <span className="font-mono text-[11px]">
+                                    (
+                                    {c.spanA.end > c.spanA.start ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          jumpToQuote(`contra-${c.id}-a`)
+                                        }
+                                        className="underline decoration-dotted underline-offset-2 hover:opacity-80"
+                                      >
+                                        &ldquo;{c.quoteA}&rdquo;
+                                      </button>
+                                    ) : (
+                                      <span>&ldquo;{c.quoteA}&rdquo;</span>
+                                    )}{" "}
+                                    vs{" "}
+                                    {c.spanB.end > c.spanB.start ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          jumpToQuote(`contra-${c.id}-b`)
+                                        }
+                                        className="underline decoration-dotted underline-offset-2 hover:opacity-80"
+                                      >
+                                        &ldquo;{c.quoteB}&rdquo;
+                                      </button>
+                                    ) : (
+                                      <span>&ldquo;{c.quoteB}&rdquo;</span>
+                                    )}
+                                    )
+                                  </span>
                                 </div>
                               </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                            </div>
+                          ))}
+                        </div>
+                      </CollapsibleSection>
                     )}
                   </div>
 
@@ -1653,189 +1980,141 @@ export function WorkspaceClient() {
                     onValueChange={handleTabChange}
                     className="flex min-h-full shrink-0 flex-col"
                   >
-                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface/95 px-3.5 pt-2.5 backdrop-blur-md [[data-theme=dark]_&]:bg-[#0B0B0D]/95 sm:px-5">
-                      <Tabs.List
-                        aria-label="Brief workspace sections"
-                        className="no-scrollbar flex items-center gap-6 overflow-x-auto border-b border-hairline"
-                      >
-                        {[
-                          { value: "audit", label: "Scope Audit" },
-                          { value: "brief", label: "Editable Brief" },
-                          {
-                            value: "export",
-                            label: `Questions (${compiledBrief.questions.length})`,
-                          },
-                        ].map((tab) => {
-                          const isActive = activeTab === tab.value;
-                          return (
-                            <Tabs.Trigger
-                              key={tab.value}
-                              value={tab.value}
-                              className={`-mb-px shrink-0 whitespace-nowrap pb-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:text-[13px] ${
-                                isActive
-                                  ? "border-b-2 border-ink font-medium text-ink"
-                                  : "text-ink-muted hover:text-ink-secondary"
-                              }`}
-                            >
-                              {tab.label}
-                            </Tabs.Trigger>
-                          );
-                        })}
-                      </Tabs.List>
+                    <div className="no-print sticky top-0 z-20 shrink-0 border-b border-hairline bg-surface/60 px-3.5 pt-2.5 pb-2.5 backdrop-blur-xl [[data-theme=dark]_&]:bg-transparent sm:px-5 sm:pb-2.5">
+                      <div>
+                        <GlassSegmented
+                          aria-label="Brief workspace sections"
+                          value={activeTab}
+                          onValueChange={handleTabChange}
+                          height={34}
+                          options={[
+                            { value: "audit", label: "Scope Audit" },
+                            { value: "brief", label: "Editable Brief" },
+                            {
+                              value: "export",
+                              label: `Questions (${compiledBrief.questions.length})`,
+                            },
+                          ]}
+                        />
+                      </div>
 
                       {activeTab === "audit" && (
-                        <div
-                          role="group"
-                          aria-label="Filter scope audit items"
-                          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-2.5"
-                        >
-                          {(
-                            [
+                        <div className="mt-2.5">
+                          <GlassSegmented
+                            aria-label="Filter scope audit items"
+                            value={auditFilter}
+                            onValueChange={(v) =>
+                              handleAuditFilterChange(
+                                v as "all" | "confirmed" | "unclear" | "missing"
+                              )
+                            }
+                            height={30}
+                            options={[
                               { value: "all", label: "All" },
                               { value: "confirmed", label: "Confirmed" },
                               { value: "unclear", label: "Unclear" },
                               { value: "missing", label: "Missing" },
-                            ] as const
-                          ).map((opt) => {
-                            const isSelected = auditFilter === opt.value;
-                            return (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                aria-pressed={isSelected}
-                                onClick={() => handleAuditFilterChange(opt.value)}
-                                className={`shrink-0 rounded-md px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                                  isSelected
-                                    ? "border border-strong bg-subtle font-medium text-ink [[data-theme=dark]_&]:border-white/15 [[data-theme=dark]_&]:bg-white/10"
-                                    : "text-ink-muted hover:text-ink"
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
+                            ]}
+                          />
                         </div>
                       )}
                     </div>
 
                     <Tabs.Content
                       value="audit"
-                      className="flex-1 space-y-2.5 p-3.5 pb-28 sm:space-y-3 sm:p-5 lg:pb-6"
+                      className="flex-1 space-y-5 p-4 pb-28 sm:p-6 lg:pb-6"
                     >
                       {plainEnglishSummary && auditFilter === "all" && (
-                        <div className="rounded-xl border border-hairline bg-subtle/40 p-3.5 sm:p-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
-                                Plain-English Summary
-                              </div>
-                              <p className="mt-0.5 text-xs font-medium text-ink">
-                                {plainEnglishSummary.oneLiner}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopy(
-                                    "plain-english",
-                                    formatPlainEnglishText(
-                                      plainEnglishSummary,
-                                      compiledBrief.projectTitle
-                                    )
+                        <CollapsibleSection title="Plain-English Summary" defaultOpen>
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <p className="min-w-0 flex-1 text-xs font-medium text-ink">
+                              {plainEnglishSummary.oneLiner}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopy(
+                                  "plain-english",
+                                  formatPlainEnglishText(
+                                    plainEnglishSummary,
+                                    compiledBrief.projectTitle
                                   )
-                                }
-                                className="tactile-btn inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:border-strong"
-                              >
-                                {copiedTarget === "plain-english" ? (
-                                  <>
-                                    <Check className="h-3 w-3" strokeWidth={1.75} />
-                                    <span>Copied</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="h-3 w-3" strokeWidth={1.5} />
-                                    <span>Copy Summary</span>
-                                  </>
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPlainSummaryOpen((v) => !v)}
-                                aria-expanded={plainSummaryOpen}
-                                className="tactile-btn inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary hover:text-ink"
-                              >
-                                <span>{plainSummaryOpen ? "Hide" : "Show"}</span>
-                                <ChevronDown
-                                  className={`h-3 w-3 transition-transform ${
-                                    plainSummaryOpen ? "rotate-180" : ""
-                                  }`}
-                                  strokeWidth={1.75}
-                                />
-                              </button>
-                            </div>
+                                )
+                              }
+                              className="tactile-btn inline-flex shrink-0 items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:border-strong"
+                            >
+                              {copiedTarget === "plain-english" ? (
+                                <>
+                                  <Check className="h-3 w-3" strokeWidth={1.75} />
+                                  <span>Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" strokeWidth={1.5} />
+                                  <span>Copy Summary</span>
+                                </>
+                              )}
+                            </button>
                           </div>
 
-                          {plainSummaryOpen && (
-                            <div className="mt-3 grid gap-3 border-t border-hairline/70 pt-3 sm:grid-cols-2">
-                              <div className="space-y-1.5">
-                                <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
-                                  Requirements (Point-Wise)
-                                </div>
-                                <ul className="space-y-1.5 text-xs leading-relaxed text-ink">
-                                  {plainEnglishSummary.requirements.map((req) => (
+                          <div className="mt-4 grid gap-4 border-t border-hairline pt-4 sm:grid-cols-2">
+                            <div className="space-y-2">
+                              <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                                Requirements (Point-Wise)
+                              </div>
+                              <ul className="space-y-2 text-xs leading-relaxed text-ink">
+                                {plainEnglishSummary.requirements.map((req) => (
+                                  <li
+                                    key={req.pillar}
+                                    className="flex items-start gap-2"
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                                        req.status === "confirmed"
+                                          ? "bg-emerald-500"
+                                          : req.status === "unclear"
+                                            ? "bg-amber-500"
+                                            : "bg-rose-500"
+                                      }`}
+                                    />
+                                    <span className="min-w-0 break-words">
+                                      <span className="font-semibold text-ink">
+                                        {req.label}:
+                                      </span>{" "}
+                                      <span className="text-ink-secondary">
+                                        {req.point}
+                                      </span>
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            <div className="space-y-2">
+                              <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                                What the Client Actually Meant
+                              </div>
+                              <ul className="space-y-2 text-xs leading-relaxed text-ink">
+                                {plainEnglishSummary.whatClientMeant.map(
+                                  (item, idx) => (
                                     <li
-                                      key={req.pillar}
-                                      className="flex items-start gap-2"
+                                      key={`${item.phrase}-${idx}`}
+                                      className="rounded-lg border border-hairline bg-surface px-2.5 py-2 break-words"
                                     >
-                                      <span
-                                        aria-hidden="true"
-                                        className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
-                                          req.status === "confirmed"
-                                            ? "bg-emerald-500"
-                                            : req.status === "unclear"
-                                              ? "bg-amber-500"
-                                              : "bg-rose-500"
-                                        }`}
-                                      />
-                                      <span className="min-w-0 break-words">
-                                        <span className="font-semibold text-ink">
-                                          {req.label}:
-                                        </span>{" "}
-                                        <span className="text-ink-secondary">
-                                          {req.point}
-                                        </span>
+                                      <span className="font-mono text-[11px] font-medium text-ink">
+                                        &ldquo;{item.phrase}&rdquo;
+                                      </span>{" "}
+                                      <span className="text-ink-secondary">
+                                        {item.plainMeaning}
                                       </span>
                                     </li>
-                                  ))}
-                                </ul>
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
-                                  What the Client Actually Meant
-                                </div>
-                                <ul className="space-y-1.5 text-xs leading-relaxed text-ink">
-                                  {plainEnglishSummary.whatClientMeant.map(
-                                    (item, idx) => (
-                                      <li
-                                        key={`${item.phrase}-${idx}`}
-                                        className="rounded-lg border border-hairline/70 bg-surface/80 px-2.5 py-1.5 break-words"
-                                      >
-                                        <span className="font-mono text-[11px] font-medium text-ink">
-                                          &ldquo;{item.phrase}&rdquo;
-                                        </span>{" "}
-                                        <span className="text-ink-secondary">
-                                          {item.plainMeaning}
-                                        </span>
-                                      </li>
-                                    )
-                                  )}
-                                </ul>
-                              </div>
+                                  )
+                                )}
+                              </ul>
                             </div>
-                          )}
-                        </div>
+                          </div>
+                        </CollapsibleSection>
                       )}
                       {(() => {
                         const filteredAuditItems = compiledBrief.items.filter(
@@ -1868,96 +2147,159 @@ export function WorkspaceClient() {
                             </div>
                           );
                         }
-                        return filteredAuditItems.map((item) => (
-                        <div
-                          key={item.id}
-                          className="rounded-xl border border-hairline bg-surface p-4 transition hover:border-strong"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-semibold text-ink">
-                                {item.label}
-                              </span>
-                              <span className="rounded-md bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
-                                {PILLAR_META[item.pillar].label}
-                              </span>
-                            </div>
-                            <EvidenceBadge status={item.status} />
-                          </div>
-
-                          <p className="mt-2 text-sm text-ink">
-                            {item.claim}
-                          </p>
-
-                          {item.id === "det-design-specs" &&
-                            detectedDesignTokens &&
+                        return filteredAuditItems.map((item) => {
+                          const provenance = getItemProvenance(
+                            item,
+                            deterministicResult,
+                            auditLifecycle
+                          );
+                          const hasDesignTokens =
+                            item.id === "det-design-specs" &&
+                            detectedDesignTokens !== null &&
                             (detectedDesignTokens.uniqueColors.length > 0 ||
-                              detectedDesignTokens.uniqueFonts.length > 0) && (
-                              <div className="mt-3 space-y-2 rounded-xl border border-hairline/80 bg-subtle/40 p-2.5">
-                                {detectedDesignTokens.uniqueColors.length > 0 && (
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    {detectedDesignTokens.uniqueColors.map(
-                                      (hex) => (
-                                        <span
-                                          key={hex}
-                                          className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[10px] text-ink"
-                                        >
-                                          <span
-                                            aria-hidden="true"
-                                            className="h-2.5 w-2.5 rounded-[3px] border border-black/15"
-                                            style={{ backgroundColor: hex }}
-                                          />
-                                          {hex}
-                                        </span>
-                                      )
-                                    )}
-                                  </div>
-                                )}
-                                {detectedDesignTokens.uniqueFonts.length > 0 && (
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    {detectedDesignTokens.uniqueFonts.map(
-                                      (font) => (
-                                        <span
-                                          key={font}
-                                          className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[10px] text-ink-secondary"
-                                        >
-                                          <span className="font-sans text-[10px] font-semibold text-ink">
-                                            Aa
-                                          </span>
-                                          {font}
-                                        </span>
-                                      )
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-
-                          {item.verbatimQuote && item.quoteSpan && (
-                            <button
-                              type="button"
-                              onClick={() => jumpToQuote(`item-${item.id}`)}
-                              className="no-print tactile-btn mt-2.5 inline-flex items-center gap-1.5 rounded-md border border-hairline bg-subtle px-2.5 py-1 text-left font-mono text-[11px] tabular-nums text-ink-secondary hover:border-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                              detectedDesignTokens.uniqueFonts.length > 0);
+                          return (
+                            <div
+                              key={item.id}
+                              className="rounded-xl border border-hairline bg-surface p-5 transition hover:border-strong"
                             >
-                              <span>
-                                Receipt [{item.quoteSpan.start}:
-                                {item.quoteSpan.end}]: &ldquo;
-                                {item.verbatimQuote}&rdquo;
-                              </span>
-                            </button>
-                          )}
+                              <div className="flex items-start gap-3">
+                                <EvidenceBadge status={item.status} iconOnly />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="min-w-0 text-sm font-semibold leading-5 text-ink">
+                                      {item.label}
+                                    </h3>
+                                    <span className="rounded-md border border-hairline px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                                      {provenance}
+                                    </span>
+                                  </div>
 
-                          {item.riskNote && item.status !== "confirmed" && (
-                            <p className="mt-2 text-xs text-ink-secondary">
-                              {item.riskNote}
-                            </p>
-                          )}
-                        </div>
-                        ));
+                                  <p className="mt-1.5 text-xs text-ink-secondary">
+                                    {getAuditCardReason(item)}
+                                  </p>
+
+                                  {item.verbatimQuote && item.quoteSpan && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        jumpToQuote(`item-${item.id}`)
+                                      }
+                                      title={`Receipt [${item.quoteSpan.start}:${item.quoteSpan.end}] ${item.verbatimQuote}`}
+                                      className="no-print tactile-btn mt-3 inline-flex max-w-full items-center gap-1.5 rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-left font-mono text-[11px] tabular-nums text-ink-secondary hover:border-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                                    >
+                                      <span className="truncate">
+                                        Receipt [{item.quoteSpan.start}:
+                                        {item.quoteSpan.end}]: &ldquo;
+                                        {item.verbatimQuote}&rdquo;
+                                      </span>
+                                    </button>
+                                  )}
+
+                                  <div className="mt-4 space-y-3 border-t border-hairline pt-4 text-xs text-ink-secondary">
+                                      <div>
+                                        <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                                          Full claim
+                                        </div>
+                                        <p className="mt-1 text-sm leading-relaxed text-ink">
+                                          {item.claim}
+                                        </p>
+                                      </div>
+
+                                      {item.riskNote &&
+                                        item.status !== "confirmed" && (
+                                          <div>
+                                            <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                                              Risk note
+                                            </div>
+                                            <p className="mt-1 leading-relaxed">
+                                              {item.riskNote}
+                                            </p>
+                                          </div>
+                                        )}
+
+                                      {item.verbatimQuote && (
+                                        <div>
+                                          <div className="font-mono text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+                                            Verbatim quote
+                                          </div>
+                                          <p className="mt-1 break-words font-mono text-[11px] leading-relaxed text-ink">
+                                            &ldquo;{item.verbatimQuote}&rdquo;
+                                          </p>
+                                        </div>
+                                      )}
+
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="rounded-md bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-secondary">
+                                        {PILLAR_META[item.pillar].label}
+                                      </span>
+                                        <span className="rounded-md border border-hairline px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                                          {provenance}
+                                        </span>
+                                        {item.quoteSpan && (
+                                          <span className="rounded-md border border-hairline px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                                            Offsets [{item.quoteSpan.start}:
+                                            {item.quoteSpan.end}]
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      {hasDesignTokens &&
+                                        detectedDesignTokens && (
+                                          <div className="space-y-2 rounded-lg border border-hairline bg-subtle/40 p-3">
+                                            {detectedDesignTokens.uniqueColors
+                                              .length > 0 && (
+                                              <div className="flex flex-wrap items-center gap-1.5">
+                                                {detectedDesignTokens.uniqueColors.map(
+                                                  (hex) => (
+                                                    <span
+                                                      key={hex}
+                                                      className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[10px] text-ink"
+                                                    >
+                                                      <span
+                                                        aria-hidden="true"
+                                                        className="h-2.5 w-2.5 rounded-[3px] border border-black/15"
+                                                        style={{
+                                                          backgroundColor:
+                                                            hex,
+                                                        }}
+                                                      />
+                                                      {hex}
+                                                    </span>
+                                                  )
+                                                )}
+                                              </div>
+                                            )}
+                                            {detectedDesignTokens.uniqueFonts
+                                              .length > 0 && (
+                                              <div className="flex flex-wrap items-center gap-1.5">
+                                                {detectedDesignTokens.uniqueFonts.map(
+                                                  (font) => (
+                                                    <span
+                                                      key={font}
+                                                      className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2 py-0.5 font-mono text-[10px] text-ink-secondary"
+                                                    >
+                                                      <span className="font-sans text-[10px] font-semibold text-ink">
+                                                        Aa
+                                                      </span>
+                                                      {font}
+                                                    </span>
+                                                  )
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
+                                        )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                          );
+                        });
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="brief" className="flex-1 space-y-5 p-3.5 pb-28 sm:p-5 lg:pb-6">
+                    <Tabs.Content value="brief" className="flex-1 space-y-5 p-4 pb-28 sm:p-6 lg:pb-6">
                       {(() => {
                         const risk = assessCommercialRisk(compiledBrief);
                         const createdMonthYear = new Intl.DateTimeFormat("en-US", {
@@ -2003,7 +2345,7 @@ export function WorkspaceClient() {
                             <div key={item.id} className="space-y-1">
                               <div className="flex flex-wrap items-baseline gap-2">
                                 <span className="text-sm font-medium text-ink">
-                                  {titlePrefix ? `${titlePrefix} — ` : ""}
+                                  {titlePrefix ? `${titlePrefix}: ` : ""}
                                   {item.label}
                                 </span>
                                 {isConfirmed ? (
@@ -2264,7 +2606,7 @@ export function WorkspaceClient() {
                                         }}
                                         className="text-lg font-semibold tracking-tight text-ink"
                                       >
-                                        {compiledBrief.projectTitle} — Project Brief
+                                        {compiledBrief.projectTitle}: Project Brief
                                       </h2>
                                       <button
                                         type="button"
@@ -2626,7 +2968,7 @@ export function WorkspaceClient() {
                       })()}
                     </Tabs.Content>
 
-                    <Tabs.Content value="export" className="flex-1 space-y-4 p-3.5 pb-28 sm:space-y-5 sm:p-5 lg:pb-6">
+                    <Tabs.Content value="export" className="flex-1 space-y-5 p-4 pb-28 sm:p-6 lg:pb-6">
                       {(() => {
                         const exportOptions = getExportOptions(
                           compiledBrief,
@@ -3003,6 +3345,16 @@ export function WorkspaceClient() {
                   </Tabs.Root>
                   <div aria-hidden="true" className="h-24 shrink-0 lg:hidden" />
                 </motion.div>
+                {isAiEnhancing && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+                  >
+                    <div className="ai-scope-overlay-wash absolute inset-0" />
+                    <div className="ai-scope-sweep absolute inset-y-0 left-0 w-2/5" />
+                  </div>
+                )}
+                </div>
               )}
             </section>
           </div>
@@ -3031,6 +3383,9 @@ export function WorkspaceClient() {
             auditAbortRef.current = null;
           }
           auditGenerationRef.current += 1;
+          setAuditLifecycle((prev) =>
+            prev === "ai_enhancing" ? "deterministic_fallback" : prev
+          );
           setIsAnalyzing(false);
 
           const clearDeleteGen = ++draftClearDeleteGenRef.current;
@@ -3053,7 +3408,7 @@ export function WorkspaceClient() {
         onOpenChange={setImportOpen}
         onImportText={(imported) => {
           updateRawText(imported);
-          setCompiledBrief(null);
+          applyAuditSnapshot(createIdleAuditSnapshot());
           setAllowedPiiValues(new Set());
           setIsEditingRaw(true);
         }}
@@ -3180,7 +3535,7 @@ export function WorkspaceClient() {
               size="small"
               tint="var(--accent-primary)"
               disabled={isAnalyzing || !rawText.trim()}
-              onClick={runAudit}
+              onClick={() => void runAudit()}
             >
               <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>{isAnalyzing ? "Auditing" : "Audit"}</span>

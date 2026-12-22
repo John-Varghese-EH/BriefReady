@@ -6,6 +6,7 @@ import {
   Check,
   KeyRound,
   Plug,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
@@ -15,10 +16,17 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   type AppPreferences,
+  type ByokMode,
   type ByokSettings,
   DEFAULT_MODELS,
   type DefaultExportFormat,
+  type ModelOption,
   type ScopeProfile,
+  THINKING_LEVELS,
+  THINKING_LEVEL_LABELS,
+  type ThinkingLevel,
+  supportsStrictJsonSchema,
+  supportsThinkingLevel,
 } from "@/domain/preferences";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 import { Checkbox } from "./checkbox";
@@ -72,12 +80,20 @@ export function SettingsModal({
   );
   const [draftByok, setDraftByok] = useState<ByokSettings>(byokSettings);
   const [providerKeys, setProviderKeys] = useState<
-    Record<"gemini" | "groq" | "openrouter", string>
+    Record<"gemini" | "groq" | "openrouter" | "openai", string>
   >(() => ({
     gemini: byokSettings.mode === "gemini" ? byokSettings.apiKey : "",
     groq: byokSettings.mode === "groq" ? byokSettings.apiKey : "",
     openrouter: byokSettings.mode === "openrouter" ? byokSettings.apiKey : "",
+    openai: byokSettings.mode === "openai" ? byokSettings.apiKey : "",
   }));
+  const [modelCatalog, setModelCatalog] = useState<
+    Partial<Record<Exclude<ByokMode, "demo">, ModelOption[]>>
+  >({});
+  const [discoveringModels, setDiscoveringModels] = useState(false);
+  const [modelDiscoveryError, setModelDiscoveryError] = useState<string | null>(
+    null
+  );
   const [testingKey, setTestingKey] = useState(false);
   const [keyTestResult, setKeyTestResult] = useState<{
     ok: boolean;
@@ -106,6 +122,60 @@ export function SettingsModal({
     };
   }, []);
 
+  useEffect(() => {
+    if (draftByok.mode === "demo") return;
+    const mode = draftByok.mode;
+    const apiKey = draftByok.apiKey.trim();
+    if (apiKey.length < 16 || modelCatalog[mode]) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setDiscoveringModels(true);
+      setModelDiscoveryError(null);
+      try {
+        const res = await fetch("/api/models", {
+          method: "POST",
+          signal: controller.signal,
+          headers: { "x-byok-provider": mode, "x-byok-key": apiKey },
+        });
+        const data = (await res.json()) as {
+          models?: ModelOption[];
+          error?: string;
+        };
+        if (controller.signal.aborted) return;
+        if (!res.ok) {
+          throw new Error(data.error || "Model discovery failed.");
+        }
+        if (Array.isArray(data.models) && data.models.length > 0) {
+          setModelCatalog((prev) => ({ ...prev, [mode]: data.models }));
+        } else {
+          setModelDiscoveryError("This key has no compatible chat models.");
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setModelDiscoveryError(
+          err instanceof Error ? err.message : "Model discovery failed."
+        );
+      } finally {
+        if (!controller.signal.aborted) setDiscoveringModels(false);
+      }
+    }, 800);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [draftByok.mode, draftByok.apiKey, modelCatalog]);
+
+  const refreshModels = () => {
+    if (draftByok.mode === "demo") return;
+    const mode = draftByok.mode;
+    setModelCatalog((prev) => {
+      const next = { ...prev };
+      delete next[mode];
+      return next;
+    });
+    setModelDiscoveryError(null);
+  };
+
   const handleTestKey = async () => {
     if (draftByok.mode === "demo" || !draftByok.apiKey.trim()) return;
     keyTestAbortRef.current?.abort();
@@ -116,11 +186,7 @@ export function SettingsModal({
     setTestingKey(true);
     setKeyTestResult(null);
     const activeModel =
-      draftByok.mode === "openrouter"
-        ? draftByok.model
-        : DEFAULT_MODELS[draftByok.mode].includes(draftByok.model)
-          ? draftByok.model
-          : DEFAULT_MODELS[draftByok.mode][0];
+      draftByok.model.trim().slice(0, 128) || DEFAULT_MODELS[draftByok.mode][0];
     try {
       const res = await fetch("/api/test-key", {
         method: "POST",
@@ -169,11 +235,7 @@ export function SettingsModal({
     const normalizedModel =
       draftByok.mode === "demo"
         ? "gemini-helium"
-        : draftByok.mode === "openrouter"
-          ? draftByok.model.trim() || DEFAULT_MODELS.openrouter[0]
-          : DEFAULT_MODELS[draftByok.mode].includes(draftByok.model)
-            ? draftByok.model
-            : DEFAULT_MODELS[draftByok.mode][0];
+        : draftByok.model.trim().slice(0, 128) || DEFAULT_MODELS[draftByok.mode][0];
     onSavePreferences({ ...draftPrefs, customRiskTerms: parsedTerms });
     onSaveByok({
       ...draftByok,
@@ -188,6 +250,24 @@ export function SettingsModal({
     draftPrefs.discordWebhookUrl,
     draftPrefs.customWebhookUrl,
   ].filter((u) => u.trim().length > 0).length;
+
+  const discoveredForMode =
+    draftByok.mode === "demo" ? undefined : modelCatalog[draftByok.mode];
+  const fallbackModels =
+    draftByok.mode === "demo" ? [] : DEFAULT_MODELS[draftByok.mode];
+  const modelIds = Array.from(
+    new Set([
+      ...(discoveredForMode?.map((model) => model.id) ?? []),
+      ...fallbackModels,
+    ])
+  );
+  const strictSchema = supportsStrictJsonSchema(
+    draftByok.mode,
+    draftByok.model
+  );
+  const thinkingSupported =
+    draftByok.mode !== "demo" &&
+    supportsThinkingLevel(draftByok.mode, draftByok.model);
 
   return (
     <Dialog.Root
@@ -466,13 +546,14 @@ export function SettingsModal({
                     <label className="block text-xs font-medium text-ink-secondary">
                       Execution Provider
                     </label>
-                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
                       {(
                         [
                           { id: "demo", label: "Free Trial" },
-                          { id: "gemini", label: "My Gemini Key" },
-                          { id: "groq", label: "My Groq Key" },
+                          { id: "gemini", label: "Gemini" },
+                          { id: "groq", label: "Groq" },
                           { id: "openrouter", label: "OpenRouter" },
+                          { id: "openai", label: "OpenAI" },
                         ] as const
                       ).map((item) => {
                         const active = draftByok.mode === item.id;
@@ -482,6 +563,7 @@ export function SettingsModal({
                             type="button"
                             onClick={() => {
                               invalidateKeyTest();
+                              setModelDiscoveryError(null);
                               if (item.id === "demo") {
                                 setDraftByok({
                                   ...draftByok,
@@ -524,40 +606,91 @@ export function SettingsModal({
                   ) : (
                     <>
                       <div>
-                        <label className="block text-xs font-medium text-ink-secondary">
-                          Model
-                        </label>
-                        {draftByok.mode === "openrouter" ? (
-                          <input
-                            type="text"
-                            value={draftByok.model}
-                            onChange={(e) => {
-                              invalidateKeyTest();
-                              setDraftByok({ ...draftByok, model: e.target.value });
-                            }}
-                            className="mt-1.5 w-full rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
-                          />
-                        ) : (
-                          <select
-                            value={
-                              DEFAULT_MODELS[draftByok.mode].includes(draftByok.model)
-                                ? draftByok.model
-                                : DEFAULT_MODELS[draftByok.mode][0]
-                            }
-                            onChange={(e) => {
-                              invalidateKeyTest();
-                              setDraftByok({ ...draftByok, model: e.target.value });
-                            }}
-                            className="mt-1.5 w-full rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-xs font-medium text-ink-secondary">
+                            Model
+                          </label>
+                          <button
+                            type="button"
+                            onClick={refreshModels}
+                            disabled={discoveringModels || !draftByok.apiKey.trim()}
+                            className="flex items-center gap-1 text-[11px] font-medium text-ink-secondary hover:text-ink disabled:opacity-50"
                           >
-                            {DEFAULT_MODELS[draftByok.mode].map((m) => (
-                              <option key={m} value={m}>
-                                {m}
-                              </option>
-                            ))}
-                          </select>
+                            <RefreshCw
+                              className={`h-3 w-3 ${discoveringModels ? "animate-spin" : ""}`}
+                              strokeWidth={1.5}
+                            />
+                            {discoveringModels ? "Checking key" : "Refresh list"}
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          list={`byok-model-options-${draftByok.mode}`}
+                          value={draftByok.model}
+                          onChange={(e) => {
+                            invalidateKeyTest();
+                            setDraftByok({ ...draftByok, model: e.target.value });
+                          }}
+                          className="mt-1.5 w-full rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
+                        />
+                        <datalist id={`byok-model-options-${draftByok.mode}`}>
+                          {modelIds.map((id) => (
+                            <option key={id} value={id} />
+                          ))}
+                        </datalist>
+                        {modelDiscoveryError ? (
+                          <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[var(--ev-missing-ink)]">
+                            <AlertTriangle
+                              className="mt-0.5 h-3 w-3 shrink-0"
+                              strokeWidth={1.5}
+                            />
+                            {modelDiscoveryError}
+                          </p>
+                        ) : (
+                          <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-secondary">
+                            <Check
+                              className="h-3 w-3 shrink-0 text-[var(--ev-confirmed-ink)]"
+                              strokeWidth={2}
+                            />
+                            {strictSchema
+                              ? "Strict JSON Schema enforced"
+                              : "JSON mode with server schema check"}
+                          </p>
                         )}
                       </div>
+
+                      {thinkingSupported && (
+                        <div>
+                          <span className="block text-xs font-medium text-ink-secondary">
+                            Thinking Effort
+                          </span>
+                          <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                            {THINKING_LEVELS.map((level) => (
+                              <button
+                                key={level}
+                                type="button"
+                                onClick={() =>
+                                  setDraftByok({
+                                    ...draftByok,
+                                    thinkingLevel: level as ThinkingLevel,
+                                  })
+                                }
+                                aria-pressed={draftByok.thinkingLevel === level}
+                                className={`tactile-btn rounded-lg border px-2 py-1.5 text-xs font-medium ${
+                                  draftByok.thinkingLevel === level
+                                    ? "border-accent bg-accent text-accent-ink"
+                                    : "border-hairline bg-subtle text-ink hover:border-strong"
+                                }`}
+                              >
+                                {THINKING_LEVEL_LABELS[level]}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="mt-1.5 text-[11px] text-ink-secondary">
+                            Higher effort gives a deeper audit and takes longer.
+                          </p>
+                        </div>
+                      )}
 
                       <div>
                         <div className="flex items-center justify-between gap-2">

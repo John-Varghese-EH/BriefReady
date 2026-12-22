@@ -19,7 +19,7 @@ export interface PlainEnglishSummary {
   whatClientMeant: ClientIntentItem[];
 }
 
-const SHORT_PILLAR_LABELS: Record<PillarKey, string> = {
+export const SHORT_PILLAR_LABELS: Record<PillarKey, string> = {
   deliverables: "What to Build",
   features: "Key Features",
   content_ownership: "Copy & Assets",

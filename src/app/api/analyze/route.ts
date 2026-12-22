@@ -12,11 +12,13 @@ import {
   runGeminiExtraction,
 } from "@/server/providers/gemini";
 import { runGroqExtraction } from "@/server/providers/groq";
+import { runOpenAIExtraction } from "@/server/providers/openai";
 import { runOpenRouterExtraction } from "@/server/providers/openrouter";
 import {
   ProviderError,
   hasInvalidApiKeyChars,
   parseProviderId,
+  parseThinkingLevel,
   sanitizeHeaderApiKey,
 } from "@/server/providers/types";
 
@@ -85,6 +87,9 @@ export async function POST(request: NextRequest) {
   );
   const rawProvider = parseProviderId(request.headers.get("x-byok-provider"));
   const byokModel = request.headers.get("x-byok-model")?.trim().slice(0, 128) || null;
+  const thinkingLevel = parseThinkingLevel(
+    request.headers.get("x-byok-thinking-level")
+  );
 
   const isByok = byokKey.length > 0 || hasByokProviderHeader;
 
@@ -212,21 +217,32 @@ export async function POST(request: NextRequest) {
         clientMessage,
         byokKey,
         byokModel,
-        scopeProfile
+        scopeProfile,
+        thinkingLevel
       );
     } else if (rawProvider === "openrouter") {
       result = await runOpenRouterExtraction(
         clientMessage,
         byokKey,
         byokModel,
-        scopeProfile
+        scopeProfile,
+        thinkingLevel
+      );
+    } else if (rawProvider === "openai") {
+      result = await runOpenAIExtraction(
+        clientMessage,
+        byokKey,
+        byokModel,
+        scopeProfile,
+        thinkingLevel
       );
     } else {
       result = await runGeminiExtraction(
         clientMessage,
         byokKey,
         byokModel,
-        scopeProfile
+        scopeProfile,
+        thinkingLevel
       );
     }
 

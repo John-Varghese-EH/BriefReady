@@ -30,8 +30,8 @@ export const STORE_URLS = {
     "https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf",
   firefox:
     process.env.NEXT_PUBLIC_FIREFOX_STORE_URL?.trim() ||
-    GITHUB_RELEASES_URL,
+    "https://addons.mozilla.org/en-US/firefox/addon/briefready/",
   opera:
     process.env.NEXT_PUBLIC_OPERA_STORE_URL?.trim() ||
-    GITHUB_RELEASES_URL,
+    "https://addons.opera.com/en/extensions/details/briefready/",
 } as const;
