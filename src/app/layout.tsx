@@ -5,6 +5,7 @@ import {
   Plus_Jakarta_Sans,
 } from "next/font/google";
 import { headers } from "next/headers";
+import { Analytics } from "@vercel/analytics/next";
 import { getAppUrl } from "@/domain/app-url";
 import { GlassShell } from "@/components/GlassShell";
 import "./globals.css";
@@ -138,6 +139,7 @@ export default async function RootLayout({
     >
       <body className="min-h-screen bg-canvas text-ink selection:bg-accent selection:text-accent-ink">
         <GlassShell>{children}</GlassShell>
+        <Analytics />
       </body>
     </html>
   );

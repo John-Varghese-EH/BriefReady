@@ -933,6 +933,11 @@ export function WorkspaceClient() {
       const aiSelected = deriveDefaultSelectedQuestionIds(restoredBrief);
       applyAuditSnapshot(acceptAiResult(optimisticSnapshot, restoredBrief));
       setSelectedQuestionIds(aiSelected);
+      if (serverBrief.fallbackReason) {
+        setAiNotice(serverBrief.fallbackReason);
+      } else {
+        setAiNotice(null);
+      }
       setIsEditingRaw(false);
       setActiveTab("audit");
       setMobilePane("audit");
@@ -948,7 +953,7 @@ export function WorkspaceClient() {
       const notice = timedOut
         ? `The AI service took too long to respond (over ${Math.round(
             AI_AUDIT_TIMEOUT_MS / 1000
-          )} seconds). It may be busy—try again in a moment or switch to a faster model in Settings. Showing the instant scan.`
+          )} seconds). It may be busy. Try again in a moment or switch to a faster model in Settings. Showing the instant scan.`
         : typeof navigator !== "undefined" && !navigator.onLine
           ? "You appear to be offline, so the AI check couldn't run. Showing the instant scan."
           : fetchErr instanceof TypeError

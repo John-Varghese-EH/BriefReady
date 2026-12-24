@@ -126,6 +126,7 @@ export async function POST(request: NextRequest) {
     });
     const interaction = await ai.interactions.create({
       model,
+      store: false,
       input: [
         {
           type: "image",

@@ -45,8 +45,10 @@ export interface ByokSelection {
 export const DEFAULT_MODELS: Record<Exclude<ByokMode, "demo">, string[]> = {
   gemini: [
     "gemini-4-hydrogen",
+    "gemini-helium",
     "gemini-4-neon",
     "gemini-4-carbon",
+    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
   ],
@@ -59,7 +61,7 @@ export function supportsThinkingLevel(mode: ByokMode, model: string): boolean {
   const id = model.trim().toLowerCase();
   if (!id) return false;
   if (mode === "gemini") {
-    return /gemini-(?:3\.[15]|[4-9]|hydrogen|neon|carbon)/.test(id);
+    return /gemini-(?:3\.[158]|[4-9]|hydrogen|helium|neon|carbon)/.test(id);
   }
   if (mode === "openai") {
     return /^(?:gpt-5|o[1-9])/.test(id);

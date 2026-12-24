@@ -8,8 +8,8 @@ import { scanAmbiguities } from "@/domain/scanner";
 import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit, checkFreeTierRateLimit } from "@/server/rate-limit";
 import {
-  DEFAULT_GEMINI_MODEL,
   runGeminiExtraction,
+  runGeminiExtractionWithFallback,
 } from "@/server/providers/gemini";
 import { runGroqExtraction } from "@/server/providers/groq";
 import { runOpenAIExtraction } from "@/server/providers/openai";
@@ -133,11 +133,10 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      const result = await runGeminiExtraction(
+      const result = await runGeminiExtractionWithFallback(
         clientMessage,
         serverKey,
-        DEFAULT_GEMINI_MODEL,
-        scopeProfile
+        { scopeProfile }
       );
       const compiled = compileHybridBrief({
         sourceText: clientMessage,
@@ -146,12 +145,17 @@ export async function POST(request: NextRequest) {
         providerLabel: result.providerLabel,
         customRiskTerms,
       });
-      return NextResponse.json(compiled, { status: 200, headers: NO_STORE_HEADERS });
+      return NextResponse.json(
+        result.failoverNote
+          ? { ...compiled, fallbackReason: result.failoverNote }
+          : compiled,
+        { status: 200, headers: NO_STORE_HEADERS }
+      );
     } catch (err) {
       const reason =
         err instanceof ProviderError
           ? `${err.message} Switched to Offline Deterministic Scanner.`
-          : "AI extraction unavailable. Switched to Offline Deterministic Scanner.";
+          : "All free trial AI models are unavailable right now. Switched to Offline Deterministic Scanner.";
       const offline = buildOfflineDeterministicBrief(
         clientMessage,
         reason,
@@ -161,41 +165,48 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const tryDemoFallback = async (byokWarning: string) => {
+  const tryTrialFallback = async (byokWarning: string) => {
     const rate = await checkFreeTierRateLimit(request.headers);
     const serverKey = process.env.GEMINI_API_KEY?.trim();
 
+    let trialFailReason: string | null = null;
     if (rate.allowed && serverKey) {
       try {
-        const demoResult = await runGeminiExtraction(
+        const trialResult = await runGeminiExtractionWithFallback(
           clientMessage,
           serverKey,
-          DEFAULT_GEMINI_MODEL,
-          scopeProfile
+          { scopeProfile }
         );
+        const combinedNote = trialResult.failoverNote
+          ? `${byokWarning} ${trialResult.failoverNote}`
+          : byokWarning;
         const compiled = compileHybridBrief({
           sourceText: clientMessage,
-          extraction: demoResult.extraction,
+          extraction: trialResult.extraction,
           lexicalMatches,
-          providerLabel: `${demoResult.providerLabel} (Trial Fallback)`,
+          providerLabel: `${trialResult.providerLabel} (Trial Fallback)`,
           customRiskTerms,
         });
         return NextResponse.json(
           {
             ...compiled,
-            fallbackReason: byokWarning,
+            fallbackReason: combinedNote,
             byokFallbackWarning: byokWarning,
           },
           { status: 200, headers: NO_STORE_HEADERS }
         );
-      } catch {
-        // Fall through to Offline Deterministic Scanner below
+      } catch (err) {
+        trialFailReason =
+          err instanceof ProviderError ? err.message : null;
       }
     }
 
+    const offlineMessage = trialFailReason
+      ? `${byokWarning} ${trialFailReason} Switched to Offline Deterministic Scanner.`
+      : `${byokWarning} Switched to Offline Deterministic Scanner.`;
     const offline = buildOfflineDeterministicBrief(
       clientMessage,
-      `${byokWarning} Switched to Offline Deterministic Scanner.`,
+      offlineMessage,
       customRiskTerms
     );
     return NextResponse.json(
@@ -205,7 +216,7 @@ export async function POST(request: NextRequest) {
   };
 
   if (!byokKey) {
-    return tryDemoFallback(
+    return tryTrialFallback(
       "BYOK mode is active without an API key. Temporarily used the trial fallback."
     );
   }
@@ -259,6 +270,6 @@ export async function POST(request: NextRequest) {
       err instanceof ProviderError
         ? err.message
         : "BYOK extraction failed or hit its rate limit.";
-    return tryDemoFallback(`${errDetail} Temporarily fell back to the trial API.`);
+    return tryTrialFallback(`${errDetail} Temporarily fell back to the trial API.`);
   }
 }
