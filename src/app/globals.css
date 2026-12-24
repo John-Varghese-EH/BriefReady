@@ -404,7 +404,12 @@ html[data-glass-transition="revealing"][data-glass-target="home"] .glass-page-st
 
 .home-iris-veil {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100vw;
+  height: 100dvh;
   z-index: 95;
   overflow: hidden;
   pointer-events: none;

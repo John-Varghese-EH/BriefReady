@@ -9,9 +9,9 @@ function GlassInner({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
   return (
     <GlassThemeProvider theme={resolvedTheme}>
-      <GlassScope>
-        <WorkspaceTransitionProvider>{children}</WorkspaceTransitionProvider>
-      </GlassScope>
+      <WorkspaceTransitionProvider>
+        <GlassScope>{children}</GlassScope>
+      </WorkspaceTransitionProvider>
     </GlassThemeProvider>
   );
 }
