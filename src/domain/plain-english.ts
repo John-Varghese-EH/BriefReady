@@ -171,13 +171,14 @@ export function buildPlainEnglishBrief(brief: CompiledBrief): PlainEnglishSummar
   }
 
   const categoryPriority: Record<string, number> = {
-    ownership: 0,
-    hidden_complexity: 1,
-    urgency: 2,
-    comparisons: 3,
-    elastic_scope: 4,
-    custom_risk: 5,
-    aesthetics: 6,
+    commercial_risk: 0,
+    ownership: 1,
+    hidden_complexity: 2,
+    urgency: 3,
+    comparisons: 4,
+    elastic_scope: 5,
+    custom_risk: 6,
+    aesthetics: 7,
   };
   const prioritizedLex = [...brief.lexicalMatches].sort(
     (a, b) => (categoryPriority[a.category] ?? 9) - (categoryPriority[b.category] ?? 9)

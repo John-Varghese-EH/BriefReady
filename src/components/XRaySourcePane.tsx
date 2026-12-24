@@ -8,6 +8,7 @@ import {
   Edit3,
   Eye,
   Lock,
+  RotateCw,
   Send,
   Shield,
   Sparkles,
@@ -58,6 +59,7 @@ interface XRaySourcePaneProps {
   activeHighlightId: string | null;
   onSelectSpan: (itemId: string | null, spanId: string) => void;
   onAudit: () => void;
+  onOpenRerun?: () => void;
   onLoadSample: (text: string) => void;
   onOpenImport: () => void;
   byokSettings?: ByokSettings;
@@ -80,6 +82,7 @@ export function XRaySourcePane({
   activeHighlightId,
   onSelectSpan,
   onAudit,
+  onOpenRerun,
   onLoadSample,
   onOpenImport,
   byokSettings,
@@ -956,7 +959,22 @@ export function XRaySourcePane({
           )}
         </div>
 
-        <div className="ml-auto hidden lg:block">
+        <div className="ml-auto hidden items-center gap-1.5 lg:flex">
+          {compiledBrief?.mode === "ai_verified" && onOpenRerun && (
+            <button
+              type="button"
+              onClick={onOpenRerun}
+              disabled={isAnalyzing}
+              title="Rerun AI audit with model & thinking options"
+              aria-label="Rerun AI audit with options"
+              className="tactile-btn inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface/90 text-ink-secondary transition hover:border-strong hover:text-ink disabled:opacity-50"
+            >
+              <RotateCw
+                className={`h-3.5 w-3.5 ${isAnalyzing ? "animate-spin" : ""}`}
+                strokeWidth={1.5}
+              />
+            </button>
+          )}
           <Button
             type="button"
             variant="prominent"

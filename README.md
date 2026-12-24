@@ -5,8 +5,8 @@
 <h1 align="center">BriefReady</h1>
 
 <p align="center">
-  <strong>Evidence-First Project Brief Compiler</strong><br />
-  Turn raw client chats, emails, screenshots, and voice notes into quote-grounded project briefs with verbatim quote verification, local PII protection, scope drift diffs, and zero server storage.
+  <strong>No Receipt, No Fact.</strong><br />
+  Most freelance disasters start inside one vague WhatsApp message. BriefReady compiles messy chats, emails, screenshots, and voice notes into quote-grounded project briefs before you commit a price or a deadline.
 </p>
 
 <p align="center">
@@ -14,13 +14,14 @@
   <img src="https://img.shields.io/badge/TypeScript-Strict-111111?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript Strict" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-111111?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
   <img src="https://img.shields.io/badge/Zod-v4-111111?style=flat-square&logo=zod&logoColor=white" alt="Zod v4" />
-  <img src="https://img.shields.io/badge/Tests-84%2F84_Passing-166534?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-107%2F107_Passing-166534?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Privacy-Zero_Retention-0F172A?style=flat-square" alt="Zero Server Retention" />
+  <img src="https://img.shields.io/badge/Offline-Deterministic_Scanner-1E293B?style=flat-square" alt="Offline Deterministic Scanner" />
+  <br />
   <a href="https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf"><img src="https://img.shields.io/badge/Edge_Add--on-Store-0078D4?style=flat-square&logo=microsoftedge&logoColor=white" alt="Microsoft Edge Add-on" /></a>
   <a href="https://addons.mozilla.org/en-US/firefox/addon/briefready/"><img src="https://img.shields.io/badge/Firefox_Add--on-Store-FF7139?style=flat-square&logo=firefoxbrowser&logoColor=white" alt="Firefox Add-on" /></a>
   <a href="https://addons.opera.com/en/extensions/details/briefready/"><img src="https://img.shields.io/badge/Opera_Add--on-Store-FF1B2D?style=flat-square&logo=opera&logoColor=white" alt="Opera Add-on" /></a>
   <img src="https://img.shields.io/badge/Chrome_Extension-Manifest_V3-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Manifest V3 Extension" />
-  <img src="https://img.shields.io/badge/Privacy-Zero_Retention-0F172A?style=flat-square" alt="Zero Server Retention" />
-  <img src="https://img.shields.io/badge/Offline-Deterministic_Scanner-1E293B?style=flat-square" alt="Offline Deterministic Scanner" />
 </p>
 
 <p align="center">
@@ -32,11 +33,29 @@
 
 ---
 
-## No Receipt, No Fact
+## Every Scope Dispute Starts in One Message
 
-Generic AI summarizers guess missing deadlines, invent budgets, and flatten vague client wishes into confident specifications. BriefReady treats every unstated requirement as a risk until proven by an exact substring in the client message.
+> *"Bro, we need a clean, sleek, dynamic website plus iOS and Android apps in 3 days. Budget is around ₹25,000. Full creative flexibility."*
 
-Every extracted claim passes through a deterministic quote-grounding gate. If a claim cannot be traced back to a verbatim source phrase, it is automatically downgraded to `To be confirmed`.
+One casual chat message hides **5 missing decisions** and **3 commercial landmines**. Most freelancers reply with a price anyway. Two weeks later, scope doubles, deadlines slip, and margins vanish.
+
+Generic AI summarizers make it worse: they invent missing dates, smooth over contradictions, and present client wishes as settled specs.
+
+**BriefReady enforces one rule: No Receipt, No Fact.**
+
+| Step | What happens | Result |
+| :--- | :--- | :--- |
+| **1. Mask locally** | Emails, phones, links, and labeled addresses are scrubbed in-browser before any API call. | Per-item **Review API access** tray (`Masked` vs `Sent to AI`). |
+| **2. Audit twice** | A pure TypeScript **Offline Deterministic Scanner** runs alongside structured AI extraction. | **8 ambiguity classes**, colors, fonts, budgets, and timelines. |
+| **3. Verify every quote** | Every AI claim must match an exact substring in the raw message. | Ungrounded claims auto-downgrade to `To be confirmed`. |
+| **4. Protect the quote** | Scores 6 pillars, flags contradictions, and drafts P0/P1 client questions. | One-click WhatsApp, Email, Jira, PDF, **Scope Drift**, or `#brief=` Proof Link. |
+
+<p align="center">
+  <img src="https://img.shields.io/badge/3--Stage-Quote_Verification-111111?style=flat-square" alt="3-Stage Quote Verification" />
+  <img src="https://img.shields.io/badge/8-Ambiguity_Classes-1E293B?style=flat-square" alt="8 Ambiguity Classes" />
+  <img src="https://img.shields.io/badge/107%2F107-Tests_Passing-166534?style=flat-square" alt="107/107 Tests Passing" />
+  <img src="https://img.shields.io/badge/0-Data_Retained-0F172A?style=flat-square" alt="Zero Data Retained" />
+</p>
 
 ---
 
@@ -66,7 +85,9 @@ Every extracted claim passes through a deterministic quote-grounding gate. If a 
 
 ---
 
-## What Sets BriefReady Apart
+## What Sets Our BriefReady Apart
+
+Several open-source projects share the name BriefReady. This build (`briefready.zekoylabs.cv`) is not a single-prompt summarizer: it is a deterministic-first, zero-retention verification engine with a shipped browser extension across Edge, Firefox, and Opera.
 
 | Capability | Typical Brief Tools & Wrappers | BriefReady |
 |---|---|---|
@@ -78,7 +99,8 @@ Every extracted claim passes through a deterministic quote-grounding gate. If a 
 | **Design Token Detection** | Ignores styling specs | Structural extractor for hex/RGB/HSL/OKLCH colors, arbitrary font families, and UI patterns with live inline swatches and `Aa` pills |
 | **Multi-Modal Input (`+` Menu)** | Plain textarea only | Zero-key browser Voice Dictation, Groq Whisper audio transcription, Gemini Vision screenshot OCR, and local `.zip`/`.txt`/`.md`/`.eml`/`.json` import |
 | **Inside Client Chats** | Constant tab switching | **Manifest V3 Side Panel Extension** for WhatsApp Web, Gmail, Slack, Upwork, and Fiverr with one-click `Grab Selection` and handoff |
-| **Provider Flexibility** | Hardcoded single API key | Free demo tier + **BYOK** (Gemini Helium, Gemini 4 Hydrogen/Neon/Carbon, Gemini 3.8 Flash, Gemini 3.5 Flash-Lite, Groq LPU Strict JSON, OpenRouter ZDR) with zero key logging |
+| **Provider Flexibility** | Hardcoded single API key | Free-tier trial pool with automatic failover across Gemini free models + full **BYOK** (any Gemini model & thinking level, Groq LPU Strict JSON, OpenRouter, OpenAI) with zero key logging |
+| **Credit Protection** | Re-runs AI on every open | **Saved AI Audits** persist locally with `AI` / `Scan` badges; opening a saved draft never re-bills, and the **Rerun** popup lets you switch model or thinking level on demand |
 
 ---
 
@@ -89,7 +111,7 @@ BriefReady combines deterministic TypeScript engineering with structured LLM ext
 ```mermaid
 flowchart LR
   A["Raw Client Input<br/>(Paste / Voice / Image / .zip / Extension)"] --> B["Local PII Scrubber<br/>(Email, Phone, Link, Address)<br/>+ Per-Item API Allowlist"]
-  B --> C["Stage 1: Offline Deterministic Scanner<br/>(7 Ambiguity Classes, Timeline Regex,<br/>Design Tokens, Scored Budget Engine)"]
+  B --> C["Stage 1: Offline Deterministic Scanner<br/>(8 Ambiguity Classes, Timeline Regex,<br/>Design Tokens, Scored Budget Engine)"]
   B --> D["Stage 2: Multi-Provider Extractor<br/>(Gemini / Groq Strict / OpenRouter)<br/>XML-Delimited Prompt Isolation"]
   C --> E["Stage 3: Quote-Grounding Verifier<br/>Exact Offset Matching +<br/>Auto-Downgrade Unverified Claims"]
   D --> E
@@ -100,7 +122,7 @@ flowchart LR
 ### Core Verification Stages
 
 1. **Stage 1: Offline Deterministic Scanner (`src/domain/scanner.ts`, `src/domain/design-tokens.ts`, `src/domain/verifier.ts`)**
-   - **7 Ambiguity Classes**: subjective aesthetics, unanchored urgency, elastic scope, vague comparisons, hidden complexity, unowned responsibility, and custom studio red-flag watchlists.
+   - **8 Ambiguity Classes**: subjective aesthetics, unanchored urgency, elastic scope, vague comparisons, hidden complexity, unowned responsibility, commercial & payment risk (`revenue share`, `free mockup`, `unlimited revisions`, `after we raise`), and custom studio red-flag watchlists.
    - **Dynamic Timeline Patterns**: catches relative windows (`next 3 days`, `within 2 weeks`, `in 24 hours`, `by friday`) and distinguishes them from hard calendar dates.
    - **Scored Multi-Candidate Budget Engine**: parses prefix/suffix currencies (`₹45,000`, `25000 rupees`, `Rs. 50,000`, `$1.5k/month`, `2 lakhs`, `25k to 40k`), contextual keywords (`budget`, `rate`, `fee`, `retainer`, `pricing`), and ranks true project budgets above UI sample copy (such as `nightly rate (₹3,499 / night)`).
    - **Structural Design-Token Extractor**: detects 3/6/8-digit hex codes, `rgb`/`hsl`/`oklch` functions, explicit font declarations, typographic classification suffixes, font-weight pairings (with stop-word guards so UI labels like `Regular (400)` or `Card Title` are not misclassified), and UI component terms.
@@ -168,7 +190,7 @@ Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **
 | **Typography** | `Instrument Serif` (hero display), `Plus Jakarta Sans` (UI & headings), `JetBrains Mono` (offsets, receipts, scores) |
 | **Validation & AI** | Zod v4 (`z.toJSONSchema()`), `@google/genai` v3 Interactions API (`gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`), Groq (`openai/gpt-oss-120b` strict JSON, `qwen/qwen3.8-27b`, `whisper-large-v3-turbo`), OpenRouter |
 | **Rate Limiting & Archives** | Upstash Redis (`@upstash/ratelimit`, `@upstash/redis`) with bounded in-memory fallback, `jszip` |
-| **Testing & Quality** | Vitest 5 (`84/84` tests across 11 suites), ESLint 9, `tsc --noEmit` |
+| **Testing & Quality** | Vitest 5 (`107/107` tests across 13 suites), ESLint 9, `tsc --noEmit` |
 | **SEO / GEO / AEO** | Canonical domain `https://briefready.zekoylabs.cv`, `public/llms.txt`, AI-crawler-aware `robots.ts`, `sitemap.xml`, `@graph` JSON-LD (`Organization`, `WebSite`, `SoftwareApplication`, `HowTo`, `FAQPage`), OpenGraph `og-image.jpg` |
 
 ---
@@ -227,7 +249,7 @@ BriefReady/
 │   │   └── app-url.ts           # Canonical production URL resolver
 │   ├── server/                  # Provider adapters (Gemini, Groq, OpenRouter), rate-limit
 │   └── proxy.ts                 # Next.js 16 per-request CSP nonce proxy
-└── tests/                       # 11 Vitest suites (84 tests)
+└── tests/                       # 13 Vitest suites (107 tests)
 ```
 
 ---

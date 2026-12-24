@@ -37,6 +37,7 @@ const VALID_VAGUE_CATEGORIES = new Set<VagueCategory>([
   "comparisons",
   "hidden_complexity",
   "ownership",
+  "commercial_risk",
   "custom_risk",
 ]);
 

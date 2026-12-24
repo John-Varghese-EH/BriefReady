@@ -18,6 +18,19 @@ describe("Commercial Risk Assessor & Custom Watchlist", () => {
     expect(custom.map((m) => m.term)).toEqual(["equity only", "quick fix"]);
   });
 
+  it("detects commercial and payment risk terms as the 8th ambiguity class", () => {
+    const matches = scanAmbiguities(
+      "Can you build a free mockup and we will do revenue share with unlimited revisions after we raise?"
+    );
+    const commercial = matches.filter((m) => m.category === "commercial_risk");
+    expect(commercial.map((m) => m.term)).toEqual([
+      "free mockup",
+      "revenue share",
+      "unlimited revisions",
+      "after we raise",
+    ]);
+  });
+
   it("recommends Do Not Quote Yet with buffer on contradictory or low-readiness briefs", () => {
     const trap = SAMPLE_BRIEFS.find((s) => s.id === "marketplace-trap")!;
     const brief = buildOfflineDeterministicBrief(trap.text);

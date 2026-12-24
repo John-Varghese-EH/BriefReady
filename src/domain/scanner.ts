@@ -5,6 +5,7 @@ export type VagueCategory =
   | "comparisons"
   | "hidden_complexity"
   | "ownership"
+  | "commercial_risk"
   | "custom_risk";
 
 export interface LexicalMatch {
@@ -29,6 +30,7 @@ export const CATEGORY_LABELS: Record<VagueCategory, string> = {
   comparisons: "Vague Comparison",
   hidden_complexity: "Hidden Complexity",
   ownership: "Unowned Responsibility",
+  commercial_risk: "Commercial & Payment Risk",
   custom_risk: "Custom Studio Red Flag",
 };
 
@@ -212,6 +214,35 @@ const LEXICAL_RULES: LexicalRule[] = [
     ],
     riskReason:
       "Ambiguous ownership for copy, assets, hosting, or decisions that can stall delivery.",
+  },
+  {
+    category: "commercial_risk",
+    terms: [
+      "revenue share",
+      "rev share",
+      "profit share",
+      "deferred payment",
+      "pay when it launches",
+      "pay after launch",
+      "pay after funding",
+      "after we raise",
+      "contingent on",
+      "unpaid trial",
+      "free mockup",
+      "free prototype",
+      "free demo",
+      "discount for portfolio",
+      "portfolio piece",
+      "promise more work",
+      "lots of future work",
+      "small budget for now",
+      "tight budget",
+      "no budget right now",
+      "unlimited revisions",
+      "make changes until",
+    ],
+    riskReason:
+      "Payment, revision, or commercial terms that shift delivery risk onto the freelancer without guaranteed compensation.",
   },
 ];
 

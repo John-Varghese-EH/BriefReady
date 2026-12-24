@@ -20,6 +20,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  RotateCw,
   Settings,
   Share2,
   ShieldAlert,
@@ -111,6 +112,7 @@ import { EvidenceBadge } from "./EvidenceBadge";
 import { IntegrationsDialog } from "./IntegrationsDialog";
 import { ScopeDriftDialog } from "./ScopeDriftDialog";
 import { PwaManager } from "./PwaManager";
+import { RerunAuditDialog, type RerunOverride } from "./RerunAuditDialog";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 import { Button } from "./button";
@@ -419,6 +421,7 @@ export function WorkspaceClient() {
   const [importOpen, setImportOpen] = useState(false);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [scopeDriftOpen, setScopeDriftOpen] = useState(false);
+  const [rerunOpen, setRerunOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [byokSettings, setByokSettings] = useState<ByokSettings>(DEFAULT_BYOK);
@@ -745,32 +748,45 @@ export function WorkspaceClient() {
   );
 
 
-  const openSavedDraft = (draft: SavedDraft) => {
+  const openSavedDraft = (draft: SavedDraft, statusNotice?: string) => {
     updateRawText(draft.rawText);
     const nextSelected = draft.selectedQuestionIds
       ? new Set(draft.selectedQuestionIds)
       : deriveDefaultSelectedQuestionIds(draft.brief);
+    const isAiVerified = draft.brief.mode === "ai_verified";
+    const deterministicBaseline = isAiVerified
+      ? {
+          ...buildOfflineDeterministicBrief(
+            draft.rawText,
+            undefined,
+            preferences.customRiskTerms
+          ),
+          providerLabel: "Instant Scan",
+        }
+      : draft.brief;
     setCompiledBrief(draft.brief);
-    setDeterministicResult(draft.brief);
-    setAiResult(draft.brief.mode === "ai_verified" ? draft.brief : null);
-    setAuditLifecycle(
-      draft.brief.mode === "ai_verified"
-        ? "ai_verified"
-        : "deterministic_ready"
-    );
-    setAiNotice(null);
+    setDeterministicResult(deterministicBaseline);
+    setAiResult(isAiVerified ? draft.brief : null);
+    setAuditLifecycle(isAiVerified ? "ai_verified" : "deterministic_ready");
+    setAiNotice(statusNotice ?? null);
     setAiEnabled(true);
     setAiFallbackReason(null);
     setIsAnalyzing(false);
     setSelectedQuestionIds(nextSelected);
     setIsEditingRaw(false);
     setAllowedPiiValues(new Set());
+    setActiveTab("audit");
+    setMobilePane("audit");
     rightPaneScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
   };
 
   const runAudit = async (
     textOverride?: string,
-    options?: { forceAi?: boolean }
+    options?: {
+      forceAi?: boolean;
+      forceRerun?: boolean;
+      byokOverride?: RerunOverride;
+    }
   ) => {
     const submittedText = textOverride ?? rawText;
     if (!submittedText.trim()) return;
@@ -781,6 +797,21 @@ export function WorkspaceClient() {
     const auditDraftContext = captureDraftContext(submittedText);
     const shouldUseAi =
       options?.forceAi ?? (aiEnabled || aiFallbackReason !== null);
+
+    // Reuse an already saved AI audit for identical source text so credits are never wasted.
+    const existingAiDraft = shouldUseAi
+      ? readDraftsSnapshot().find(
+          (d) => d.rawText === submittedText && d.brief.mode === "ai_verified"
+        )
+      : undefined;
+    if (existingAiDraft && !options?.forceRerun) {
+      openSavedDraft(
+        existingAiDraft,
+        "Loaded saved AI audit (no credits used). Click the rerun icon to refresh."
+      );
+      return;
+    }
+
     if (shouldUseAi) {
       setAiEnabled(true);
       setAiFallbackReason(null);
@@ -819,12 +850,15 @@ export function WorkspaceClient() {
     setActiveTab("audit");
     setMobilePane("audit");
     rightPaneScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
-    persistDraft(
-      submittedText,
-      deterministicBrief,
-      defaultSelected,
-      auditDraftContext
-    );
+    // Never overwrite an existing saved AI audit with the optimistic Instant Scan.
+    if (!existingAiDraft) {
+      persistDraft(
+        submittedText,
+        deterministicBrief,
+        defaultSelected,
+        auditDraftContext
+      );
+    }
 
     if (!shouldUseAi) return;
 
@@ -838,13 +872,18 @@ export function WorkspaceClient() {
       }
     }, AI_AUDIT_TIMEOUT_MS);
 
+    const effectiveMode = options?.byokOverride?.mode ?? byokSettings.mode;
+    const effectiveModel = options?.byokOverride?.model ?? byokSettings.model;
+    const effectiveThinkingLevel =
+      options?.byokOverride?.thinkingLevel ?? byokSettings.thinkingLevel;
+
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (byokSettings.mode !== "demo") {
-      headers["x-byok-provider"] = byokSettings.mode;
-      headers["x-byok-model"] = byokSettings.model;
-      headers["x-byok-thinking-level"] = byokSettings.thinkingLevel;
+    if (effectiveMode !== "demo") {
+      headers["x-byok-provider"] = effectiveMode;
+      headers["x-byok-model"] = effectiveModel;
+      headers["x-byok-thinking-level"] = effectiveThinkingLevel;
       if (byokSettings.apiKey.trim()) {
         headers["x-byok-key"] = byokSettings.apiKey.trim();
       }
@@ -1269,8 +1308,19 @@ export function WorkspaceClient() {
                             className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left text-xs text-ink"
                           >
                             <span className="truncate font-medium">{d.title}</span>
-                            <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-muted">
-                              {d.updatedAt}
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              <span
+                                className={`rounded border px-1 py-0.5 font-mono text-[9px] font-medium uppercase leading-none ${
+                                  d.brief.mode === "ai_verified"
+                                    ? "border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)]"
+                                    : "border-hairline bg-subtle text-ink-muted"
+                                }`}
+                              >
+                                {d.brief.mode === "ai_verified" ? "AI" : "Scan"}
+                              </span>
+                              <span className="font-mono text-[10px] tabular-nums text-ink-muted">
+                                {d.updatedAt}
+                              </span>
                             </span>
                           </button>
                           <button
@@ -1376,8 +1426,19 @@ export function WorkspaceClient() {
                             <span className="truncate font-medium">
                               {d.title}
                             </span>
-                            <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-muted">
-                              {d.updatedAt}
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              <span
+                                className={`rounded border px-1 py-0.5 font-mono text-[9px] font-medium uppercase leading-none ${
+                                  d.brief.mode === "ai_verified"
+                                    ? "border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)] text-[var(--ev-confirmed-ink)]"
+                                    : "border-hairline bg-subtle text-ink-muted"
+                                }`}
+                              >
+                                {d.brief.mode === "ai_verified" ? "AI" : "Scan"}
+                              </span>
+                              <span className="font-mono text-[10px] tabular-nums text-ink-muted">
+                                {d.updatedAt}
+                              </span>
                             </span>
                           </button>
                         ))}
@@ -1514,6 +1575,7 @@ export function WorkspaceClient() {
                 }
               }}
               onAudit={() => void runAudit()}
+              onOpenRerun={() => setRerunOpen(true)}
               onLoadSample={handleLoadSample}
               onOpenImport={() => setImportOpen(true)}
               byokSettings={byokSettings}
@@ -1764,6 +1826,32 @@ export function WorkspaceClient() {
                                     </>
                                   )}
                                 </span>
+                                {compiledBrief.mode === "ai_verified" && (
+                                  <Tooltip.Root>
+                                    <Tooltip.Trigger asChild>
+                                      <button
+                                        type="button"
+                                        onClick={() => setRerunOpen(true)}
+                                        disabled={isAnalyzing}
+                                        aria-label="Rerun AI audit with model and thinking options"
+                                        className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-hairline bg-subtle text-ink-secondary transition hover:border-strong hover:text-ink disabled:opacity-50"
+                                      >
+                                        <RotateCw
+                                          className={`h-3 w-3 ${isAnalyzing ? "animate-spin" : ""}`}
+                                          strokeWidth={1.5}
+                                        />
+                                      </button>
+                                    </Tooltip.Trigger>
+                                    <Tooltip.Portal>
+                                      <Tooltip.Content
+                                        sideOffset={6}
+                                        className="z-50 rounded-md border border-hairline bg-surface px-2 py-1 text-[11px] font-medium text-ink shadow-md"
+                                      >
+                                        Rerun AI audit
+                                      </Tooltip.Content>
+                                    </Tooltip.Portal>
+                                  </Tooltip.Root>
+                                )}
                                 {compiledBrief.downgradedHallucinations > 0 && (
                                   <span className="inline-flex w-fit items-center rounded-full border border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ev-unclear-ink)]">
                                     {compiledBrief.downgradedHallucinations} blocked
@@ -3386,6 +3474,33 @@ export function WorkspaceClient() {
           </div>
         </div>
       </main>
+
+      <RerunAuditDialog
+        open={rerunOpen}
+        onOpenChange={setRerunOpen}
+        byokSettings={byokSettings}
+        currentProviderLabel={compiledBrief?.providerLabel ?? getAiModelDisplayLabel(byokSettings)}
+        isAnalyzing={isAnalyzing}
+        onConfirmRerun={(override, saveAsDefault) => {
+          if (override && saveAsDefault) {
+            saveByokSettings({
+              ...byokSettings,
+              mode: override.mode,
+              model: override.model,
+              thinkingLevel: override.thinkingLevel,
+            });
+          }
+          void runAudit(rawText, {
+            forceAi: true,
+            forceRerun: true,
+            byokOverride: override,
+          });
+        }}
+        onOpenSettings={() => {
+          setSettingsTab("ai");
+          setSettingsOpen(true);
+        }}
+      />
 
       <SettingsModal
         key={settingsOpen ? `settings-${settingsTab}` : "settings-closed"}
