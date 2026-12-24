@@ -951,9 +951,9 @@ export function WorkspaceClient() {
         return;
       }
       const notice = timedOut
-        ? `The AI service took too long to respond (over ${Math.round(
+        ? `The free trial AI service timed out after ${Math.round(
             AI_AUDIT_TIMEOUT_MS / 1000
-          )} seconds). It may be busy. Try again in a moment or switch to a faster model in Settings. Showing the instant scan.`
+          )} seconds due to high traffic or slow upstream response. Retry in a moment, or add your own free API key in Settings -> AI & Keys for faster, dedicated audits. Showing the instant scan.`
         : typeof navigator !== "undefined" && !navigator.onLine
           ? "You appear to be offline, so the AI check couldn't run. Showing the instant scan."
           : fetchErr instanceof TypeError
@@ -1752,9 +1752,17 @@ export function WorkspaceClient() {
                             <div className="mt-1.5 flex flex-col gap-1">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="inline-flex w-fit items-center rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-ink">
-                                  {compiledBrief.providerLabel !== "Instant Scan"
-                                    ? compiledBrief.providerLabel
-                                    : "Instant Scan (Deterministic Engine)"}
+                                  {compiledBrief.providerLabel !==
+                                  "Instant Scan" ? (
+                                    compiledBrief.providerLabel
+                                  ) : (
+                                    <>
+                                      Instant Scan (Deterministic Engine)
+                                      <span className="ml-1 text-[10px] font-normal text-ink-muted">
+                                        (may not be accurate)
+                                      </span>
+                                    </>
+                                  )}
                                 </span>
                                 {compiledBrief.downgradedHallucinations > 0 && (
                                   <span className="inline-flex w-fit items-center rounded-full border border-[var(--ev-unclear-border)] bg-[var(--ev-unclear-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ev-unclear-ink)]">

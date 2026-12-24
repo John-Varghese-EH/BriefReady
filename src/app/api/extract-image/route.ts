@@ -7,6 +7,7 @@ import {
 import {
   classifyGeminiError,
   extractInteractionText,
+  resolveByokGeminiModel,
   resolveGeminiModel,
   sanitizeApiKey,
 } from "@/server/providers/gemini";
@@ -118,7 +119,9 @@ export async function POST(request: NextRequest) {
 
     const buffer = Buffer.from(arrayBuffer);
     const base64 = buffer.toString("base64");
-    const model = resolveGeminiModel(usingByok ? byokModel : null);
+    const model = usingByok
+      ? resolveByokGeminiModel(byokModel)
+      : resolveGeminiModel(null);
 
     const ai = new GoogleGenAI({
       apiKey: geminiKey,
@@ -153,7 +156,9 @@ export async function POST(request: NextRequest) {
       { status: 200, headers: NO_STORE_HEADERS }
     );
   } catch (err) {
-    const model = resolveGeminiModel(usingByok ? byokModel : null);
+    const model = usingByok
+      ? resolveByokGeminiModel(byokModel)
+      : resolveGeminiModel(null);
     const classified = classifyGeminiError(err, model);
     const responseStatus = [400, 401, 403, 404, 429, 504].includes(classified.status)
       ? classified.status

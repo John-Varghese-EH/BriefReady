@@ -46,16 +46,27 @@ const MODEL_DISPLAY_NAMES: Record<GeminiModel, string> = {
 };
 
 // Free-tier models only (excludes paid-only gemini-4-carbon and gemini-4-neon).
+// Fastest Flash-Lite models follow the primary model for immediate failover under load.
 export const TRIAL_GEMINI_FALLBACK_MODELS: readonly GeminiModel[] = [
   "gemini-4-hydrogen",
-  "gemini-helium",
-  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
+  "gemini-helium",
+  "gemini-3.8-flash",
 ] as const;
 
-export function getGeminiDisplayName(model: GeminiModel): string {
-  return MODEL_DISPLAY_NAMES[model];
+export function getGeminiDisplayName(model: string): string {
+  return (MODEL_DISPLAY_NAMES as Record<string, string>)[model] ?? model;
+}
+
+const VALID_GEMINI_MODEL_ID = /^[a-z0-9][a-z0-9._-]{1,127}$/i;
+
+export function resolveByokGeminiModel(requested?: string | null): string {
+  const cleaned = requested?.trim().replace(/^models\//i, "") ?? "";
+  if (cleaned && VALID_GEMINI_MODEL_ID.test(cleaned)) {
+    return cleaned;
+  }
+  return DEFAULT_GEMINI_MODEL;
 }
 
 export interface GeminiModelAttempt {
@@ -73,15 +84,55 @@ export interface GeminiFallbackResult extends ProviderResult {
   failoverNote: string | null;
 }
 
-function summarizeShortReason(status: number, kind: RateLimitKind): string {
-  if (kind === "rpd") return "daily quota reached";
-  if (kind === "rpm" || kind === "tpm" || status === 429) {
-    return "high usage limit";
+function sanitizeUpstreamDetail(raw: string): string {
+  const cleaned = raw
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned.length > 90 ? `${cleaned.slice(0, 87)}...` : cleaned;
+}
+
+function summarizeShortReason(
+  status: number,
+  kind: RateLimitKind,
+  rawDetail?: string
+): string {
+  const lower = (rawDetail ?? "").toLowerCase();
+  if (kind === "rpd" || lower.includes("per day") || lower.includes("daily quota")) {
+    return "daily free-tier quota reached";
   }
-  if (status === 503 || status === 502) return "temporarily overloaded";
-  if (status === 504) return "timed out";
-  if (status === 404) return "not available on this key";
-  if (kind === "auth") return "invalid or unauthorized API key";
+  if (kind === "tpm" || lower.includes("tokens per minute")) {
+    return "token-per-minute limit reached";
+  }
+  if (kind === "rpm" || status === 429 || lower.includes("resource_exhausted") || lower.includes("quota")) {
+    return "per-minute rate limit reached";
+  }
+  if (
+    status === 503 ||
+    status === 502 ||
+    lower.includes("overloaded") ||
+    lower.includes("high demand") ||
+    lower.includes("unavailable")
+  ) {
+    return "high traffic / temporarily overloaded";
+  }
+  if (status === 504 || lower.includes("timed out") || lower.includes("timeout")) {
+    return "timed out waiting for response";
+  }
+  if (status === 404 || lower.includes("not found") || lower.includes("not supported")) {
+    return "not available on this free-tier key";
+  }
+  if (kind === "auth") {
+    return "invalid or unauthorized API key";
+  }
+  if (kind === "bad_request" || lower.includes("invalid structured")) {
+    return "returned an incomplete response";
+  }
+  if (rawDetail) {
+    const safe = sanitizeUpstreamDetail(rawDetail);
+    if (safe) return `HTTP ${status}: ${safe}`;
+  }
   return `unavailable (HTTP ${status})`;
 }
 
@@ -120,13 +171,13 @@ function buildAllFailedMessage(failedAttempts: GeminiModelAttempt[]): string {
     (a) => a.status === 503 || a.status === 502 || a.status === 504
   );
   if (allOverloaded) {
-    return "All free trial Gemini models are temporarily overloaded right now. Retry in a moment or add your own API key in Settings.";
+    return "Free trial Gemini models are experiencing high traffic or timing out right now. Retry in a moment or add your own API key in Settings -> AI & Keys for faster, dedicated access.";
   }
 
   const detail = failedAttempts
     .map((a) => `${a.label} (${a.reason})`)
     .join(", ");
-  return `All free trial Gemini models are unavailable right now: ${detail}. Retry shortly or add your own API key in Settings.`;
+  return `Free trial Gemini models could not complete this request right now (${detail}). This is usually temporary high traffic or a free-tier limit. Add your own free API key in Settings -> AI & Keys for dedicated access.`;
 }
 
 export function resolveGeminiModel(requested?: string | null): GeminiModel {
@@ -164,7 +215,7 @@ export function extractGeminiStatusCode(err: unknown): number {
 
 export function classifyGeminiError(
   err: unknown,
-  model: GeminiModel
+  model: string
 ): {
   status: number;
   kind: RateLimitKind;
@@ -173,6 +224,7 @@ export function classifyGeminiError(
   const status = extractGeminiStatusCode(err);
   const rawMessage = err instanceof Error ? err.message : String(err ?? "");
   const lower = rawMessage.toLowerCase();
+  const displayName = getGeminiDisplayName(model);
 
   // Google Gemini API commonly returns HTTP 400 with API_KEY_INVALID for bad keys
   const isInvalidKey =
@@ -209,13 +261,16 @@ export function classifyGeminiError(
 
   if (status === 429 || lower.includes("resource_exhausted") || lower.includes("quota")) {
     const kind = classifyRateLimitKind(429, rawMessage);
+    const detail = sanitizeUpstreamDetail(rawMessage);
     return {
       status: 429,
       kind,
       userMessage:
         kind === "rpd"
-          ? "Key is valid, but daily Gemini quota is exhausted (RPD)."
-          : "Key is valid, but Gemini rate limit was reached (HTTP 429).",
+          ? `Key is valid, but daily Gemini quota is exhausted (RPD) for ${displayName}.`
+          : kind === "tpm"
+            ? `Key is valid, but token-per-minute limit was reached (TPM) for ${displayName}.`
+            : `Key is valid, but Gemini rate limit was reached (HTTP 429) for ${displayName}.${detail ? ` (${detail})` : ""}`,
     };
   }
 
@@ -228,7 +283,7 @@ export function classifyGeminiError(
     return {
       status: 504,
       kind: "network",
-      userMessage: `Gemini request timed out with ${MODEL_DISPLAY_NAMES[model]}. Please retry or switch models.`,
+      userMessage: `Gemini request timed out with ${displayName}. Retry or switch to a faster model or lower thinking level in Settings.`,
     };
   }
 
@@ -242,14 +297,15 @@ export function classifyGeminiError(
     return {
       status: 503,
       kind: "network",
-      userMessage: `${MODEL_DISPLAY_NAMES[model]} is temporarily overloaded (HTTP 503). Retry in a moment or switch to Gemini 3.5 Flash-Lite.`,
+      userMessage: `${displayName} is temporarily overloaded (HTTP 503). Retry in a moment or switch to Gemini 3.5 Flash-Lite.`,
     };
   }
 
+  const safeDetail = sanitizeUpstreamDetail(rawMessage);
   return {
     status,
     kind: "network",
-    userMessage: `Could not complete Gemini request with ${MODEL_DISPLAY_NAMES[model]} (HTTP ${status}). Verify your key and model selection.`,
+    userMessage: `Could not complete Gemini request with ${displayName} (HTTP ${status})${safeDetail ? `: ${safeDetail}` : ""}. Verify your key, model, and thinking level settings.`,
   };
 }
 
@@ -298,13 +354,19 @@ export function extractInteractionText(interaction: unknown): string {
 async function executeGeminiExtraction(
   clientMessage: string,
   cleanKey: string,
-  model: GeminiModel,
+  model: string,
   scopeProfile?: ScopeProfile,
   thinkingLevel?: ThinkingLevel | null,
-  timeoutMs = 25_000
+  timeoutMs = 25_000,
+  allowCustomThinking = false
 ): Promise<ProviderResult> {
+  const isKnownModel = (ALLOWED_GEMINI_MODELS as readonly string[]).includes(model);
   const thinkingLevelForModel =
-    thinkingLevel && supportsThinkingLevel("gemini", model) ? thinkingLevel : null;
+    thinkingLevel &&
+    (supportsThinkingLevel("gemini", model) || (allowCustomThinking && !isKnownModel))
+      ? thinkingLevel
+      : null;
+  const displayName = getGeminiDisplayName(model);
   const client = new GoogleGenAI({
     apiKey: cleanKey,
     httpOptions: { timeout: timeoutMs },
@@ -338,7 +400,7 @@ async function executeGeminiExtraction(
     const rawText = extractInteractionText(interaction);
     if (!rawText) {
       throw new ProviderError(
-        `${MODEL_DISPLAY_NAMES[model]} returned an empty response.`,
+        `${displayName} returned an empty response.`,
         502,
         "network"
       );
@@ -348,7 +410,7 @@ async function executeGeminiExtraction(
 
     return {
       extraction,
-      providerLabel: MODEL_DISPLAY_NAMES[model],
+      providerLabel: displayName,
     };
   } catch (err) {
     if (err instanceof ProviderError) throw err;
@@ -368,7 +430,7 @@ export async function runGeminiExtraction(
   scopeProfile?: ScopeProfile,
   thinkingLevel?: ThinkingLevel | null
 ): Promise<ProviderResult> {
-  const model = resolveGeminiModel(requestedModel);
+  const model = resolveByokGeminiModel(requestedModel);
   const cleanKey = sanitizeApiKey(apiKey);
   if (!cleanKey) {
     throw new ProviderError(
@@ -385,7 +447,8 @@ export async function runGeminiExtraction(
       model,
       scopeProfile,
       thinkingLevel,
-      25_000
+      25_000,
+      true
     )
   );
 }
@@ -395,6 +458,7 @@ export interface GeminiFallbackOptions {
   scopeProfile?: ScopeProfile;
   thinkingLevel?: ThinkingLevel | null;
   timeoutMs?: number;
+  totalBudgetMs?: number;
   extractImpl?: (model: GeminiModel) => Promise<ProviderResult>;
 }
 
@@ -419,13 +483,26 @@ export async function runGeminiExtractionWithFallback(
         : TRIAL_GEMINI_FALLBACK_MODELS
     )
   );
-  const timeoutMs = options.timeoutMs ?? 12_000;
+  const perModelTimeoutMs = options.timeoutMs ?? 10_000;
+  const primaryTimeoutMs = Math.max(perModelTimeoutMs, 15_000);
+  const totalBudgetMs = options.totalBudgetMs ?? 36_000;
+  const deadlineMs = Date.now() + totalBudgetMs;
   const attemptedModels: GeminiModel[] = [];
   const failedAttempts: GeminiModelAttempt[] = [];
   let lastStatus = 503;
   let lastKind: RateLimitKind = "network";
 
-  for (const model of candidateList) {
+  for (let i = 0; i < candidateList.length; i++) {
+    const model = candidateList[i];
+    const remainingMs = deadlineMs - Date.now();
+    if (attemptedModels.length > 0 && remainingMs < 3_000) {
+      break;
+    }
+    const targetTimeoutMs = i === 0 ? primaryTimeoutMs : perModelTimeoutMs;
+    const callTimeoutMs = Math.max(
+      3_000,
+      Math.min(targetTimeoutMs, remainingMs)
+    );
     attemptedModels.push(model);
     try {
       const result = options.extractImpl
@@ -435,8 +512,8 @@ export async function runGeminiExtractionWithFallback(
             cleanKey,
             model,
             options.scopeProfile,
-            options.thinkingLevel,
-            timeoutMs
+            options.thinkingLevel ?? "medium",
+            callTimeoutMs
           );
 
       return {
@@ -447,32 +524,44 @@ export async function runGeminiExtractionWithFallback(
         failoverNote: buildFailoverNote(model, failedAttempts),
       };
     } catch (err) {
-      const status =
+      const classified =
         err instanceof ProviderError
-          ? err.status
-          : classifyGeminiError(err, model).status;
-      const kind: RateLimitKind =
-        err instanceof ProviderError
-          ? err.kind
-          : classifyGeminiError(err, model).kind;
+          ? {
+              status: err.status,
+              kind: err.kind,
+              rawDetail: err.message,
+            }
+          : (() => {
+              const info = classifyGeminiError(err, model);
+              const rawMsg = err instanceof Error ? err.message : String(err ?? "");
+              return {
+                status: info.status,
+                kind: info.kind,
+                rawDetail: rawMsg || info.userMessage,
+              };
+            })();
 
       // Never cycle through every model when the API key itself is invalid.
-      if (kind === "auth") {
+      if (classified.kind === "auth") {
         throw new ProviderError(
-          "The trial Gemini API key is invalid or unauthorized. Add your own key in Settings or try again later.",
-          status === 500 ? 401 : status,
+          "The trial Gemini API key is invalid or unauthorized. Add your own key in Settings -> AI & Keys or try again later.",
+          classified.status === 500 ? 401 : classified.status,
           "auth"
         );
       }
 
-      lastStatus = status;
-      lastKind = kind;
+      lastStatus = classified.status;
+      lastKind = classified.kind;
       failedAttempts.push({
         model,
         label: MODEL_DISPLAY_NAMES[model],
-        status,
-        kind,
-        reason: summarizeShortReason(status, kind),
+        status: classified.status,
+        kind: classified.kind,
+        reason: summarizeShortReason(
+          classified.status,
+          classified.kind,
+          classified.rawDetail
+        ),
       });
     }
   }
@@ -488,7 +577,8 @@ export async function testGeminiConnection(
   apiKey: string,
   requestedModel?: string | null
 ): Promise<{ ok: boolean; message: string }> {
-  const model = resolveGeminiModel(requestedModel);
+  const model = resolveByokGeminiModel(requestedModel);
+  const displayName = getGeminiDisplayName(model);
   const cleanKey = sanitizeApiKey(apiKey);
   if (!cleanKey) {
     return { ok: false, message: "Please enter a valid Gemini API key first." };
@@ -508,8 +598,8 @@ export async function testGeminiConnection(
     return {
       ok: true,
       message: reply
-        ? `Connected to ${MODEL_DISPLAY_NAMES[model]} (${model}) via Interactions API.`
-        : `Connected to ${MODEL_DISPLAY_NAMES[model]} (${model}).`,
+        ? `Connected to ${displayName} (${model}) via Interactions API.`
+        : `Connected to ${displayName} (${model}).`,
     };
   } catch (err) {
     const classified = classifyGeminiError(err, model);

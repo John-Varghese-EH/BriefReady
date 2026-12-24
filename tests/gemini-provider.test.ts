@@ -5,6 +5,7 @@ import {
   TRIAL_GEMINI_FALLBACK_MODELS,
   classifyGeminiError,
   extractInteractionText,
+  resolveByokGeminiModel,
   resolveGeminiModel,
   runGeminiExtractionWithFallback,
   sanitizeApiKey,
@@ -45,6 +46,15 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
     // Paid-only models must never be in the free-tier trial fallback pool
     expect(TRIAL_GEMINI_FALLBACK_MODELS).not.toContain("gemini-4-carbon");
     expect(TRIAL_GEMINI_FALLBACK_MODELS).not.toContain("gemini-4-neon");
+  });
+
+  it("allows any valid custom or discovered model ID in BYOK mode", () => {
+    expect(resolveByokGeminiModel("gemini-3.6-flash")).toBe("gemini-3.6-flash");
+    expect(resolveByokGeminiModel("models/gemini-4-custom-preview")).toBe(
+      "gemini-4-custom-preview"
+    );
+    expect(resolveByokGeminiModel("  ")).toBe("gemini-4-hydrogen");
+    expect(resolveByokGeminiModel("../bad/id")).toBe("gemini-4-hydrogen");
   });
 
   it("extracts text from output_text, outputs, and model_output steps", () => {
@@ -149,16 +159,16 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
         if (model === "gemini-4-hydrogen") {
           throw new ProviderError("rate limited", 429, "rpm");
         }
-        if (model === "gemini-helium") {
+        if (model === "gemini-3.5-flash-lite") {
           throw new ProviderError("overloaded", 503, "network");
         }
-        if (model === "gemini-3.8-flash") {
+        if (model === "gemini-3.1-flash-lite") {
           throw new ProviderError("not available", 404, "network");
         }
-        if (model === "gemini-3.5-flash-lite") {
+        if (model === "gemini-helium") {
           return {
             extraction: MOCK_EXTRACTION,
-            providerLabel: "Gemini 3.5 Flash-Lite",
+            providerLabel: "Gemini Helium",
           };
         }
         throw new Error(`unexpected model ${model}`);
@@ -167,15 +177,15 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
 
     expect(called).toEqual([
       "gemini-4-hydrogen",
-      "gemini-helium",
-      "gemini-3.8-flash",
       "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemini-helium",
     ]);
-    expect(result.model).toBe("gemini-3.5-flash-lite");
+    expect(result.model).toBe("gemini-helium");
     expect(result.failedAttempts).toHaveLength(3);
-    expect(result.failoverNote).toContain("Gemini 3.5 Flash-Lite");
-    expect(result.failoverNote).toContain("Gemini 4 Hydrogen");
     expect(result.failoverNote).toContain("Gemini Helium");
+    expect(result.failoverNote).toContain("Gemini 4 Hydrogen");
+    expect(result.failoverNote).toContain("Gemini 3.5 Flash-Lite");
   });
 
   it("stops immediately on auth errors without cycling through other models", async () => {
