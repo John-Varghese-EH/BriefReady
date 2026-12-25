@@ -14,7 +14,8 @@
   <img src="https://img.shields.io/badge/TypeScript-Strict-111111?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript Strict" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-111111?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
   <img src="https://img.shields.io/badge/Zod-v4-111111?style=flat-square&logo=zod&logoColor=white" alt="Zod v4" />
-  <img src="https://img.shields.io/badge/Tests-107%2F107_Passing-166534?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-113%2F113_Passing-166534?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/AI-Adaption_AI-0F172A?style=flat-square" alt="Adaption AI" />
   <img src="https://img.shields.io/badge/Privacy-Zero_Retention-0F172A?style=flat-square" alt="Zero Server Retention" />
   <img src="https://img.shields.io/badge/Offline-Deterministic_Scanner-1E293B?style=flat-square" alt="Offline Deterministic Scanner" />
   <br />
@@ -53,7 +54,7 @@ Generic AI summarizers make it worse: they invent missing dates, smooth over con
 <p align="center">
   <img src="https://img.shields.io/badge/3--Stage-Quote_Verification-111111?style=flat-square" alt="3-Stage Quote Verification" />
   <img src="https://img.shields.io/badge/8-Ambiguity_Classes-1E293B?style=flat-square" alt="8 Ambiguity Classes" />
-  <img src="https://img.shields.io/badge/107%2F107-Tests_Passing-166534?style=flat-square" alt="107/107 Tests Passing" />
+  <img src="https://img.shields.io/badge/113%2F113-Tests_Passing-166534?style=flat-square" alt="113/113 Tests Passing" />
   <img src="https://img.shields.io/badge/0-Data_Retained-0F172A?style=flat-square" alt="Zero Data Retained" />
 </p>
 
@@ -188,9 +189,9 @@ Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **
 | **Framework** | Next.js 16 (App Router, Turbopack), React 19, TypeScript (strict mode) |
 | **Styling** | Tailwind CSS v4, responsive Light/Dark themes |
 | **Typography** | `Instrument Serif` (hero display), `Plus Jakarta Sans` (UI & headings), `JetBrains Mono` (offsets, receipts, scores) |
-| **Validation & AI** | Zod v4 (`z.toJSONSchema()`), `@google/genai` v3 Interactions API (`gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`), Groq (`openai/gpt-oss-120b` strict JSON, `qwen/qwen3.8-27b`, `whisper-large-v3-turbo`), OpenRouter |
+| **Validation & AI** | Zod v4 (`z.toJSONSchema()`), **Adaption AI** (`qwen4-35b-a3b`, `gemma-4-31b-it`, stateless `stack:<slug>` Inference Stacks), `@google/genai` v3 Interactions API (`gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`), Groq (`openai/gpt-oss-120b` strict JSON, `qwen/qwen3.8-27b`, `whisper-large-v3-turbo`), OpenRouter, OpenAI |
 | **Rate Limiting & Archives** | Upstash Redis (`@upstash/ratelimit`, `@upstash/redis`) with bounded in-memory fallback, `jszip` |
-| **Testing & Quality** | Vitest 5 (`107/107` tests across 13 suites), ESLint 9, `tsc --noEmit` |
+| **Testing & Quality** | Vitest 5 (`113/113` tests across 14 suites), ESLint 9, `tsc --noEmit` |
 | **SEO / GEO / AEO** | Canonical domain `https://briefready.zekoylabs.cv`, `public/llms.txt`, AI-crawler-aware `robots.ts`, `sitemap.xml`, `@graph` JSON-LD (`Organization`, `WebSite`, `SoftwareApplication`, `HowTo`, `FAQPage`), OpenGraph `og-image.jpg` |
 
 ---
@@ -247,15 +248,15 @@ BriefReady/
 │   │   ├── preferences.ts       # LocalStorage preference helpers
 │   │   ├── samples.ts           # Built-in sample client briefs
 │   │   └── app-url.ts           # Canonical production URL resolver
-│   ├── server/                  # Provider adapters (Gemini, Groq, OpenRouter), rate-limit
+│   ├── server/                  # Provider adapters (Gemini, Adaption AI, Groq, OpenRouter, OpenAI), rate-limit
 │   └── proxy.ts                 # Next.js 16 per-request CSP nonce proxy
-└── tests/                       # 13 Vitest suites (107 tests)
+└── tests/                       # 14 Vitest suites (113 tests)
 ```
 
 ---
 
 <p align="center">
   <sub>
-    <code>project-brief</code> · <code>scope-creep</code> · <code>evidence-first</code> · <code>deterministic-scanner</code> · <code>pii-masking</code> · <code>zero-retention</code> · <code>byok</code> · <code>nextjs-16</code> · <code>zod-v4</code> · <code>chrome-extension</code> · <code>manifest-v3</code> · <code>pwa</code> · <code>freelance-tools</code> · <code>agency-workflow</code>
+    <code>project-brief</code> · <code>scope-creep</code> · <code>evidence-first</code> · <code>deterministic-scanner</code> · <code>pii-masking</code> · <code>zero-retention</code> · <code>adaption-ai</code> · <code>byok</code> · <code>nextjs-16</code> · <code>zod-v4</code> · <code>chrome-extension</code> · <code>manifest-v3</code> · <code>pwa</code> · <code>freelance-tools</code> · <code>agency-workflow</code>
   </sub>
 </p>

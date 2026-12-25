@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { testAdaptionConnection } from "@/server/providers/adaption";
 import { testGeminiConnection } from "@/server/providers/gemini";
 import { testGroqConnection } from "@/server/providers/groq";
 import { testOpenAIConnection } from "@/server/providers/openai";
@@ -39,6 +40,13 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (provider === "adaption") {
+      const result = await testAdaptionConnection(apiKey, model);
+      return NextResponse.json(result, {
+        status: result.ok ? 200 : 400,
+        headers: NO_STORE_HEADERS,
+      });
+    }
     if (provider === "groq") {
       const result = await testGroqConnection(apiKey, model);
       return NextResponse.json(result, {

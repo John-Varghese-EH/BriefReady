@@ -39,8 +39,11 @@ interface SpeechRecognitionEventLike {
   }>;
 }
 
+const MAX_IMAGE_UPLOAD_BYTES = Math.floor(4.2 * 1024 * 1024);
+const TARGET_IMAGE_BYTES = Math.floor(1.5 * 1024 * 1024);
+
 async function resizeImageIfNeeded(file: File): Promise<File> {
-  if (!file.type.startsWith("image/") || file.size < 512 * 1024) {
+  if (!file.type.startsWith("image/")) {
     return file;
   }
   if (typeof document === "undefined") return file;
@@ -49,15 +52,18 @@ async function resizeImageIfNeeded(file: File): Promise<File> {
     const url = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const maxDim = 1280;
+      const maxDim = 2048;
       let { width, height } = img;
-      if (width <= maxDim && height <= maxDim) {
+      const needsResize = width > maxDim || height > maxDim;
+      if (!needsResize && file.size <= TARGET_IMAGE_BYTES) {
         resolve(file);
         return;
       }
-      const scale = Math.min(maxDim / width, maxDim / height);
-      width = Math.round(width * scale);
-      height = Math.round(height * scale);
+      if (needsResize) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
@@ -67,21 +73,32 @@ async function resizeImageIfNeeded(file: File): Promise<File> {
         return;
       }
       ctx.drawImage(img, 0, 0, width, height);
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) {
-            resolve(file);
-            return;
-          }
-          resolve(
-            new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), {
-              type: "image/jpeg",
-            })
-          );
-        },
-        "image/jpeg",
-        0.82
-      );
+      const encode = (mime: "image/webp" | "image/jpeg", quality: number) =>
+        new Promise<Blob | null>((done) =>
+          canvas.toBlob((blob) => done(blob), mime, quality)
+        );
+      void (async () => {
+        let blob = await encode("image/webp", 0.82);
+        let ext = "webp";
+        let outMime = "image/webp";
+        if (!blob || blob.size > TARGET_IMAGE_BYTES) {
+          blob = await encode("image/jpeg", 0.82);
+          ext = "jpg";
+          outMime = "image/jpeg";
+        }
+        if (blob && blob.size > TARGET_IMAGE_BYTES) {
+          blob = await encode("image/jpeg", 0.68);
+        }
+        if (!blob) {
+          resolve(file);
+          return;
+        }
+        resolve(
+          new File([blob], file.name.replace(/\.[^.]+$/, `.${ext}`), {
+            type: outMime,
+          })
+        );
+      })();
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
@@ -367,6 +384,12 @@ export function SourceAttachMenu({
     uploadAbortRef.current = controller;
     try {
       const uploadFile = await resizeImageIfNeeded(file);
+      if (uploadFile.size > MAX_IMAGE_UPLOAD_BYTES) {
+        setStatusError(
+          "Image exceeds the 4.2 MB upload limit after compression. Crop or choose a smaller screenshot."
+        );
+        return;
+      }
       const form = new FormData();
       form.append("file", uploadFile);
       const res = await fetch("/api/extract-image", {

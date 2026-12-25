@@ -31,6 +31,7 @@ interface RerunAuditDialogProps {
 
 const PROVIDER_DISPLAY: Record<Exclude<ByokMode, "demo">, string> = {
   gemini: "Gemini",
+  adaption: "Adaption AI",
   groq: "Groq",
   openrouter: "OpenRouter",
   openai: "OpenAI",

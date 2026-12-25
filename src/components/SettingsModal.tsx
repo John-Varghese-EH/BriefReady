@@ -4,6 +4,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import {
   AlertTriangle,
   Check,
+  Eye,
+  EyeOff,
   KeyRound,
   Plug,
   RefreshCw,
@@ -80,13 +82,23 @@ export function SettingsModal({
   );
   const [draftByok, setDraftByok] = useState<ByokSettings>(byokSettings);
   const [providerKeys, setProviderKeys] = useState<
-    Record<"gemini" | "groq" | "openrouter" | "openai", string>
+    Record<"gemini" | "adaption" | "groq" | "openrouter" | "openai", string>
   >(() => ({
     gemini: byokSettings.mode === "gemini" ? byokSettings.apiKey : "",
+    adaption: byokSettings.mode === "adaption" ? byokSettings.apiKey : "",
     groq: byokSettings.mode === "groq" ? byokSettings.apiKey : "",
     openrouter: byokSettings.mode === "openrouter" ? byokSettings.apiKey : "",
     openai: byokSettings.mode === "openai" ? byokSettings.apiKey : "",
   }));
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [customStackOpen, setCustomStackOpen] = useState(
+    byokSettings.mode === "adaption" && byokSettings.model.startsWith("stack:")
+  );
+  const [stackSlugInput, setStackSlugInput] = useState(
+    byokSettings.mode === "adaption" && byokSettings.model.startsWith("stack:")
+      ? byokSettings.model
+      : ""
+  );
   const [modelCatalog, setModelCatalog] = useState<
     Partial<Record<Exclude<ByokMode, "demo">, ModelOption[]>>
   >({});
@@ -261,6 +273,17 @@ export function SettingsModal({
       ...fallbackModels,
     ])
   );
+  const activeModelMeta =
+    draftByok.mode === "demo"
+      ? undefined
+      : discoveredForMode?.find((m) => m.id === draftByok.model);
+  const stackSlugTrimmed = stackSlugInput.trim();
+  const isStackSlugInvalid =
+    draftByok.mode === "adaption" &&
+    customStackOpen &&
+    stackSlugTrimmed.length > 0 &&
+    !/^stack:[a-zA-Z0-9._-]{1,64}$/.test(stackSlugTrimmed);
+
   const strictSchema = supportsStrictJsonSchema(
     draftByok.mode,
     draftByok.model
@@ -556,11 +579,12 @@ export function SettingsModal({
                     <span className="block text-xs font-medium text-ink-secondary">
                       Execution Provider
                     </span>
-                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
                       {(
                         [
                           { id: "demo", label: "Free Trial" },
                           { id: "gemini", label: "Gemini" },
+                          { id: "adaption", label: "Adaption AI" },
                           { id: "groq", label: "Groq" },
                           { id: "openrouter", label: "OpenRouter" },
                           { id: "openai", label: "OpenAI" },
@@ -686,17 +710,91 @@ export function SettingsModal({
                             {modelDiscoveryError}
                           </p>
                         ) : (
-                          <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-secondary">
-                            <Check
-                              className="h-3 w-3 shrink-0 text-[var(--ev-confirmed-ink)]"
-                              strokeWidth={2}
-                            />
-                            {strictSchema
-                              ? "Strict JSON Schema enforced"
-                              : "JSON mode with server schema check"}
-                          </p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle/60 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary">
+                              <Check
+                                className="h-2.5 w-2.5 shrink-0 text-[var(--ev-confirmed-ink)]"
+                                strokeWidth={2}
+                              />
+                              {strictSchema
+                                ? "Strict JSON"
+                                : "JSON + Verifier"}
+                            </span>
+                            {draftByok.mode === "adaption" && (
+                              <>
+                                {(activeModelMeta?.supportsVision ??
+                                  draftByok.model !==
+                                    "nemotron-SEA-LION-v4.8-120b-a12b") &&
+                                  !draftByok.model.startsWith("stack:") && (
+                                    <span className="rounded-md border border-hairline bg-subtle/60 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary">
+                                      Vision
+                                    </span>
+                                  )}
+                                {(activeModelMeta?.contextWindow ||
+                                  (draftByok.model === "qwen4-35b-a3b"
+                                    ? "1M Context"
+                                    : draftByok.model.startsWith("gemma-4-")
+                                      ? "256K Context"
+                                      : undefined)) && (
+                                  <span className="rounded-md border border-hairline bg-subtle/60 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary">
+                                    {activeModelMeta?.contextWindow ??
+                                      (draftByok.model === "qwen4-35b-a3b"
+                                        ? "1M Context"
+                                        : "256K Context")}
+                                  </span>
+                                )}
+                                <span className="rounded-md border border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ev-confirmed-ink)]">
+                                  Stateless / Zero Retention
+                                </span>
+                              </>
+                            )}
+                          </div>
                         )}
                       </div>
+
+                      {draftByok.mode === "adaption" && (
+                        <div className="rounded-xl border border-hairline bg-subtle/35 px-3 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setCustomStackOpen((v) => !v)}
+                            className="text-[11px] font-medium text-ink-secondary underline-offset-2 hover:text-ink hover:underline"
+                          >
+                            {customStackOpen
+                              ? "Hide custom Inference Stack"
+                              : "Use custom Inference Stack (stack:<slug>)"}
+                          </button>
+                          {customStackOpen && (
+                            <div className="mt-2 space-y-1.5">
+                              <input
+                                type="text"
+                                aria-label="Custom Adaption Inference Stack slug"
+                                value={stackSlugInput}
+                                onChange={(e) => {
+                                  const nextSlug = e.target.value;
+                                  setStackSlugInput(nextSlug);
+                                  if (nextSlug.trim()) {
+                                    setDraftByok({
+                                      ...draftByok,
+                                      model: nextSlug.trim(),
+                                    });
+                                  }
+                                }}
+                                placeholder="stack:my-scope-auditor"
+                                className="w-full rounded-lg border border-strong bg-canvas px-3 py-1.5 font-mono text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              />
+                              {isStackSlugInvalid ? (
+                                <p className="text-[11px] text-[var(--ev-missing-ink)]">
+                                  Must match stack:&lt;slug&gt; (letters, numbers, dots, underscores, hyphens).
+                                </p>
+                              ) : (
+                                <p className="text-[11px] text-ink-secondary">
+                                  Routed to /responses with store: false and agentic_memory: false for client privacy.
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {thinkingSupported && (
                         <div>
@@ -751,34 +849,63 @@ export function SettingsModal({
                           )}
                         </div>
                         <div className="mt-1.5 flex gap-2">
-                          <input
-                            id="byok-api-key"
-                            name="byokApiKey"
-                            type="password"
-                            autoComplete="off"
-                            value={draftByok.apiKey}
-                            onChange={(e) => {
-                              invalidateKeyTest();
-                              const nextKey = e.target.value;
-                              if (draftByok.mode !== "demo") {
-                                const mode = draftByok.mode;
-                                setProviderKeys((prev) => ({
-                                  ...prev,
-                                  [mode]: nextKey,
-                                }));
+                          <div className="relative flex-1">
+                            <input
+                              id="byok-api-key"
+                              name="byokApiKey"
+                              type={showApiKey ? "text" : "password"}
+                              autoComplete="off"
+                              value={draftByok.apiKey}
+                              onChange={(e) => {
+                                invalidateKeyTest();
+                                const nextKey = e.target.value;
+                                if (draftByok.mode !== "demo") {
+                                  const mode = draftByok.mode;
+                                  setProviderKeys((prev) => ({
+                                    ...prev,
+                                    [mode]: nextKey,
+                                  }));
+                                }
+                                setDraftByok({ ...draftByok, apiKey: nextKey });
+                              }}
+                              placeholder={
+                                draftByok.mode === "adaption"
+                                  ? "pt_live_..."
+                                  : "Paste provider API key"
                               }
-                              setDraftByok({ ...draftByok, apiKey: nextKey });
-                            }}
-                            placeholder="Paste provider API key"
-                            className="flex-1 rounded-lg border border-strong bg-canvas px-3 py-2 font-mono text-xs text-ink"
-                          />
+                              className="w-full rounded-lg border border-strong bg-canvas py-2 pl-3 pr-9 font-mono text-xs text-ink"
+                            />
+                            <button
+                              type="button"
+                              aria-label={showApiKey ? "Hide API key" : "Show API key"}
+                              onClick={() => setShowApiKey((v) => !v)}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-muted hover:text-ink"
+                            >
+                              {showApiKey ? (
+                                <EyeOff className="h-3.5 w-3.5" strokeWidth={1.5} />
+                              ) : (
+                                <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
+                              )}
+                            </button>
+                          </div>
                           <button
                             type="button"
-                            onClick={handleTestKey}
+                            onClick={
+                              draftByok.mode === "adaption"
+                                ? () => {
+                                    refreshModels();
+                                    void handleTestKey();
+                                  }
+                                : handleTestKey
+                            }
                             disabled={testingKey || !draftByok.apiKey.trim()}
-                            className="tactile-btn rounded-lg border border-strong bg-subtle px-3 py-2 text-xs font-medium text-ink hover:border-ink-muted disabled:opacity-50"
+                            className="tactile-btn shrink-0 rounded-lg border border-strong bg-subtle px-3 py-2 text-xs font-medium text-ink hover:border-ink-muted disabled:opacity-50"
                           >
-                            {testingKey ? "Testing..." : "Test Key"}
+                            {testingKey
+                              ? "Testing..."
+                              : draftByok.mode === "adaption"
+                                ? "Verify & Load Models"
+                                : "Test Key"}
                           </button>
                         </div>
                         {keyTestResult && (

@@ -4,6 +4,10 @@ import {
   type ByokMode,
   type ModelOption,
 } from "@/domain/preferences";
+import {
+  ADAPTION_BASE_URL,
+  getAdaptionModelMetadata,
+} from "@/server/providers/adaption";
 import { ProviderError, sanitizeHeaderApiKey } from "@/server/providers/types";
 
 export type DiscoverableProvider = Exclude<ByokMode, "demo">;
@@ -185,6 +189,53 @@ async function discoverOpenRouterModels(apiKey: string): Promise<DiscoveredModel
   return parseOpenRouterModels(await readJson(res, "OpenRouter"));
 }
 
+export function parseAdaptionModels(payload: unknown): DiscoveredModel[] {
+  const rec = payload as {
+    data?: Array<{ id?: string; name?: string }>;
+    models?: Array<{ id?: string; name?: string }>;
+  };
+  const list = Array.isArray(rec?.data)
+    ? rec.data
+    : Array.isArray(rec?.models)
+      ? rec.models
+      : Array.isArray(payload)
+        ? (payload as Array<{ id?: string; name?: string }>)
+        : [];
+
+  const models: DiscoveredModel[] = [];
+  for (const item of list) {
+    const id = typeof item?.id === "string" ? item.id.trim() : "";
+    if (!id) continue;
+    const meta = getAdaptionModelMetadata(id);
+    models.push({
+      id,
+      label:
+        meta?.label ??
+        (typeof item?.name === "string" && item.name.trim()
+          ? item.name.trim()
+          : id),
+      strictJsonSchema: meta ? meta.supportsStrictJson : !id.startsWith("stack:"),
+      thinking: false,
+      contextWindow: meta?.contextWindow,
+      supportsVision: meta?.supportsVision,
+      recommended: meta?.recommended ?? false,
+    });
+  }
+
+  return dedupeAndSort(models).sort((a, b) => {
+    if (Boolean(a.recommended) !== Boolean(b.recommended)) {
+      return a.recommended ? -1 : 1;
+    }
+    return a.label.localeCompare(b.label);
+  });
+}
+
+async function discoverAdaptionModels(apiKey: string): Promise<DiscoveredModel[]> {
+  const res = await fetch(`${ADAPTION_BASE_URL}/models`, requestInit(apiKey));
+  assertOk(res, "Adaption AI");
+  return parseAdaptionModels(await readJson(res, "Adaption AI"));
+}
+
 export async function discoverModels(
   provider: DiscoverableProvider,
   rawApiKey: string
@@ -195,6 +246,7 @@ export async function discoverModels(
   }
   try {
     if (provider === "gemini") return await discoverGeminiModels(apiKey);
+    if (provider === "adaption") return await discoverAdaptionModels(apiKey);
     if (provider === "groq") return await discoverGroqModels(apiKey);
     if (provider === "openai") return await discoverOpenAIModels(apiKey);
     return await discoverOpenRouterModels(apiKey);

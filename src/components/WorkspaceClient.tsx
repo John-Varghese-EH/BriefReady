@@ -172,14 +172,18 @@ function getAiModelDisplayLabel(byok: ByokSettings): string {
   const providerLabel =
     byok.mode === "gemini"
       ? "Gemini"
-      : byok.mode === "groq"
-        ? "Groq"
-        : byok.mode === "openrouter"
-          ? "OpenRouter"
-          : byok.mode === "openai"
-            ? "OpenAI"
-            : byok.mode;
-  return `${providerLabel} ${byok.model}`;
+      : byok.mode === "adaption"
+        ? "Adaption"
+        : byok.mode === "groq"
+          ? "Groq"
+          : byok.mode === "openrouter"
+            ? "OpenRouter"
+            : byok.mode === "openai"
+              ? "OpenAI"
+              : byok.mode;
+  return byok.mode === "adaption"
+    ? `${providerLabel} (${byok.model})`
+    : `${providerLabel} ${byok.model}`;
 }
 
 type CommercialRiskLevel = ReturnType<typeof assessCommercialRisk>["riskLevel"];

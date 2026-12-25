@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { discoverModels, type DiscoverableProvider } from "@/server/model-catalog";
+import { probeAdaptionStack } from "@/server/providers/adaption";
 import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 import {
@@ -36,6 +37,30 @@ export async function POST(request: NextRequest) {
   const provider = parseProviderId(
     request.headers.get("x-byok-provider")
   ) as DiscoverableProvider;
+  const requestedModel =
+    request.headers.get("x-byok-model")?.trim().slice(0, 128) || "";
+
+  if (provider === "adaption" && requestedModel.startsWith("stack:")) {
+    const probe = await probeAdaptionStack(apiKey, requestedModel);
+    return NextResponse.json(
+      probe.ok
+        ? {
+            provider,
+            stackVerified: true,
+            message: probe.message,
+            models: [
+              {
+                id: requestedModel,
+                label: requestedModel,
+                strictJsonSchema: false,
+                thinking: false,
+              },
+            ],
+          }
+        : { error: probe.message, stackVerified: false },
+      { status: probe.status, headers: NO_STORE_HEADERS }
+    );
+  }
 
   try {
     const models = await discoverModels(provider, apiKey);

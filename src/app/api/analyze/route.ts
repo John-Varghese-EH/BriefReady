@@ -8,6 +8,10 @@ import { scanAmbiguities } from "@/domain/scanner";
 import { NO_STORE_HEADERS } from "@/server/http-headers";
 import { checkEndpointRateLimit, checkFreeTierRateLimit } from "@/server/rate-limit";
 import {
+  DEFAULT_ADAPTION_MODEL,
+  runAdaptionExtraction,
+} from "@/server/providers/adaption";
+import {
   runGeminiExtraction,
   runGeminiExtractionWithFallback,
 } from "@/server/providers/gemini";
@@ -123,51 +127,96 @@ export async function POST(request: NextRequest) {
     }
 
     const serverKey = process.env.GEMINI_API_KEY?.trim();
-    if (!serverKey) {
+    const adaptionFallbackKey = process.env.ADAPTION_API_KEY?.trim();
+    if (!serverKey && !adaptionFallbackKey) {
       const offline = buildOfflineDeterministicBrief(
         clientMessage,
-        "Server trial key not configured. Running Offline Deterministic Scanner. Add your own Gemini, Groq, or OpenRouter key in BYOK Settings for AI extraction.",
+        "Server trial key not configured. Running Offline Deterministic Scanner. Add your own Gemini, Adaption AI, Groq, or OpenRouter key in BYOK Settings for AI extraction.",
         customRiskTerms
       );
       return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
     }
 
-    try {
-      const result = await runGeminiExtractionWithFallback(
-        clientMessage,
-        serverKey,
-        { scopeProfile }
-      );
-      const compiled = compileHybridBrief({
-        sourceText: clientMessage,
-        extraction: result.extraction,
-        lexicalMatches,
-        providerLabel: result.providerLabel,
-        customRiskTerms,
-      });
-      return NextResponse.json(
-        result.failoverNote
-          ? { ...compiled, fallbackReason: result.failoverNote }
-          : compiled,
-        { status: 200, headers: NO_STORE_HEADERS }
-      );
-    } catch (err) {
-      const reason =
-        err instanceof ProviderError
-          ? `${err.message} Switched to Offline Deterministic Scanner.`
-          : "All free trial AI models are unavailable right now. Switched to Offline Deterministic Scanner.";
-      const offline = buildOfflineDeterministicBrief(
-        clientMessage,
-        reason,
-        customRiskTerms
-      );
-      return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
+    let geminiFailureMessage: string | null = null;
+    if (serverKey) {
+      try {
+        const result = await runGeminiExtractionWithFallback(
+          clientMessage,
+          serverKey,
+          { scopeProfile }
+        );
+        const compiled = compileHybridBrief({
+          sourceText: clientMessage,
+          extraction: result.extraction,
+          lexicalMatches,
+          providerLabel: result.providerLabel,
+          customRiskTerms,
+        });
+        return NextResponse.json(
+          result.failoverNote
+            ? { ...compiled, fallbackReason: result.failoverNote }
+            : compiled,
+          { status: 200, headers: NO_STORE_HEADERS }
+        );
+      } catch (err) {
+        geminiFailureMessage =
+          err instanceof ProviderError
+            ? err.message
+            : "All free trial Gemini models are unavailable right now.";
+      }
     }
+
+    if (adaptionFallbackKey) {
+      try {
+        const adaptionResult = await runAdaptionExtraction(
+          clientMessage,
+          adaptionFallbackKey,
+          DEFAULT_ADAPTION_MODEL,
+          scopeProfile
+        );
+        const compiled = compileHybridBrief({
+          sourceText: clientMessage,
+          extraction: adaptionResult.extraction,
+          lexicalMatches,
+          providerLabel: adaptionResult.providerLabel,
+          customRiskTerms,
+        });
+        const note = geminiFailureMessage
+          ? `${geminiFailureMessage} Switched automatically to Adaption AI (${DEFAULT_ADAPTION_MODEL}).`
+          : undefined;
+        return NextResponse.json(
+          note ? { ...compiled, fallbackReason: note } : compiled,
+          { status: 200, headers: NO_STORE_HEADERS }
+        );
+      } catch (err) {
+        const adaptionMsg =
+          err instanceof ProviderError
+            ? err.message
+            : "Adaption AI fallback is unavailable right now.";
+        const combined = geminiFailureMessage
+          ? `${geminiFailureMessage} ${adaptionMsg} Switched to Offline Deterministic Scanner.`
+          : `${adaptionMsg} Switched to Offline Deterministic Scanner.`;
+        const offline = buildOfflineDeterministicBrief(
+          clientMessage,
+          combined,
+          customRiskTerms
+        );
+        return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
+      }
+    }
+
+    const offline = buildOfflineDeterministicBrief(
+      clientMessage,
+      `${geminiFailureMessage ?? "AI extraction unavailable."} Switched to Offline Deterministic Scanner.`,
+      customRiskTerms
+    );
+    return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
   }
 
   const tryTrialFallback = async (byokWarning: string) => {
     const rate = await checkFreeTierRateLimit(request.headers);
     const serverKey = process.env.GEMINI_API_KEY?.trim();
+    const adaptionFallbackKey = process.env.ADAPTION_API_KEY?.trim();
 
     let trialFailReason: string | null = null;
     if (rate.allowed && serverKey) {
@@ -201,6 +250,42 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (rate.allowed && adaptionFallbackKey) {
+      try {
+        const adaptionResult = await runAdaptionExtraction(
+          clientMessage,
+          adaptionFallbackKey,
+          DEFAULT_ADAPTION_MODEL,
+          scopeProfile
+        );
+        const compiled = compileHybridBrief({
+          sourceText: clientMessage,
+          extraction: adaptionResult.extraction,
+          lexicalMatches,
+          providerLabel: `${adaptionResult.providerLabel} (Trial Fallback)`,
+          customRiskTerms,
+        });
+        return NextResponse.json(
+          {
+            ...compiled,
+            fallbackReason: trialFailReason
+              ? `${byokWarning} ${trialFailReason} Switched to Adaption AI (${DEFAULT_ADAPTION_MODEL}).`
+              : byokWarning,
+            byokFallbackWarning: byokWarning,
+          },
+          { status: 200, headers: NO_STORE_HEADERS }
+        );
+      } catch (err) {
+        const adaptionMsg =
+          err instanceof ProviderError ? err.message : null;
+        if (adaptionMsg) {
+          trialFailReason = trialFailReason
+            ? `${trialFailReason} ${adaptionMsg}`
+            : adaptionMsg;
+        }
+      }
+    }
+
     const offlineMessage = trialFailReason
       ? `${byokWarning} ${trialFailReason} Switched to Offline Deterministic Scanner.`
       : `${byokWarning} Switched to Offline Deterministic Scanner.`;
@@ -223,7 +308,14 @@ export async function POST(request: NextRequest) {
 
   try {
     let result;
-    if (rawProvider === "groq") {
+    if (rawProvider === "adaption") {
+      result = await runAdaptionExtraction(
+        clientMessage,
+        byokKey,
+        byokModel,
+        scopeProfile
+      );
+    } else if (rawProvider === "groq") {
       result = await runGroqExtraction(
         clientMessage,
         byokKey,

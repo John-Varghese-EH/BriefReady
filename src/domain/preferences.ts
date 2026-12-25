@@ -1,6 +1,6 @@
 export type DefaultExportFormat = "whatsapp" | "email" | "markdown" | "jira";
 export type ScopeProfile = "general" | "web_saas" | "mobile_app" | "ecommerce" | "brand_design";
-export type ByokMode = "demo" | "gemini" | "groq" | "openrouter" | "openai";
+export type ByokMode = "demo" | "gemini" | "adaption" | "groq" | "openrouter" | "openai";
 export type ThinkingLevel = "low" | "medium" | "high";
 
 export const SCOPE_PROFILE_LABELS: Record<ScopeProfile, string> = {
@@ -34,6 +34,9 @@ export interface ModelOption {
   label: string;
   strictJsonSchema: boolean;
   thinking: boolean;
+  contextWindow?: string;
+  supportsVision?: boolean;
+  recommended?: boolean;
 }
 
 export interface ByokSelection {
@@ -51,6 +54,16 @@ export const DEFAULT_MODELS: Record<Exclude<ByokMode, "demo">, string[]> = {
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
+  ],
+  adaption: [
+    "qwen4-35b-a3b",
+    "gemma-4-26b-a4b-it",
+    "gemma-4-31b-it",
+    "glm-5.3-flash",
+    "nemotron-SEA-LION-v4.8-120b-a12b",
+    "deepseek-v4.1-flash-1017",
+    "qwen3.5-397b",
+    "qwen-SEA-LION-v5-397b-a17b-plus",
   ],
   groq: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
   openrouter: ["google/gemini-2.0-flash-exp:free"],
@@ -77,6 +90,7 @@ export function supportsThinkingLevel(mode: ByokMode, model: string): boolean {
 
 export function supportsStrictJsonSchema(mode: ByokMode, model: string): boolean {
   if (mode === "demo" || mode === "gemini") return true;
+  if (mode === "adaption") return !model.trim().startsWith("stack:");
   const id = model.trim().toLowerCase();
   if (mode === "groq") return id.startsWith("openai/gpt-oss");
   if (mode === "openai") return /^(?:gpt-4o|gpt-4\.1|gpt-5|o[1-9])/.test(id);
@@ -128,6 +142,7 @@ const VALID_SCOPE_PROFILES = new Set<ScopeProfile>([
 const VALID_BYOK_MODES = new Set<ByokMode>([
   "demo",
   "gemini",
+  "adaption",
   "groq",
   "openrouter",
   "openai",

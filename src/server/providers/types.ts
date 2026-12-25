@@ -1,11 +1,12 @@
 import { BriefExtraction, BriefExtractionSchema } from "@/domain/schemas";
 import { THINKING_LEVELS, type ThinkingLevel } from "@/domain/preferences";
 
-export type ProviderId = "gemini" | "groq" | "openrouter" | "openai";
+export type ProviderId = "gemini" | "adaption" | "groq" | "openrouter" | "openai";
 
 export function parseProviderId(raw: string | null | undefined): ProviderId {
   const normalized = raw?.trim().toLowerCase();
   if (
+    normalized === "adaption" ||
     normalized === "groq" ||
     normalized === "openrouter" ||
     normalized === "openai"

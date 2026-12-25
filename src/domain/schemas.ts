@@ -121,3 +121,7 @@ export function getBriefExtractionJsonSchema(
   }
   return normalized;
 }
+
+export function getStrictBriefJsonSchema(): Record<string, unknown> {
+  return getBriefExtractionJsonSchema("openai");
+}
