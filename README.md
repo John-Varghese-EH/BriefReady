@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/TypeScript-Strict-111111?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript Strict" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-111111?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
   <img src="https://img.shields.io/badge/Zod-v4-111111?style=flat-square&logo=zod&logoColor=white" alt="Zod v4" />
-  <img src="https://img.shields.io/badge/Tests-113%2F113_Passing-166534?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-173%2F173_Passing-166534?style=flat-square" alt="Tests Passing" />
   <img src="https://img.shields.io/badge/AI-Adaption_AI-0F172A?style=flat-square" alt="Adaption AI" />
   <img src="https://img.shields.io/badge/Privacy-Zero_Retention-0F172A?style=flat-square" alt="Zero Server Retention" />
   <img src="https://img.shields.io/badge/Offline-Deterministic_Scanner-1E293B?style=flat-square" alt="Offline Deterministic Scanner" />
@@ -54,7 +54,7 @@ Generic AI summarizers make it worse: they invent missing dates, smooth over con
 <p align="center">
   <img src="https://img.shields.io/badge/3--Stage-Quote_Verification-111111?style=flat-square" alt="3-Stage Quote Verification" />
   <img src="https://img.shields.io/badge/8-Ambiguity_Classes-1E293B?style=flat-square" alt="8 Ambiguity Classes" />
-  <img src="https://img.shields.io/badge/113%2F113-Tests_Passing-166534?style=flat-square" alt="113/113 Tests Passing" />
+  <img src="https://img.shields.io/badge/173%2F173-Tests_Passing-166534?style=flat-square" alt="173/173 Tests Passing" />
   <img src="https://img.shields.io/badge/0-Data_Retained-0F172A?style=flat-square" alt="Zero Data Retained" />
 </p>
 
@@ -154,9 +154,12 @@ flowchart LR
 - **Multi-Modal `+` Composer Menu**:
   - **Voice Dictation**: live microphone input via Web Speech API (zero API key).
   - **Audio / Voice Note**: uploads `.mp3`, `.wav`, `.m4a`, `.ogg`, `.webm` (up to 25 MB) to `/api/transcribe` (Groq `whisper-large-v3-turbo`).
-  - **Screenshot / Image**: uploads `.png`, `.jpg`, `.webp`, `.gif` (up to 8 MB) to `/api/extract-image` (Gemini Vision).
-  - **Chat Export / Document**: unpacks WhatsApp `.zip`, `.txt`, `.md`, `.eml`, and `.json` threads locally with sender filtering.
-- **Actionable Exports**: One-click **WhatsApp**, **Email** (with custom signature), **Markdown**, **Jira/Linear Tasks**, **Print / Save PDF**, and outbound Slack/Discord/custom webhooks.
+  - **Screenshot / Image**: uploads 1 to 6 `.png`, `.jpg`, `.webp`, `.gif` screenshots to `/api/extract-image` with sequential progress and automatic overlap-line stitching (`--- [Screenshot N] ---`).
+  - **Multi-Page RFP PDF**: parses multi-page `.pdf` briefs locally in the browser (zero upload, zero API key) with page anchors (`--- [Page N] ---`) and scanned-PDF detection.
+  - **Chat Export / Document**: unpacks RFP `.pdf`, WhatsApp `.zip`, `.txt`, `.md`, `.eml`, and `.json` threads locally with sender or page filtering.
+- **Interactive Client Sign-Off Proof Links**: Recipients open a `#brief=...` link with zero login, confirm open `To be confirmed` items inline, and generate a tamper-checked confirmation link (`SIG-...` digest verified on reload).
+- **Hinglish & Code-Mixed Offline Lexical Pack**: Stage 1 scanner, contradiction engine, plain-English translator, and browser extension detect Indian freelance Hinglish phrasing (`kal tak`, `parso`, `50 hazaar`, `lagbhag`, `swiggy jaisa`, `aap dekh lo`, `wagera`, `thoda sasta`, `upi payment`, `gst billing`, `whatsapp bot`) offline before any AI call.
+- **Native PM Connectors & Actionable Exports**: One-click **WhatsApp**, **Email** (with custom signature), **Markdown**, **Linear / Notion / Jira** formatted specs, direct stateless API push (`/api/pm-push` with strict host allowlists), **Print / Save PDF**, and outbound Slack/Discord/custom webhooks.
 - **Mobile-First & PWA**: Full-viewport responsive workspace across desktop and mobile, Light/Dark/System themes, and installable PWA manifest.
 
 ---
@@ -191,7 +194,7 @@ Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **
 | **Typography** | `Instrument Serif` (hero display), `Plus Jakarta Sans` (UI & headings), `JetBrains Mono` (offsets, receipts, scores) |
 | **Validation & AI** | Zod v4 (`z.toJSONSchema()`), **Adaption AI** (`qwen4-35b-a3b`, `gemma-4-31b-it`, stateless `stack:<slug>` Inference Stacks), `@google/genai` v3 Interactions API (`gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`), Groq (`openai/gpt-oss-120b` strict JSON, `qwen/qwen3.8-27b`, `whisper-large-v3-turbo`), OpenRouter, OpenAI |
 | **Rate Limiting & Archives** | Upstash Redis (`@upstash/ratelimit`, `@upstash/redis`) with bounded in-memory fallback, `jszip` |
-| **Testing & Quality** | Vitest 5 (`113/113` tests across 14 suites), ESLint 9, `tsc --noEmit` |
+| **Testing & Quality** | Vitest 5 (`173/173` tests across 17 suites, including a 52-case adversarial QA benchmark), ESLint 9, `tsc --noEmit` |
 | **SEO / GEO / AEO** | Canonical domain `https://briefready.zekoylabs.cv`, `public/llms.txt`, AI-crawler-aware `robots.ts`, `sitemap.xml`, `@graph` JSON-LD (`Organization`, `WebSite`, `SoftwareApplication`, `HowTo`, `FAQPage`), OpenGraph `og-image.jpg` |
 
 ---
@@ -226,7 +229,7 @@ BriefReady/
 │   └── sw.js                    # PWA service worker
 ├── src/
 │   ├── app/
-│   │   ├── api/                 # analyze, extract-image, transcribe, test-key, webhook
+│   │   ├── api/                 # analyze, extract-image, transcribe, test-key, webhook, pm-push
 │   │   ├── workspace/           # Split-pane client brief workspace
 │   │   ├── privacy/ terms/ cookies/ disclaimer/
 │   │   ├── layout.tsx page.tsx robots.ts sitemap.ts manifest.ts
@@ -242,21 +245,90 @@ BriefReady/
 │   │   ├── scope-drift.ts       # Baseline comparator & Change Order generator
 │   │   ├── share-link.ts        # Zero-server #brief= and #import= URL encoding
 │   │   ├── estimator.ts         # Commercial verdict & contingency buffer calculator
-│   │   ├── chat-import.ts       # Local .zip/.txt/.eml/.json thread parser
-│   │   ├── exporters.ts         # WhatsApp, Email, Markdown, Jira formatters
+│   │   ├── chat-import.ts       # Local .pdf/.zip/.txt/.eml/.json parser & screenshot stitcher
+│   │   ├── pdf-import.ts        # Local multi-page RFP PDF text extractor (FlateDecode + uncompressed)
+│   │   ├── exporters.ts         # WhatsApp, Email, Markdown, Linear, Notion, Jira formatters
 │   │   ├── schemas.ts           # Zod v4 schemas + native JSON Schema export
 │   │   ├── preferences.ts       # LocalStorage preference helpers
 │   │   ├── samples.ts           # Built-in sample client briefs
 │   │   └── app-url.ts           # Canonical production URL resolver
 │   ├── server/                  # Provider adapters (Gemini, Adaption AI, Groq, OpenRouter, OpenAI), rate-limit
 │   └── proxy.ts                 # Next.js 16 per-request CSP nonce proxy
-└── tests/                       # 14 Vitest suites (113 tests)
+└── tests/                       # 17 Vitest suites (173 tests, including 52-case adversarial benchmark)
 ```
+
+---
+
+## Quick Start (Clone & Run Locally)
+
+BriefReady runs out of the box with **zero API keys required** (the Offline Deterministic Scanner, PII scrubber, Hinglish lexical engine, multi-page PDF extractor, Scope Drift comparator, and Client Sign-Off Proof Links all run locally in the browser). Add optional provider keys to enable AI Deep Audit, screenshot OCR, and Whisper voice note transcription.
+
+### Prerequisites
+- Node.js 20+ and npm 10+
+
+### 1. Clone and Install
+```bash
+git clone https://github.com/John-Varghese-EH/BriefReady.git
+cd BriefReady
+npm install
+```
+
+### 2. Optional Environment Configuration
+Create a `.env.local` file in the repository root only if you want server-side default AI keys (users can also enter keys per-session inside **Settings -> AI & BYOK Keys**):
+
+```bash
+# Optional: enables default AI Deep Audit & Screenshot OCR
+GEMINI_API_KEY=your_gemini_key
+
+# Optional: enables Whisper voice-note transcription (/api/transcribe) & Groq Strict JSON
+GROQ_API_KEY=your_groq_key
+
+# Optional: enables Adaption AI fallback provider
+ADAPTION_API_KEY=your_adaption_key
+
+# Optional: distributed Redis rate limiting (falls back to bounded in-memory limiter if omitted)
+UPSTASH_REDIS_REST_URL=
+UPSTASH_REDIS_REST_TOKEN=
+```
+
+### 3. Run Locally
+```bash
+npm run dev
+```
+Open `http://localhost:3000` (landing page) or `http://localhost:3000/workspace` (split-pane Workspace).
+
+### 4. Run Tests, Adversarial Benchmark, Typecheck, and Build
+```bash
+# Run all 173 unit, security, extension, and regression tests (17 suites)
+npm test
+
+# Run the 52-case Adversarial & Hinglish QA Benchmark
+npm run benchmark
+
+# Strict TypeScript verification & ESLint
+npm run typecheck
+npm run lint
+
+# Rebuild deterministic Chromium & Firefox extension archives
+node scripts/pack-extension.mjs
+
+# Production build
+npm run build
+```
+
+---
+
+## Product Roadmap
+
+1. **Chrome Web Store Listing (In Review):** Edge, Firefox, and Opera stores are live; deterministic Manifest V3 Chromium package is ready for Chrome Web Store release.
+2. **Agency Playbooks & Custom Pillar Templates:** Reusable studio scope templates for web, mobile, branding, and retainer contracts with custom readiness weights.
+3. **Bi-Directional PM Sync:** Pull status updates and milestone comments back from Linear, Notion, and Jira into the live BriefReady Scope Drift baseline.
+4. **Encrypted Optional Team Vault:** Opt-in end-to-end encrypted workspace sync for multi-seat freelance studios while preserving zero-retention defaults for solo users.
 
 ---
 
 <p align="center">
   <sub>
-    <code>project-brief</code> · <code>scope-creep</code> · <code>evidence-first</code> · <code>deterministic-scanner</code> · <code>pii-masking</code> · <code>zero-retention</code> · <code>adaption-ai</code> · <code>byok</code> · <code>nextjs-16</code> · <code>zod-v4</code> · <code>chrome-extension</code> · <code>manifest-v3</code> · <code>pwa</code> · <code>freelance-tools</code> · <code>agency-workflow</code>
+    <code>project-brief</code> · <code>scope-creep</code> · <code>evidence-first</code> · <code>deterministic-scanner</code> · <code>hinglish</code> · <code>pii-masking</code> · <code>zero-retention</code> · <code>adaption-ai</code> · <code>byok</code> · <code>nextjs-16</code> · <code>zod-v4</code> · <code>chrome-extension</code> · <code>manifest-v3</code> · <code>pwa</code> · <code>freelance-tools</code> · <code>agency-workflow</code>
   </sub>
 </p>

@@ -279,3 +279,71 @@ export function formatJiraTasks(brief: CompiledBrief): string {
 
   return lines.join("\n");
 }
+
+export function formatLinearMarkdown(brief: CompiledBrief): string {
+  const checklist = brief.checklist ?? buildDeliverablesChecklist(brief.items);
+  const lines: string[] = [
+    `## Scope Spec: ${singleLine(brief.projectTitle)}`,
+    "",
+    `- **Readiness Score:** ${brief.readinessScore}%`,
+    `- **Audit Engine:** ${singleLine(brief.providerLabel)}`,
+  ];
+  if (brief.clientSignOff) {
+    lines.push(
+      `- **Client Sign-Off:** Verified by ${singleLine(brief.clientSignOff.signerName)} (${brief.clientSignOff.digest.slice(0, 8)})`
+    );
+  }
+  lines.push("", "### Acceptance Checklist", "");
+  for (const chk of checklist) {
+    const box = chk.status === "done" ? "x" : " ";
+    const badge =
+      chk.status === "blocked" ? " `[BLOCKED]`" : chk.status === "done" ? " `[DONE]`" : "";
+    lines.push(`- [${box}] **[${safePillarLabel(chk.pillar)}]** ${singleLine(chk.title)}${badge}`);
+  }
+  if (brief.contradictions.length > 0) {
+    lines.push("", "### Scope Traps & Contradictions", "");
+    for (const c of brief.contradictions) {
+      lines.push(`- **${singleLine(c.title)}**: ${singleLine(c.description)}`);
+    }
+  }
+  if (brief.questions.length > 0) {
+    lines.push("", "### Open Discovery Questions", "");
+    for (const q of brief.questions) {
+      lines.push(`- [ ] \`${q.priority}\` ${singleLine(q.question)}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+export function formatNotionMarkdown(brief: CompiledBrief): string {
+  const checklist = brief.checklist ?? buildDeliverablesChecklist(brief.items);
+  const lines: string[] = [
+    `# ${singleLine(brief.projectTitle)}`,
+    "",
+    `| Field | Value |`,
+    `| --- | --- |`,
+    `| Readiness Score | ${brief.readinessScore}% |`,
+    `| Engine | ${singleLine(brief.providerLabel)} |`,
+    `| Open Questions | ${brief.questions.length} |`,
+  ];
+  if (brief.clientSignOff) {
+    lines.push(
+      `| Client Sign-Off | ${singleLine(brief.clientSignOff.signerName)} (Verified ${brief.clientSignOff.digest.slice(0, 8)}) |`
+    );
+  }
+  lines.push("", "## Verified Scope Pillars", "");
+  for (const item of brief.items) {
+    lines.push(
+      `- **${safePillarLabel(item.pillar)} (${statusTag(item.status)}):** ${singleLine(item.claim)}`
+    );
+    if (item.verbatimQuote) {
+      lines.push(`  - Source receipt: ${formatMarkdownInlineCode(item.verbatimQuote)}`);
+    }
+  }
+  lines.push("", "## Deliverables", "");
+  for (const chk of checklist) {
+    const box = chk.status === "done" ? "x" : " ";
+    lines.push(`- [${box}] ${singleLine(chk.title)}`);
+  }
+  return lines.join("\n");
+}

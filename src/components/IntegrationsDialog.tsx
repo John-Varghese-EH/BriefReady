@@ -2,7 +2,10 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import {
+  Check,
+  Copy,
   ExternalLink,
+  KanbanSquare,
   Mail,
   MessageSquare,
   Send,
@@ -12,11 +15,14 @@ import {
 import { useState } from "react";
 import {
   formatEmailQuestions,
+  formatJiraTasks,
+  formatLinearMarkdown,
   formatMarkdownBrief,
+  formatNotionMarkdown,
   formatWhatsAppQuestions,
 } from "@/domain/exporters";
 import type { AppPreferences } from "@/domain/preferences";
-import type { CompiledBrief } from "@/domain/verifier";
+import { buildDeliverablesChecklist, type CompiledBrief } from "@/domain/verifier";
 
 interface IntegrationsDialogProps {
   open: boolean;
@@ -46,6 +52,125 @@ export function IntegrationsDialog({
     ok: boolean;
     message: string;
   } | null>(null);
+
+  const [pmProvider, setPmProvider] = useState<"linear" | "notion" | "jira">(
+    "linear"
+  );
+  const [pmCopied, setPmCopied] = useState(false);
+  const [pmApiKey, setPmApiKey] = useState("");
+  const [pmTargetId, setPmTargetId] = useState("");
+  const [jiraDomain, setJiraDomain] = useState("");
+  const [jiraEmail, setJiraEmail] = useState("");
+  const [pmSending, setPmSending] = useState(false);
+  const [pmStatus, setPmStatus] = useState<{
+    ok: boolean;
+    message: string;
+    url?: string;
+  } | null>(null);
+
+  const copyPmFormatted = async () => {
+    if (!brief) return;
+    const text =
+      pmProvider === "linear"
+        ? formatLinearMarkdown(brief)
+        : pmProvider === "notion"
+          ? formatNotionMarkdown(brief)
+          : formatJiraTasks(brief);
+    try {
+      await navigator.clipboard.writeText(text);
+      setPmCopied(true);
+      window.setTimeout(() => setPmCopied(false), 1800);
+    } catch {
+      setPmStatus({
+        ok: false,
+        message: "Clipboard unavailable in this browser context.",
+      });
+    }
+  };
+
+  const pushToPm = async () => {
+    if (!brief || pmSending) return;
+    setPmSending(true);
+    setPmStatus(null);
+    try {
+      const checklist = brief.checklist ?? buildDeliverablesChecklist(brief.items);
+      const markdownBody =
+        pmProvider === "linear"
+          ? formatLinearMarkdown(brief)
+          : pmProvider === "notion"
+            ? formatNotionMarkdown(brief)
+            : formatJiraTasks(brief);
+
+      const payload =
+        pmProvider === "linear"
+          ? {
+              provider: "linear" as const,
+              apiKey: pmApiKey.trim(),
+              teamId: pmTargetId.trim(),
+              projectTitle: brief.projectTitle.slice(0, 200),
+              summary: brief.summary.slice(0, 1500),
+              readinessScore: brief.readinessScore,
+              markdownBody,
+              checklistTitles: checklist.map((c) => c.title.slice(0, 300)),
+            }
+          : pmProvider === "notion"
+            ? {
+                provider: "notion" as const,
+                apiKey: pmApiKey.trim(),
+                parentPageId: pmTargetId.trim(),
+                projectTitle: brief.projectTitle.slice(0, 200),
+                summary: brief.summary.slice(0, 1500),
+                readinessScore: brief.readinessScore,
+                markdownBody,
+                checklistTitles: checklist.map((c) => c.title.slice(0, 300)),
+              }
+            : {
+                provider: "jira" as const,
+                siteDomain: jiraDomain.trim(),
+                email: jiraEmail.trim(),
+                apiToken: pmApiKey.trim(),
+                projectKey: pmTargetId.trim().toUpperCase(),
+                projectTitle: brief.projectTitle.slice(0, 200),
+                summary: brief.summary.slice(0, 1500),
+                readinessScore: brief.readinessScore,
+                markdownBody,
+                checklistTitles: checklist.map((c) => c.title.slice(0, 300)),
+              };
+
+      const res = await fetch("/api/pm-push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        url?: string;
+        identifier?: string;
+        key?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setPmStatus({
+          ok: false,
+          message: data.error || `Failed to push to ${pmProvider.toUpperCase()}.`,
+        });
+      } else {
+        const refLabel = data.identifier || data.key || "Created";
+        setPmStatus({
+          ok: true,
+          message: `Pushed to ${pmProvider.toUpperCase()} (${refLabel}).`,
+          url: data.url,
+        });
+      }
+    } catch {
+      setPmStatus({
+        ok: false,
+        message: "Network error pushing to PM connector.",
+      });
+    } finally {
+      setPmSending(false);
+    }
+  };
 
   const activeSavedWebhook =
     webhookProvider === "slack"
@@ -146,7 +271,10 @@ export function IntegrationsDialog({
     <Dialog.Root
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) setWebhookStatus(null);
+        if (!nextOpen) {
+          setWebhookStatus(null);
+          setPmStatus(null);
+        }
         onOpenChange(nextOpen);
       }}
     >
@@ -297,6 +425,147 @@ export function IntegrationsDialog({
                     {webhookStatus.message}
                   </p>
                 )}
+              </div>
+
+              {/* Native PM Connectors (Linear / Notion / Jira) */}
+              <div className="rounded-xl border border-hairline bg-subtle/50 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <KanbanSquare className="h-4 w-4" strokeWidth={1.5} />
+                    <span>PM Connectors (Linear, Notion, Jira)</span>
+                  </span>
+                  <div className="flex gap-1">
+                    {(["linear", "notion", "jira"] as const).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => {
+                          setPmStatus(null);
+                          setPmProvider(p);
+                        }}
+                        className={`tactile-btn rounded-md border px-2 py-0.5 text-[11px] font-medium uppercase ${
+                          pmProvider === p
+                            ? "border-accent bg-accent text-accent-ink"
+                            : "border-hairline bg-surface text-ink-secondary"
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="mt-1 text-[11px] text-ink-secondary">
+                  Copy a ready-to-paste {pmProvider.toUpperCase()} spec instantly, or push directly via stateless API (credentials are never stored).
+                </p>
+
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyPmFormatted()}
+                    className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:border-ink-muted"
+                  >
+                    {pmCopied ? (
+                      <Check className="h-3.5 w-3.5 text-[#10B981]" strokeWidth={1.75} />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    )}
+                    <span>
+                      {pmCopied
+                        ? `Copied ${pmProvider.toUpperCase()} Spec`
+                        : `Copy ${pmProvider.toUpperCase()} Spec`}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="mt-3 space-y-2 border-t border-hairline/80 pt-3">
+                  {pmProvider === "jira" && (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        value={jiraDomain}
+                        onChange={(e) => setJiraDomain(e.target.value)}
+                        placeholder="team.atlassian.net"
+                        className="rounded-lg border border-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+                      />
+                      <input
+                        type="email"
+                        value={jiraEmail}
+                        onChange={(e) => setJiraEmail(e.target.value)}
+                        placeholder="Atlassian account email"
+                        className="rounded-lg border border-strong bg-surface px-2.5 py-1.5 text-xs text-ink"
+                      />
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="password"
+                      value={pmApiKey}
+                      onChange={(e) => setPmApiKey(e.target.value)}
+                      placeholder={
+                        pmProvider === "linear"
+                          ? "Linear API Key (lin_api_...)"
+                          : pmProvider === "notion"
+                            ? "Notion Integration Token (ntn_...)"
+                            : "Jira API Token"
+                      }
+                      className="rounded-lg border border-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+                    />
+                    <input
+                      type="text"
+                      value={pmTargetId}
+                      onChange={(e) => setPmTargetId(e.target.value)}
+                      placeholder={
+                        pmProvider === "linear"
+                          ? "Linear Team ID"
+                          : pmProvider === "notion"
+                            ? "Notion Parent Page ID"
+                            : "Jira Project Key (e.g. WEB)"
+                      }
+                      className="rounded-lg border border-strong bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-ink-muted">
+                      Direct push uses official HTTPS API endpoints with strict host validation.
+                    </span>
+                    <button
+                      type="button"
+                      disabled={
+                        pmSending ||
+                        !pmApiKey.trim() ||
+                        !pmTargetId.trim() ||
+                        (pmProvider === "jira" &&
+                          (!jiraDomain.trim() || !jiraEmail.trim()))
+                      }
+                      onClick={() => void pushToPm()}
+                      className="tactile-btn inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-ink hover:opacity-90 disabled:opacity-45"
+                    >
+                      <Send className="h-3 w-3" strokeWidth={1.5} />
+                      <span>{pmSending ? "Pushing..." : `Push to ${pmProvider.toUpperCase()}`}</span>
+                    </button>
+                  </div>
+                  {pmStatus && (
+                    <p
+                      className={`text-xs ${
+                        pmStatus.ok
+                          ? "text-[var(--ev-confirmed-ink)]"
+                          : "text-[var(--ev-missing-ink)]"
+                      }`}
+                    >
+                      {pmStatus.message}{" "}
+                      {pmStatus.url && (
+                        <a
+                          href={pmStatus.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline"
+                        >
+                          Open
+                        </a>
+                      )}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           )}

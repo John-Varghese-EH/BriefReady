@@ -86,7 +86,7 @@ export function ChatImportDialog({
                 <span className="truncate">Import Exported Chat</span>
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-xs text-ink-secondary">
-                Unpacked locally in your browser (.zip, .txt, .eml, .json). Filter participants before auditing.
+                Unpacked locally in your browser (.pdf, .zip, .txt, .eml, .json). Filter senders or PDF pages before auditing.
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -112,16 +112,17 @@ export function ChatImportDialog({
             >
               <FileUp className="h-6 w-6 text-ink-secondary" strokeWidth={1.5} />
               <p className="mt-2 text-xs font-medium text-ink">
-                Drop a WhatsApp <code className="font-mono">.zip</code> or{" "}
+                Drop an RFP <code className="font-mono">.pdf</code>, WhatsApp{" "}
+                <code className="font-mono">.zip</code>, or{" "}
                 <code className="font-mono">.txt</code> export here
               </p>
               <p className="mt-1 text-[11px] text-ink-muted">
-                Supports WhatsApp iOS &amp; Android exports, .eml emails, and JSON transcripts
+                Supports multi-page RFP PDFs, WhatsApp iOS &amp; Android exports, .eml emails, and JSON transcripts
               </p>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".zip,.txt,.eml,.json"
+                accept=".pdf,.zip,.txt,.eml,.json"
                 className="hidden"
                 onChange={(e) => {
                   const picked = e.target.files?.[0];

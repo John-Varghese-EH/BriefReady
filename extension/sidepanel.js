@@ -42,6 +42,27 @@ const VAGUE_RULES = [
   { term: "by friday", reason: "Compressed deadline without dependency confirmation.", high: true },
   { term: "you handle", reason: "Unowned content/copy responsibility.", high: false },
   { term: "etc", reason: "Open-ended scope list.", high: false },
+  { term: "kal tak", reason: "Compressed Hinglish relative deadline without calendar date.", high: true },
+  { term: "parso", reason: "Relative Hinglish timeline without milestone sign-off.", high: true },
+  { term: "fatafat", reason: "Urgent Hinglish request without confirmed schedule.", high: true },
+  { term: "turant", reason: "Immediate Hinglish timeline without scope lock.", high: true },
+  { term: "same to same", reason: "Product comparison without exact Phase 1 screen list.", high: false },
+  { term: "swiggy jaisa", reason: "Marketplace analogy hiding multi-role architecture.", high: true },
+  { term: "zomato jaisa", reason: "Marketplace analogy hiding real-time logistics scope.", high: true },
+  { term: "amazon jaisa", reason: "Enterprise e-commerce comparison without MVP boundaries.", high: true },
+  { term: "ekdum simple", reason: "Hinglish minimizing phrase concealing unpriced complexity.", high: false },
+  { term: "bas chota sa", reason: "Hinglish minimizing phrase concealing extra screens.", high: false },
+  { term: "wagera", reason: "Open-ended Hinglish scope list.", high: false },
+  { term: "aap dekh lo", reason: "Unowned copy, asset, or product decision.", high: false },
+  { term: "baad mein dekhenge", reason: "Deferred decision that can stall delivery.", high: false },
+  { term: "thoda sasta", reason: "Commercial pricing pressure before scope lock.", high: false },
+  { term: "kam budget", reason: "Tight budget risk relative to requested scope.", high: true },
+  { term: "baad mein pay", reason: "Deferred payment risk without milestone guarantee.", high: true },
+  { term: "pehle demo bana do", reason: "Unpaid pre-work risk before contract commitment.", high: true },
+  { term: "upi payment", reason: "Requires Indian payment gateway credentials and compliance.", high: true },
+  { term: "gst billing", reason: "Requires GST tax rules, HSN codes, and PDF invoice logic.", high: true },
+  { term: "whatsapp bot", reason: "Requires Meta Business API approval and webhook infra.", high: true },
+  { term: "vendor panel", reason: "Requires multi-role auth and vendor portal views.", high: true },
 ];
 
 const FEATURE_DRIFT_TERMS = [
@@ -138,10 +159,10 @@ const CALENDAR_DATE_RE = new RegExp(
   "gi"
 );
 
-const BUDGET_UNIT = "(?:k|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)\\b";
+const BUDGET_UNIT = "(?:k|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|hazaar|hazar|million|m)\\b";
 const BUDGET_CUR_PREFIX = "(?:₹|\\$|€|£|\\b(?:rs\\.?|inr|usd|eur|gbp)\\b)";
 const BUDGET_CUR_SUFFIX =
-  "(?:\\b(?:rupees|rupee|rs\\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp)\\b|\\/-)";
+  "(?:\\b(?:rupees|rupee|rupaye|rupay|rs\\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp)\\b|\\/-)";
 const RATE_SUFFIX =
   "(?:\\s?(?:\\/\\s*(?:hr|hour|day|mo|month|wk|week|project)|per\\s+(?:hour|day|month|week))\\b)?";
 
@@ -151,12 +172,12 @@ const BUDGET_RANGE_RE = new RegExp(
 );
 
 const BUDGET_SINGLE_RE = new RegExp(
-  `(?:${BUDGET_CUR_PREFIX}\\s?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?${RATE_SUFFIX}|(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?\\s*${BUDGET_CUR_SUFFIX}${RATE_SUFFIX}|(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million)\\b${RATE_SUFFIX})`,
+  `(?:${BUDGET_CUR_PREFIX}\\s?\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?${RATE_SUFFIX}|(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?\\s*${BUDGET_CUR_SUFFIX}${RATE_SUFFIX}|(?<![\\d,])\\d+(?:,\\d{2,3})*(?:\\.\\d+)?\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand|hazaar|hazar|million)\\b${RATE_SUFFIX})`,
   "gi"
 );
 
 const BUDGET_CONTEXT_BARE_RE = new RegExp(
-  `\\b(?:budget|price|cost|spend|cap|quote|estimate|fee|fees|retainer|pricing)(?:\\s+(?:is|around|roughly|approx(?:imately)?|of|under|max|up\\s+to|to)){0,2}\\s*[:=]?\\s*(\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?${RATE_SUFFIX})`,
+  `\\b(?:budget|price|cost|spend|cap|quote|estimate|fee|fees|retainer|pricing)(?:\\s+(?:is|hai|around|roughly|lagbhag|karib|kareeb|aas\\s+paas|motamoti|approx(?:imately)?|of|under|max|up\\s+to|to)){0,2}\\s*[:=]?\\s*(\\d+(?:,\\d{2,3})*(?:\\.\\d+)?(?:\\s?${BUDGET_UNIT})?${RATE_SUFFIX})`,
   "gi"
 );
 

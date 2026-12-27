@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "benchmark": "vitest run tests/adversarial-benchmark.test.ts",
     "version:set": "node scripts/set-version.mjs"
   },
   "dependencies": {

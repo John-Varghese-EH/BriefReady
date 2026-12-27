@@ -60,6 +60,18 @@ const LEXICAL_RULES: LexicalRule[] = [
       "eye catching",
       "nice",
       "pop",
+      "mast",
+      "badiya",
+      "badhiya",
+      "jhakas",
+      "shandar",
+      "ekdum modern",
+      "ekdum clean",
+      "acchi si",
+      "accha sa",
+      "premium sa",
+      "classy sa",
+      "hatke",
     ],
     riskReason:
       "Subjective visual adjective without reference links, brand guidelines, or measurable criteria.",
@@ -83,6 +95,24 @@ const LEXICAL_RULES: LexicalRule[] = [
       "eod",
       "end of day",
       "right away",
+      "kal tak",
+      "kal shaam",
+      "parso",
+      "parso tak",
+      "aaj hi",
+      "aaj raat",
+      "jaldi",
+      "jaldi chahiye",
+      "jaldi se",
+      "fatafat",
+      "turant",
+      "is hafte",
+      "agle hafte",
+      "agle mahine",
+      "ek do din mein",
+      "do din mein",
+      "teen din mein",
+      "abhi chahiye",
     ],
     riskReason:
       "Relative or compressed timeline without a confirmed calendar date, milestone plan, or dependency sign-off.",
@@ -113,6 +143,26 @@ const LEXICAL_RULES: LexicalRule[] = [
       "and things",
       "standard",
       "regular",
+      "bas chota sa",
+      "chota sa",
+      "chhota sa",
+      "thoda bahut",
+      "wagera",
+      "wagerah",
+      "vagera",
+      "baki sab",
+      "baaki sab",
+      "ekdum simple",
+      "bilkul simple",
+      "zyada kuch nahi",
+      "jyada kuch nahi",
+      "lagbhag",
+      "karib",
+      "kareeb",
+      "aas paas",
+      "motamoti",
+      "mota moti",
+      "normal sa",
     ],
     riskReason:
       "Open-ended or minimizing phrasing that often conceals unpriced pages, states, or edge cases.",
@@ -133,6 +183,17 @@ const LEXICAL_RULES: LexicalRule[] = [
       "inspired by",
       "uber for",
       "airbnb for",
+      "same to same",
+      "bilkul waisa",
+      "uske jaisa",
+      "swiggy jaisa",
+      "zomato jaisa",
+      "amazon jaisa",
+      "uber jaisa",
+      "flipkart jaisa",
+      "blinkit jaisa",
+      "olx jaisa",
+      "instagram jaisa",
     ],
     riskReason:
       "Product comparison without specifying which exact flows, roles, or features are actually in scope.",
@@ -186,6 +247,20 @@ const LEXICAL_RULES: LexicalRule[] = [
       "file upload",
       "search and filter",
       "filters",
+      "whatsapp bot",
+      "upi payment",
+      "upi integration",
+      "gst billing",
+      "gst invoice",
+      "delivery tracking",
+      "live tracking",
+      "vendor panel",
+      "seller dashboard",
+      "otp login",
+      "kyc",
+      "kyc verification",
+      "sms alerts",
+      "whatsapp alerts",
     ],
     riskReason:
       "High-effort technical capability mentioned casually without specifying providers, roles, or acceptance scope.",
@@ -211,6 +286,19 @@ const LEXICAL_RULES: LexicalRule[] = [
       "later",
       "tbd",
       "tba",
+      "aap dekh lo",
+      "aap dekh lena",
+      "tum dekh lo",
+      "aap sambhal lo",
+      "aap handle kar lo",
+      "baad mein dekhenge",
+      "baad me dekhenge",
+      "baad mein bhejunga",
+      "baad me bhejunga",
+      "dekh lenge",
+      "soch ke bataunga",
+      "pata nahi",
+      "khud dekh lo",
     ],
     riskReason:
       "Ambiguous ownership for copy, assets, hosting, or decisions that can stall delivery.",
@@ -240,6 +328,20 @@ const LEXICAL_RULES: LexicalRule[] = [
       "no budget right now",
       "unlimited revisions",
       "make changes until",
+      "thoda sasta",
+      "sasta kar do",
+      "kam kar do",
+      "discount de do",
+      "baad mein pay",
+      "baad me pay",
+      "launch ke baad payment",
+      "kam budget",
+      "budget tight hai",
+      "free sample",
+      "pehle demo bana do",
+      "aage aur kaam dunga",
+      "unlimited changes",
+      "paisa baad mein",
     ],
     riskReason:
       "Payment, revision, or commercial terms that shift delivery risk onto the freelancer without guaranteed compensation.",
@@ -258,7 +360,7 @@ export function buildStage1AnchorSummary(text: string): string {
 
   const budgetMatches = Array.from(
     text.matchAll(
-      /(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)?\s*\d[\d,]*(?:\.\d+)?\s*(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)?(?:\s*(?:-|to)\s*(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)?\s*\d[\d,]*(?:\.\d+)?\s*(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)?)?/gi
+      /(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)?\s*\d[\d,]*(?:\.\d+)?\s*(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|hazaar|hazar|million|m)?(?:\s*(?:rupees|rupee|rupaye|rupay|rs\.?|inr))?(?:\s*(?:-|to)\s*(?:₹|\$|€|£|rs\.?|inr|usd|eur|gbp)?\s*\d[\d,]*(?:\.\d+)?\s*(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|hazaar|hazar|million|m)?(?:\s*(?:rupees|rupee|rupaye|rupay|rs\.?|inr))?)?/gi
     )
   )
     .map((m) => m[0].trim())
@@ -286,7 +388,7 @@ export function buildStage1AnchorSummary(text: string): string {
     new Set(
       Array.from(
         text.matchAll(
-          /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp)\b/gi
+          /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp|amplitude|mixpanel|sentry|posthog|clerk|auth0|resend|sendgrid|algolia|intercom|zendesk|linear|jira|notion|github|aws|cloudflare|phonepe|paytm|cashfree|shiprocket|upi)\b/gi
         )
       ).map((m) => m[0].trim())
     )
@@ -403,6 +505,19 @@ export function scanAmbiguities(
       category: "urgency",
       riskReason:
         "Relative weekday deadline without a confirmed calendar date and dependency sign-off.",
+    },
+    {
+      pattern:
+        /\b\d+\s+(?:din|dino|ghante|ghanto|hafte|hafto)\s+(?:mein|me|ke\s+andar|tak)\b/gi,
+      category: "urgency",
+      riskReason:
+        "Relative Hinglish duration without a fixed calendar launch date or asset handover milestone.",
+    },
+    {
+      pattern: /\b(?:kal|parso)\s+(?:subah|shaam|raat|tak)\b/gi,
+      category: "urgency",
+      riskReason:
+        "Compressed Hinglish relative deadline without a confirmed calendar date or revision window.",
     },
   ];
 

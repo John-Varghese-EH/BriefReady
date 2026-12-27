@@ -94,9 +94,39 @@ const PHRASE_TRANSLATIONS: Array<{ match: RegExp; meaning: string }> = [
       "High-level product analogy; confirm which exact screens are actually in Phase 1.",
   },
   {
-    match: /\b(?:asap|urgent|urgently|next\s+\d+\s+days?|within\s+\d+\s+days?|in\s+under\s+\d+\s+days?|by\s+(?:friday|tomorrow|monday)|next\s+(?:week|month))\b/i,
+    match: /\b(?:asap|urgent|urgently|next\s+\d+\s+days?|within\s+\d+\s+days?|in\s+under\s+\d+\s+days?|by\s+(?:friday|tomorrow|monday)|next\s+(?:week|month)|kal\s+tak|kal\s+shaam|parso|parso\s+tak|aaj\s+hi|aaj\s+raat|fatafat|turant|jaldi(?:\s+chahiye|\s+se)?|is\s+hafte|agle\s+hafte|agle\s+mahine|\d+\s+(?:din|ghante|hafte)\s+(?:mein|me|tak))\b/i,
     meaning:
       "Tight or relative time target with no fixed calendar date or asset-delivery dependency.",
+  },
+  {
+    match: /\b(?:same\s+to\s+same|bilkul\s+waisa|uske\s+jaisa|(?:swiggy|zomato|amazon|uber|flipkart|blinkit|olx|instagram)\s+jaisa)\b/i,
+    meaning:
+      "Informal reference comparison to a large product; confirm the exact MVP screens in Phase 1.",
+  },
+  {
+    match: /\b(?:aap\s+dekh\s+lo|aap\s+dekh\s+lena|tum\s+dekh\s+lo|aap\s+sambhal\s+lo|aap\s+handle\s+kar\s+lo|khud\s+dekh\s+lo|baad\s+mein?\s+dekhenge|dekh\s+lenge|soch\s+ke\s+bataunga)\b/i,
+    meaning:
+      "Responsibility for content, decisions, or assets is left unassigned and can block launch.",
+  },
+  {
+    match: /\b(?:wagera|wagerah|vagera|thoda\s+bahut|baki\s+sab|baaki\s+sab|bas\s+chota\s+sa|chh?ota\s+sa|ekdum\s+simple|bilkul\s+simple|zyada\s+kuch\s+nahi|lagbhag|kareeb|karib|aas\s+paas|motamoti|mota\s+moti)\b/i,
+    meaning:
+      "Open-ended Hinglish scope phrasing; lock exact deliverables and page counts before quoting.",
+  },
+  {
+    match: /\b(?:thoda\s+sasta|sasta\s+kar\s+do|kam\s+kar\s+do|discount\s+de\s+do|kam\s+budget|budget\s+tight\s+hai|baad\s+mein?\s+pay|launch\s+ke\s+baad\s+payment|free\s+sample|pehle\s+demo\s+bana\s+do|aage\s+aur\s+kaam\s+dunga|unlimited\s+changes|paisa\s+baad\s+mein)\b/i,
+    meaning:
+      "Commercial risk around pricing, unpaid pre-work, or deferred payment; lock milestone payment terms upfront.",
+  },
+  {
+    match: /\b(?:upi\s+payment|upi\s+integration|gst\s+billing|gst\s+invoice|whatsapp\s+bot|whatsapp\s+alerts|delivery\s+tracking|live\s+tracking|vendor\s+panel|seller\s+dashboard|otp\s+login|kyc(?:\s+verification)?)\b/i,
+    meaning:
+      "Requires third-party Indian APIs, compliance/KYC flows, or multi-role backend panels that add real engineering time.",
+  },
+  {
+    match: /\b(?:mast|badiya|badhiya|jhakas|shandar|ekdum\s+modern|ekdum\s+clean|acchi\s+si|accha\s+sa|premium\s+sa|classy\s+sa|hatke)\b/i,
+    meaning:
+      "Subjective Hinglish look-and-feel request; collect 2 to 3 visual reference links before designing.",
   },
 ];
 
