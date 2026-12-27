@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   Edit2,
+  FileCheck2,
   GitCompareArrows,
   Keyboard,
   Link2,
@@ -24,6 +25,7 @@ import {
   Settings,
   Share2,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Trash2,
   X,
@@ -88,6 +90,7 @@ import {
   parseImportHash,
   parseShareHash,
   stripImportHashFromHistory,
+  verifyClientSignOff,
 } from "@/domain/share-link";
 import { SAMPLE_BRIEFS } from "@/domain/samples";
 import { scanAmbiguities } from "@/domain/scanner";
@@ -107,6 +110,7 @@ import {
 } from "@/domain/verifier";
 import { BrandMark } from "./BrandMark";
 import { ChatImportDialog } from "./ChatImportDialog";
+import { ClientSignOffDialog } from "./ClientSignOffDialog";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { EvidenceBadge } from "./EvidenceBadge";
 import { IntegrationsDialog } from "./IntegrationsDialog";
@@ -425,6 +429,8 @@ export function WorkspaceClient() {
   const [importOpen, setImportOpen] = useState(false);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [scopeDriftOpen, setScopeDriftOpen] = useState(false);
+  const [clientSignOffOpen, setClientSignOffOpen] = useState(false);
+  const [isSharedProofLink, setIsSharedProofLink] = useState(false);
   const [rerunOpen, setRerunOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
@@ -539,6 +545,7 @@ export function WorkspaceClient() {
           setAuditLifecycle("deterministic_ready");
           setAiNotice(null);
           setIsAnalyzing(false);
+          setIsSharedProofLink(true);
           setSelectedQuestionIds(deriveDefaultSelectedQuestionIds(sharedBrief));
           setIsEditingRaw(false);
           setMobilePane("audit");
@@ -1805,8 +1812,59 @@ export function WorkspaceClient() {
                               : "Share Proof Link"}
                           </span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setClientSignOffOpen(true)}
+                          className="tactile-btn inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-ink-secondary transition hover:bg-subtle/70 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <FileCheck2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          <span>Client Sign-Off</span>
+                        </button>
                       </div>
                     </div>
+
+                    {(() => {
+                      const signOffState = verifyClientSignOff(compiledBrief);
+                      if (signOffState.signed && signOffState.valid && signOffState.record) {
+                        return (
+                          <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)] px-3.5 py-2.5 text-xs text-[var(--ev-confirmed-ink)]">
+                            <div className="flex items-center gap-2">
+                              <ShieldCheck className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                              <span>
+                                <strong>Verified Client Sign-Off</strong> by{" "}
+                                <strong>{signOffState.record.signerName}</strong> ({signOffState.record.resolvedCount}/
+                                {signOffState.record.totalCount} items confirmed)
+                              </span>
+                            </div>
+                            <span className="font-mono text-[10px] opacity-80">
+                              SIG-{signOffState.record.digest.slice(0, 12)}
+                            </span>
+                          </div>
+                        );
+                      }
+                      const openCount = compiledBrief.items.filter(
+                        (i) => i.status === "missing" || i.status === "unclear"
+                      ).length;
+                      if (isSharedProofLink && openCount > 0) {
+                        return (
+                          <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-subtle/75 px-3.5 py-2.5 text-xs text-ink">
+                            <span>
+                              Shared Proof Link: <strong>{openCount}</strong> open{" "}
+                              {openCount === 1 ? "item needs" : "items need"} confirmation. No login required.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setClientSignOffOpen(true)}
+                              className="tactile-btn inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1 text-[11px] font-medium text-accent-ink hover:opacity-90"
+                            >
+                              <FileCheck2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                              Answer &amp; Sign Off
+                            </button>
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
 
                     <Tooltip.Provider delayDuration={120}>
                       <div className="no-print relative overflow-hidden rounded-2xl border border-hairline bg-gradient-to-br from-subtle/80 via-surface to-surface px-4 py-3.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:from-white/[0.07] [[data-theme=dark]_&]:via-white/[0.03] [[data-theme=dark]_&]:to-transparent [[data-theme=dark]_&]:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)] backdrop-blur-sm">
@@ -3572,6 +3630,21 @@ export function WorkspaceClient() {
         onOpenChange={setScopeDriftOpen}
         baselineText={compiledBrief?.sourceText ?? rawText}
         projectTitle={compiledBrief?.projectTitle ?? "Client Brief"}
+      />
+
+      <ClientSignOffDialog
+        open={clientSignOffOpen}
+        onOpenChange={setClientSignOffOpen}
+        brief={compiledBrief}
+        scrubPii={piiEnabled}
+        allowlist={Array.from(allowedPiiValues)}
+        onSignedBrief={(signed) => {
+          setCompiledBrief(signed);
+          setDeterministicResult(signed);
+          if (aiResult) setAiResult(signed);
+          setSelectedQuestionIds(deriveDefaultSelectedQuestionIds(signed));
+          persistDraft(rawTextRef.current, signed);
+        }}
       />
 
       <Dialog.Root open={shortcutsOpen} onOpenChange={setShortcutsOpen}>

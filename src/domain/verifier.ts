@@ -67,6 +67,14 @@ export interface DeliverableChecklistItem {
   isTitleEdited?: boolean;
 }
 
+export interface ClientSignOffRecord {
+  signerName: string;
+  signedAtIso: string;
+  resolvedCount: number;
+  totalCount: number;
+  digest: string;
+}
+
 export interface CompiledBrief {
   projectTitle: string;
   summary: string;
@@ -83,6 +91,7 @@ export interface CompiledBrief {
   readinessScore: number;
   pillars: PillarScore[];
   downgradedHallucinations: number;
+  clientSignOff?: ClientSignOffRecord;
 }
 
 export function buildDeliverablesChecklist(
@@ -279,24 +288,30 @@ const CONTRADICTION_RULES: ContradictionRule[] = [
     title: "Minimal Scope vs. Complex Architecture",
     description:
       "The message describes a small or minimal build alongside enterprise or multi-role capabilities.",
-    patternA: /\b(?:1-page|one-page|single[- ]page|minimal|simple|basic|small website)\b/i,
-    patternB: /\b(?:multi-vendor|marketplace|erp|full crm|real-?time tracking|role-based|native mobile apps?)\b/i,
+    patternA:
+      /\b(?:1-page|one-page|single[- ]page|minimal|simple|basic|small website|ekdum simple|bilkul simple|bas chota sa|chh?ota sa|normal sa|zyada kuch nahi|jyada kuch nahi)\b/i,
+    patternB:
+      /\b(?:multi-vendor|marketplace|erp|full crm|real-?time tracking|live tracking|delivery tracking|role-based|native mobile apps?|vendor panel|seller dashboard|gst billing|kyc(?:\s+verification)?|whatsapp bot|swiggy jaisa|zomato jaisa|amazon jaisa|uber jaisa|flipkart jaisa|blinkit jaisa)\b/i,
   },
   {
     id: "contradiction-rush-vs-heavy",
     title: "Compressed Timeline vs. Multi-Module Build",
     description:
       "An urgent short-horizon deadline is paired with features that require multi-week engineering and QA.",
-    patternA: /\b(?:by friday|tomorrow|this week|within 48 hours|(?:next|within|in\s+under|in)\s+[1-7]\s+days?|[1-7]\s+days?|asap|next week)\b/i,
-    patternB: /\b(?:marketplace|multi-vendor|ios and android|payment gateway|admin panel|custom backend|integrations)\b/i,
+    patternA:
+      /\b(?:by friday|tomorrow|this week|within 48 hours|(?:next|within|in\s+under|in)\s+[1-7]\s+days?|[1-7]\s+days?|asap|next week|kal tak|kal shaam|parso(?:\s+tak)?|aaj hi|aaj raat|fatafat|turant|jaldi chahiye|ek do din mein|do din mein|teen din mein|[1-7]\s+din\s+(?:mein|me|tak|ke\s+andar)|is hafte|agle hafte)\b/i,
+    patternB:
+      /\b(?:marketplace|multi-vendor|ios and android|android and ios|payment gateway|upi payment|admin panel|admin dashboard|vendor panel|seller dashboard|custom backend|integrations|e-?commerce|booking system|live tracking|delivery tracking|gst billing|whatsapp bot|swiggy jaisa|zomato jaisa|amazon jaisa|flipkart jaisa)\b/i,
   },
   {
     id: "contradiction-budget-vs-enterprise",
     title: "Constrained Budget vs. High-Effort Scope",
     description:
       "Budget constraints conflict with custom integrations or multi-platform deliverables.",
-    patternA: /\b(?:tight budget|low budget|very cheap|under ₹?5,?000|under ₹?10,?000|under \$200|under \$300)\b/i,
-    patternB: /\b(?:marketplace|multi-vendor|custom crm|ai chatbot|ios and android|real-?time)\b/i,
+    patternA:
+      /\b(?:tight budget|low budget|very cheap|kam budget|budget tight hai|thoda sasta|sasta kar do|baad mein? pay|launch ke baad payment|free sample|pehle demo bana do|under ₹?5,?000|under ₹?10,?000|under ₹?\d{1,2}\s*(?:k|hazaar|hazar)|₹\s*[1-9]\s*(?:k|hazaar|hazar)|(?:budget|sirf|only)\s+(?:₹|rs\.?\s*)?[1-9]\s*(?:k|hazaar|hazar)|under \$200|under \$300)\b/i,
+    patternB:
+      /\b(?:marketplace|multi-vendor|custom crm|ai chatbot|ios and android|android and ios|real-?time|e-?commerce|booking system|admin panel|vendor panel|seller dashboard|live tracking|whatsapp bot|gst billing|swiggy jaisa|zomato jaisa|amazon jaisa|uber jaisa|flipkart jaisa|blinkit jaisa)\b/i,
   },
 ];
 
@@ -854,7 +869,7 @@ export function buildOfflineDeterministicBrief(
   });
   const integrationMatches = Array.from(
     sourceText.matchAll(
-      /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp)\b/gi
+      /\b(?:razorpay|stripe|paypal|whatsapp|figma|erp|crm|shopify|wordpress|firebase|supabase|google maps|twilio|slack|zapier|hubspot|mailchimp|amplitude|mixpanel|sentry|posthog|clerk|auth0|resend|sendgrid|algolia|intercom|zendesk|linear|jira|notion|github|aws|cloudflare|phonepe|paytm|cashfree|shiprocket|upi)\b/gi
     )
   );
   const uniqueIntegrations: Array<{ name: string; index: number }> = [];
@@ -957,10 +972,11 @@ export function buildOfflineDeterministicBrief(
   }
 
   // 4. Constraints (Budget: scored multi-candidate extraction with strict word boundaries)
-  const UNIT = "(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|million|m)\\b";
+  const UNIT =
+    "(?:k|K|lakh|lakhs|lac|lacs|cr|crore|crores|thousand|hazaar|hazar|million|m)\\b";
   const CUR_PREFIX = "(?:₹|\\$|€|£|\\b(?:rs\\.?|inr|usd|eur|gbp)\\b)";
   const CUR_SUFFIX =
-    "(?:\\b(?:rupees|rupee|rs\\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp)\\b|\\/-)";
+    "(?:\\b(?:rupees|rupee|rupaye|rupay|rs\\.?|inr|dollars|dollar|usd|euros|euro|eur|pounds|pound|gbp)\\b|\\/-)";
   const NUM = "\\d+(?:,\\d{2,3})*(?:\\.\\d+)?";
   const RATE = "(?:\\s?(?:\\/\\s*(?:hr|hour|mo|month|wk|week|project)|per\\s+(?:hour|month|week))\\b)?";
 
@@ -971,9 +987,12 @@ export function buildOfflineDeterministicBrief(
     ),
     new RegExp(`${CUR_PREFIX}\\s?${NUM}(?:\\s?${UNIT})?${RATE}`, "gi"),
     new RegExp(`(?<![\\d,])${NUM}(?:\\s?${UNIT})?\\s*${CUR_SUFFIX}${RATE}`, "gi"),
-    new RegExp(`(?<![\\d,])${NUM}\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand)\\b${RATE}`, "gi"),
     new RegExp(
-      `\\b(?:budget|price|cost|spend|cap|rate|fee|fees|charges?|retainer|pricing)(?:\\s+(?:is|around|roughly|approx(?:imately)?|of|under|max|up\\s+to)){0,2}\\s*[:=]?\\s*(?:${CUR_PREFIX}\\s?)?${NUM}(?:\\s?${UNIT})?(?:\\s*${CUR_SUFFIX})?${RATE}`,
+      `(?<![\\d,])${NUM}\\s?(?:lakh|lakhs|lac|lacs|cr|crore|crores|thousand|hazaar|hazar)\\b${RATE}`,
+      "gi"
+    ),
+    new RegExp(
+      `\\b(?:budget|price|cost|spend|cap|rate|fee|fees|charges?|retainer|pricing)(?:\\s+(?:is|hai|around|roughly|lagbhag|karib|kareeb|aas\\s+paas|motamoti|mota\\s+moti|approx(?:imately)?|of|under|max|up\\s+to)){0,2}\\s*[:=]?\\s*(?:${CUR_PREFIX}\\s?)?${NUM}(?:\\s?${UNIT})?(?:\\s*${CUR_SUFFIX})?${RATE}`,
       "gi"
     ),
   ];
@@ -1058,10 +1077,10 @@ export function buildOfflineDeterministicBrief(
     const isApprox =
       isLikelyUiExample ||
       isZeroOrNegative ||
-      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up\s+to|under|max|maximum|at\s+most|at\s+least|minimum)\s*$/i.test(
+      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up\s+to|under|max|maximum|at\s+most|at\s+least|minimum|lagbhag|karib|kareeb|aas\s+paas|motamoti|mota\s+moti)\s*$/i.test(
         prefix
       ) ||
-      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up\s+to|under|max|maximum|at\s+most|at\s+least|minimum)\b/i.test(
+      /\b(?:around|roughly|approx(?:imately)?|maybe|about|up\s+to|under|max|maximum|at\s+most|at\s+least|minimum|lagbhag|karib|kareeb|aas\s+paas|motamoti|mota\s+moti)\b/i.test(
         rawBudget
       ) ||
       /(?:\bto\b|-)/i.test(rawBudget);

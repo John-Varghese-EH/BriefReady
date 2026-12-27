@@ -2,6 +2,7 @@
 
 import {
   AudioLines,
+  FileSpreadsheet,
   FileText,
   ImagePlus,
   Loader2,
@@ -13,6 +14,8 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { ByokSettings } from "@/domain/preferences";
+import { stitchMultiScreenshotTexts } from "@/domain/chat-import";
+import { extractTextFromPdfBuffer } from "@/domain/pdf-import";
 
 interface SourceAttachMenuProps {
   onInsertText: (text: string, mode: "append" | "replace") => void;
@@ -222,7 +225,9 @@ export function SourceAttachMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
   const docInputRef = useRef<HTMLInputElement>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const onInsertTextRef = useRef(onInsertText);
@@ -375,38 +380,84 @@ export function SourceAttachMenu({
     }
   };
 
-  const handleImageUpload = async (file: File) => {
-    if (busyLabel) return;
+  const handleImageUploads = async (files: File[]) => {
+    if (busyLabel || files.length === 0) return;
     setStatusError(null);
-    setBusyLabel("Reading screenshot...");
+    setStatusNotice(null);
+    const MAX_SCREENSHOTS = 6;
+    const selected = files.slice(0, MAX_SCREENSHOTS);
+    const skippedCount = Math.max(0, files.length - selected.length);
+    setBusyLabel(
+      selected.length > 1
+        ? `Reading screenshot 1/${selected.length}...`
+        : "Reading screenshot..."
+    );
     uploadAbortRef.current?.abort();
     const controller = new AbortController();
     uploadAbortRef.current = controller;
     try {
-      const uploadFile = await resizeImageIfNeeded(file);
-      if (uploadFile.size > MAX_IMAGE_UPLOAD_BYTES) {
-        setStatusError(
-          "Image exceeds the 4.2 MB upload limit after compression. Crop or choose a smaller screenshot."
+      const extractedPages: string[] = [];
+      let failedCount = 0;
+      let lastError = "";
+      for (let i = 0; i < selected.length; i += 1) {
+        if (controller.signal.aborted) return;
+        setBusyLabel(
+          selected.length > 1
+            ? `Reading screenshot ${i + 1}/${selected.length}...`
+            : "Reading screenshot..."
         );
+        const uploadFile = await resizeImageIfNeeded(selected[i]);
+        if (uploadFile.size > MAX_IMAGE_UPLOAD_BYTES) {
+          failedCount += 1;
+          lastError =
+            "Image exceeds the 4.2 MB upload limit after compression. Crop or choose a smaller screenshot.";
+          continue;
+        }
+        const form = new FormData();
+        form.append("file", uploadFile);
+        const res = await fetch("/api/extract-image", {
+          method: "POST",
+          headers: buildByokHeaders(),
+          signal: controller.signal,
+          body: form,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          text?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.text) {
+          failedCount += 1;
+          lastError = data.error || "Could not extract text from image.";
+          continue;
+        }
+        extractedPages.push(data.text);
+      }
+
+      if (extractedPages.length === 0) {
+        setStatusError(lastError || "Could not extract text from images.");
         return;
       }
-      const form = new FormData();
-      form.append("file", uploadFile);
-      const res = await fetch("/api/extract-image", {
-        method: "POST",
-        headers: buildByokHeaders(),
-        signal: controller.signal,
-        body: form,
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        text?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.text) {
-        setStatusError(data.error || "Could not extract text from image.");
-        return;
+
+      const stitched = stitchMultiScreenshotTexts(extractedPages);
+      if (stitched.stitchedText) {
+        onInsertTextRef.current(stitched.stitchedText, "append");
       }
-      onInsertTextRef.current(data.text, "append");
+
+      if (selected.length > 1 || failedCount > 0 || skippedCount > 0) {
+        const parts = [`Stitched ${stitched.screenshotCount} screenshots`];
+        if (stitched.deduplicatedLines > 0) {
+          parts.push(
+            `removed ${stitched.deduplicatedLines} overlapping ${stitched.deduplicatedLines === 1 ? "line" : "lines"}`
+          );
+        }
+        if (failedCount > 0) {
+          parts.push(`${failedCount} failed`);
+        }
+        if (skippedCount > 0) {
+          parts.push(`capped at ${MAX_SCREENSHOTS}`);
+        }
+        setStatusNotice(parts.join(" · "));
+      }
     } catch {
       if (!controller.signal.aborted) {
         setStatusError("Unable to reach image extraction endpoint.");
@@ -416,6 +467,27 @@ export function SourceAttachMenu({
         uploadAbortRef.current = null;
         setBusyLabel(null);
       }
+    }
+  };
+
+  const handlePdfUpload = async (file: File) => {
+    if (busyLabel) return;
+    setStatusError(null);
+    setStatusNotice(null);
+    setBusyLabel("Extracting RFP PDF locally...");
+    try {
+      const buffer = await file.arrayBuffer();
+      const doc = await extractTextFromPdfBuffer(buffer, file.name);
+      onInsertTextRef.current(doc.fullText, "replace");
+      setStatusNotice(
+        `Loaded ${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"} locally${doc.truncatedPages ? " (capped at 25 pages)" : ""}`
+      );
+    } catch (err) {
+      setStatusError(
+        err instanceof Error ? err.message : "Could not extract text from PDF."
+      );
+    } finally {
+      setBusyLabel(null);
     }
   };
 
@@ -459,12 +531,24 @@ export function SourceAttachMenu({
       <input
         ref={imageInputRef}
         type="file"
+        multiple
         accept="image/png,image/jpeg,image/webp,image/gif"
+        className="hidden"
+        onChange={(e) => {
+          const picked = e.target.files ? Array.from(e.target.files) : [];
+          e.target.value = "";
+          if (picked.length > 0) void handleImageUploads(picked);
+        }}
+      />
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
-          if (f) void handleImageUpload(f);
+          if (f) void handlePdfUpload(f);
         }}
       />
       <input
@@ -524,6 +608,20 @@ export function SourceAttachMenu({
             type="button"
             aria-label="Dismiss message"
             onClick={() => setStatusError(null)}
+            className="shrink-0 opacity-75 hover:opacity-100"
+          >
+            <X className="h-3 w-3" strokeWidth={1.75} />
+          </button>
+        </span>
+      )}
+
+      {statusNotice && !statusError && !busyLabel && (
+        <span className="inline-flex max-w-[280px] items-center gap-1.5 rounded-xl border border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)] px-2.5 py-1 text-[10px] leading-tight text-[var(--ev-confirmed-ink)] shadow-xs">
+          <span className="truncate">{statusNotice}</span>
+          <button
+            type="button"
+            aria-label="Dismiss status notice"
+            onClick={() => setStatusNotice(null)}
             className="shrink-0 opacity-75 hover:opacity-100"
           >
             <X className="h-3 w-3" strokeWidth={1.75} />
@@ -592,10 +690,31 @@ export function SourceAttachMenu({
               </span>
               <span className="min-w-0">
                 <span className="block text-xs font-medium text-ink">
-                  Screenshot / Image
+                  Screenshots (1 to 6)
                 </span>
                 <span className="block text-[10px] text-ink-muted">
-                  Extract chat text with Gemini Vision
+                  Multi-image OCR with overlap stitching
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                pdfInputRef.current?.click();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:bg-subtle"
+            >
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-hairline bg-subtle/70 text-ink">
+                <FileSpreadsheet className="h-3.5 w-3.5" strokeWidth={1.6} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-medium text-ink">
+                  Multi-Page RFP PDF
+                </span>
+                <span className="block text-[10px] text-ink-muted">
+                  Local browser extraction, page-anchored
                 </span>
               </span>
             </button>
@@ -618,7 +737,7 @@ export function SourceAttachMenu({
                   Chat Export / Document
                 </span>
                 <span className="block text-[10px] text-ink-muted">
-                  .zip, .txt, .md, .eml, .json locally
+                  .pdf, .zip, .txt, .md, .eml, .json locally
                 </span>
               </span>
             </button>

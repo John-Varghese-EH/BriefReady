@@ -8,8 +8,10 @@ import {
   type PillarKey,
 } from "./schemas";
 import {
+  applyManualOverride,
   buildDeliverablesChecklist,
   computeReadinessScore,
+  type ClientSignOffRecord,
   type CompiledBrief,
   type ContradictionAlert,
   type DeliverableChecklistItem,
@@ -66,6 +68,101 @@ export interface ShareSnapshot {
   pillars: CompiledBrief["pillars"];
   lexicalMatches: CompiledBrief["lexicalMatches"];
   downgradedHallucinations: number;
+  clientSignOff?: ClientSignOffRecord;
+}
+
+function fnv1aHex(input: string, seed: number): string {
+  let h = seed >>> 0;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).toUpperCase().padStart(8, "0");
+}
+
+export function computeClientSignOffDigest(
+  brief: Pick<CompiledBrief, "projectTitle" | "items" | "readinessScore">,
+  signerName: string,
+  signedAtIso: string
+): string {
+  const canonicalPayload = JSON.stringify({
+    v: 1,
+    t: brief.projectTitle.trim(),
+    s: Math.round(brief.readinessScore),
+    n: signerName.trim(),
+    at: signedAtIso.trim(),
+    items: brief.items.map((i) => ({
+      p: i.pillar,
+      l: i.label.trim(),
+      c: i.claim.trim(),
+      st: i.status,
+    })),
+  });
+  const laneA = fnv1aHex(canonicalPayload, 0x811c9dc5);
+  const laneB = fnv1aHex(`br-signoff:${canonicalPayload}`, 0x9e3779b1);
+  return `${laneA}${laneB}`;
+}
+
+export function applyClientSignOff(
+  brief: CompiledBrief,
+  answersByItemId: Record<string, string>,
+  signerName: string,
+  signedAtIso: string = new Date().toISOString()
+): CompiledBrief {
+  const cleanSigner = signerName.trim();
+  if (!cleanSigner) {
+    throw new Error("Signer name is required to confirm sign-off.");
+  }
+
+  let updated = brief;
+  for (const [itemId, answer] of Object.entries(answersByItemId)) {
+    const trimmed = answer.trim();
+    if (!trimmed) continue;
+    updated = applyManualOverride(updated, itemId, trimmed);
+  }
+
+  const resolvedCount = updated.items.filter(
+    (i) => i.status === "confirmed" || i.status === "user_confirmed"
+  ).length;
+  const totalCount = updated.items.length;
+  const digest = computeClientSignOffDigest(updated, cleanSigner, signedAtIso);
+
+  return {
+    ...updated,
+    clientSignOff: {
+      signerName: cleanSigner,
+      signedAtIso,
+      resolvedCount,
+      totalCount,
+      digest,
+    },
+  };
+}
+
+export function verifyClientSignOff(brief: CompiledBrief): {
+  signed: boolean;
+  valid: boolean;
+  record: ClientSignOffRecord | null;
+} {
+  const rec = brief.clientSignOff;
+  if (!rec) return { signed: false, valid: false, record: null };
+  if (
+    !rec.signerName?.trim() ||
+    !rec.signedAtIso?.trim() ||
+    !/^[0-9A-F]{16}$/.test(rec.digest)
+  ) {
+    return { signed: true, valid: false, record: rec };
+  }
+  const expected = computeClientSignOffDigest(
+    brief,
+    rec.signerName,
+    rec.signedAtIso
+  );
+  return {
+    signed: true,
+    valid: expected === rec.digest,
+    record: rec,
+  };
 }
 
 function isValidTextSpan(span: unknown, maxLen: number): span is TextSpan {
@@ -589,6 +686,34 @@ export function buildShareHash(
       };
     });
 
+  const safeClientSignOff = (() => {
+    if (!safeBrief.clientSignOff) return undefined;
+    const rawName = safeBrief.clientSignOff.signerName.trim();
+    const cleanName = options?.scrubPii
+      ? maskPii(rawName, options.allowlist).maskedText
+      : rawName;
+    const signedAtIso = safeBrief.clientSignOff.signedAtIso;
+    const resolvedCount = safeBrief.items.filter(
+      (i) => i.status === "confirmed" || i.status === "user_confirmed"
+    ).length;
+    const recomputedDigest = computeClientSignOffDigest(
+      {
+        projectTitle: safeBrief.projectTitle,
+        items: safeBrief.items,
+        readinessScore: safeBrief.readinessScore,
+      },
+      cleanName,
+      signedAtIso
+    );
+    return {
+      signerName: cleanName,
+      signedAtIso,
+      resolvedCount,
+      totalCount: safeBrief.items.length,
+      digest: recomputedDigest,
+    };
+  })();
+
   const snapshot: ShareSnapshot = {
     version: 1,
     projectTitle: safeBrief.projectTitle,
@@ -614,6 +739,7 @@ export function buildShareHash(
       (m) => m.end > m.start && m.end <= truncatedSource.length
     ),
     downgradedHallucinations: safeBrief.downgradedHallucinations,
+    ...(safeClientSignOff ? { clientSignOff: safeClientSignOff } : {}),
   };
 
   let encoded = toBase64Url(JSON.stringify(snapshot));
@@ -715,6 +841,45 @@ export function parseShareHash(hash: string): CompiledBrief | null {
     }
     const readinessScore = computedFromItems.score;
 
+    let validatedSignOff: ClientSignOffRecord | undefined;
+    if (parsed.clientSignOff !== undefined) {
+      const rec = parsed.clientSignOff as Partial<ClientSignOffRecord> | null;
+      if (
+        !rec ||
+        typeof rec !== "object" ||
+        typeof rec.signerName !== "string" ||
+        !rec.signerName.trim() ||
+        typeof rec.signedAtIso !== "string" ||
+        !rec.signedAtIso.trim() ||
+        typeof rec.digest !== "string" ||
+        !/^[0-9A-F]{16}$/.test(rec.digest)
+      ) {
+        return null;
+      }
+      const expectedDigest = computeClientSignOffDigest(
+        {
+          projectTitle: parsed.projectTitle,
+          items: validatedItems,
+          readinessScore,
+        },
+        rec.signerName,
+        rec.signedAtIso
+      );
+      if (expectedDigest !== rec.digest) {
+        return null;
+      }
+      const resolvedCount = validatedItems.filter(
+        (i) => i.status === "confirmed" || i.status === "user_confirmed"
+      ).length;
+      validatedSignOff = {
+        signerName: rec.signerName.trim(),
+        signedAtIso: rec.signedAtIso.trim(),
+        resolvedCount,
+        totalCount: validatedItems.length,
+        digest: rec.digest,
+      };
+    }
+
     return {
       projectTitle: parsed.projectTitle,
       summary:
@@ -739,6 +904,7 @@ export function parseShareHash(hash: string): CompiledBrief | null {
         Number.isFinite(parsed.downgradedHallucinations)
           ? Math.max(0, Math.round(parsed.downgradedHallucinations))
           : 0,
+      ...(validatedSignOff ? { clientSignOff: validatedSignOff } : {}),
     };
   } catch {
     return null;

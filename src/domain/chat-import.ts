@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { extractTextFromPdfBuffer } from "./pdf-import";
 
 export interface ChatMessage {
   id: string;
@@ -9,11 +10,122 @@ export interface ChatMessage {
 
 export interface ParsedChatThread {
   sourceName: string;
-  format: "whatsapp" | "json" | "email" | "plain";
+  format: "whatsapp" | "json" | "email" | "pdf" | "plain";
   participants: string[];
   messages: ChatMessage[];
   omittedMediaCount: number;
   mediaAttachments: string[];
+}
+
+export interface StitchedScreenshotsResult {
+  stitchedText: string;
+  screenshotCount: number;
+  deduplicatedLines: number;
+  truncated: boolean;
+}
+
+function normalizeOverlapLine(line: string): string {
+  return line
+    .toLowerCase()
+    .replace(/[\u200E\u200F\u202A-\u202E]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function stitchMultiScreenshotTexts(
+  rawPages: string[],
+  options?: { maxChars?: number }
+): StitchedScreenshotsResult {
+  const maxChars = options?.maxChars ?? 8000;
+  const cleanedPages = rawPages
+    .map((page) =>
+      page
+        .replace(/\r\n/g, "\n")
+        .split("\n")
+        .map((l) => l.trimEnd())
+        .filter((l) => l.trim().length > 0)
+    )
+    .filter((lines) => lines.length > 0);
+
+  if (cleanedPages.length === 0) {
+    return {
+      stitchedText: "",
+      screenshotCount: 0,
+      deduplicatedLines: 0,
+      truncated: false,
+    };
+  }
+
+  if (cleanedPages.length === 1) {
+    const single = cleanedPages[0].join("\n").trim();
+    const truncated = single.length > maxChars;
+    let out = single;
+    if (truncated) {
+      let end = maxChars;
+      const code = out.charCodeAt(end - 1);
+      if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+      out = out.slice(0, end).trimEnd();
+    }
+    return {
+      stitchedText: out,
+      screenshotCount: 1,
+      deduplicatedLines: 0,
+      truncated,
+    };
+  }
+
+  const dedupedSegments: string[][] = [cleanedPages[0]];
+  let deduplicatedLines = 0;
+
+  for (let p = 1; p < cleanedPages.length; p += 1) {
+    const prev = dedupedSegments[dedupedSegments.length - 1];
+    const curr = cleanedPages[p];
+    const maxWindow = Math.min(8, prev.length, curr.length);
+    let overlap = 0;
+
+    for (let k = maxWindow; k >= 1; k -= 1) {
+      let allMatch = true;
+      for (let j = 0; j < k; j += 1) {
+        const a = normalizeOverlapLine(prev[prev.length - k + j]);
+        const b = normalizeOverlapLine(curr[j]);
+        if (!a || a !== b) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
+        overlap = k;
+        break;
+      }
+    }
+
+    deduplicatedLines += overlap;
+    const remainder = curr.slice(overlap);
+    if (remainder.length > 0) {
+      dedupedSegments.push(remainder);
+    }
+  }
+
+  const joined = dedupedSegments
+    .map((lines, idx) => `--- [Screenshot ${idx + 1}] ---\n${lines.join("\n")}`)
+    .join("\n\n")
+    .trim();
+
+  const truncated = joined.length > maxChars;
+  let stitchedText = joined;
+  if (truncated) {
+    let end = maxChars;
+    const code = stitchedText.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+    stitchedText = stitchedText.slice(0, end).trimEnd();
+  }
+
+  return {
+    stitchedText,
+    screenshotCount: cleanedPages.length,
+    deduplicatedLines,
+    truncated,
+  };
 }
 
 const MAX_ARCHIVE_BYTES = 15 * 1024 * 1024;
@@ -330,6 +442,23 @@ export async function parseChatArchiveBuffer(
   }
 
   const lower = fileName.toLowerCase();
+
+  if (lower.endsWith(".pdf")) {
+    const pdfDoc = await extractTextFromPdfBuffer(buffer, fileName);
+    return {
+      sourceName: fileName,
+      format: "pdf",
+      participants: pdfDoc.pages.map((p) => `Page ${p.pageNumber}`),
+      messages: pdfDoc.pages.map((p) => ({
+        id: `pdf-page-${p.pageNumber}`,
+        timestamp: "",
+        sender: `Page ${p.pageNumber}`,
+        text: p.text,
+      })),
+      omittedMediaCount: 0,
+      mediaAttachments: [],
+    };
+  }
 
   if (lower.endsWith(".zip")) {
     const zip = await JSZip.loadAsync(buffer);
