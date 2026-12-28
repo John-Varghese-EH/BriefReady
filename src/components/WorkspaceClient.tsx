@@ -59,7 +59,9 @@ import { assessCommercialRisk } from "@/domain/estimator";
 import {
   formatEmailQuestions,
   formatJiraTasks,
+  formatLinearMarkdown,
   formatMarkdownBrief,
+  formatNotionMarkdown,
   formatWhatsAppQuestions,
 } from "@/domain/exporters";
 import {
@@ -111,14 +113,17 @@ import {
 import { BrandMark } from "./BrandMark";
 import { ChatImportDialog } from "./ChatImportDialog";
 import { ClientSignOffDialog } from "./ClientSignOffDialog";
+import { CommandPalette, type PaletteCommand } from "./CommandPalette";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { EvidenceBadge } from "./EvidenceBadge";
 import { IntegrationsDialog } from "./IntegrationsDialog";
+import { OnboardingTour } from "./OnboardingTour";
 import { ScopeDriftDialog } from "./ScopeDriftDialog";
 import { PwaManager } from "./PwaManager";
 import { RerunAuditDialog, type RerunOverride } from "./RerunAuditDialog";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
 import { ThemeSwitcher } from "./ThemeSwitcher";
+import { ToastBanner, type ToastMessage } from "./ToastBanner";
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
 import { GlassSegmented } from "./glass";
@@ -431,8 +436,59 @@ export function WorkspaceClient() {
   const [scopeDriftOpen, setScopeDriftOpen] = useState(false);
   const [clientSignOffOpen, setClientSignOffOpen] = useState(false);
   const [isSharedProofLink, setIsSharedProofLink] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const [undoStack, setUndoStack] = useState<CompiledBrief[]>([]);
   const [rerunOpen, setRerunOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  const showToast = useCallback(
+    (
+      text: string,
+      opts?: { tone?: "success" | "info" | "error"; undoable?: boolean }
+    ) => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToast({
+        id: Date.now(),
+        text,
+        tone: opts?.tone ?? "info",
+        undoable: opts?.undoable,
+      });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, 4200);
+    },
+    []
+  );
+
+  const pushUndoSnapshot = useCallback((snapshot: CompiledBrief) => {
+    setUndoStack((prev) => [...prev.slice(-14), snapshot]);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const previousBrief = prev[prev.length - 1];
+      setCompiledBrief(previousBrief);
+      setDeterministicResult(previousBrief);
+      showToast("Reverted last brief edit.", { tone: "info" });
+      return prev.slice(0, -1);
+    });
+  }, [showToast]);
+
+  const dismissOnboarding = useCallback(() => {
+    setOnboardingOpen(false);
+    try {
+      window.localStorage.setItem("briefready:onboarding:v1", "seen");
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [byokSettings, setByokSettings] = useState<ByokSettings>(DEFAULT_BYOK);
   const [byokWarning, setByokWarning] = useState<string | null>(null);
@@ -561,6 +617,14 @@ export function WorkspaceClient() {
             setMobilePane("source");
           } else {
             const params = new URLSearchParams(window.location.search);
+            const tabParam = params.get("tab");
+            if (
+              tabParam === "audit" ||
+              tabParam === "brief" ||
+              tabParam === "questions"
+            ) {
+              setActiveTab(tabParam);
+            }
             const sampleParam = params.get("sample");
             if (sampleParam) {
               const found = SAMPLE_BRIEFS.find((s) => s.id === sampleParam);
@@ -568,6 +632,8 @@ export function WorkspaceClient() {
                 rawTextRef.current = found.text;
                 setRawText(found.text);
               }
+            } else if (!window.localStorage.getItem("briefready:onboarding:v1")) {
+              setOnboardingOpen(true);
             }
           }
         }
@@ -590,6 +656,7 @@ export function WorkspaceClient() {
     openImport: () => {},
     openSettings: () => {},
     toggleShortcuts: () => {},
+    undoLastEdit: (): boolean => false,
   });
 
   useEffect(() => {
@@ -598,12 +665,33 @@ export function WorkspaceClient() {
         setMoreMenuOpen(false);
         setDraftsMenuOpen(false);
         setShortcutsOpen(false);
+        setCommandPaletteOpen(false);
         return;
       }
 
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
 
       const key = e.key.toLowerCase();
+
+      if (key === "k" && !e.shiftKey) {
+        e.preventDefault();
+        setMoreMenuOpen(false);
+        setDraftsMenuOpen(false);
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (key === "z" && !e.shiftKey) {
+        const tag = (document.activeElement?.tagName ?? "").toLowerCase();
+        const isEditable =
+          tag === "input" ||
+          tag === "textarea" ||
+          (document.activeElement as HTMLElement | null)?.isContentEditable;
+        if (!isEditable && shortcutActionsRef.current.undoLastEdit()) {
+          e.preventDefault();
+          return;
+        }
+      }
 
       if (e.key === "Enter") {
         e.preventDefault();
@@ -1131,6 +1219,7 @@ export function WorkspaceClient() {
 
   const handleSaveOverride = (itemId: string, overrideValue = editDraftValue) => {
     if (!compiledBrief) return;
+    pushUndoSnapshot(compiledBrief);
     const updated = applyManualOverride(compiledBrief, itemId, overrideValue);
     let nextSelected = selectedQuestionIds;
 
@@ -1159,10 +1248,12 @@ export function WorkspaceClient() {
     persistDraft(rawText, updated, nextSelected);
     setEditingItemId(null);
     setEditDraftValue("");
+    showToast("Saved manual override.", { tone: "success", undoable: true });
   };
 
   const handleSaveBriefMeta = () => {
     if (!compiledBrief) return;
+    pushUndoSnapshot(compiledBrief);
     const updated = updateBriefMetadata(compiledBrief, {
       projectTitle: editTitleValue,
       summary: editSummaryValue,
@@ -1170,10 +1261,12 @@ export function WorkspaceClient() {
     setCompiledBrief(updated);
     persistDraft(rawText, updated);
     setEditingMeta(false);
+    showToast("Updated brief metadata.", { tone: "success", undoable: true });
   };
 
   const handleSaveQuestionEdit = (questionId: string) => {
     if (!compiledBrief) return;
+    pushUndoSnapshot(compiledBrief);
     const updated = updateClientQuestion(compiledBrief, questionId, {
       question: editQuestionValue,
     });
@@ -1181,6 +1274,7 @@ export function WorkspaceClient() {
     persistDraft(rawText, updated);
     setEditingQuestionId(null);
     setEditQuestionValue("");
+    showToast("Updated client question.", { tone: "success", undoable: true });
   };
 
   const handleToggleQuestionPriority = (
@@ -1260,8 +1354,21 @@ export function WorkspaceClient() {
         setMoreMenuOpen(false);
         setShortcutsOpen((prev) => !prev);
       },
+      undoLastEdit: () => {
+        if (undoStack.length === 0) return false;
+        handleUndo();
+        return true;
+      },
     };
   });
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const isAiEnhancing = auditLifecycle === "ai_enhancing";
   const aiModelLabel = getAiModelDisplayLabel(byokSettings);
@@ -1467,6 +1574,29 @@ export function WorkspaceClient() {
                       <kbd className="hidden rounded bg-subtle px-1 py-0.5 font-mono text-[10px] text-ink-muted lg:inline">
                         ⌘I
                       </kbd>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setCommandPaletteOpen(true);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-subtle"
+                    >
+                      <span>Command Palette</span>
+                      <kbd className="rounded bg-subtle px-1 py-0.5 font-mono text-[10px] text-ink-muted">
+                        ⌘K
+                      </kbd>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setOnboardingOpen(true);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs text-ink hover:bg-subtle"
+                    >
+                      <span>Quick Guided Tour</span>
                     </button>
                     <button
                       type="button"
@@ -3639,13 +3769,206 @@ export function WorkspaceClient() {
         scrubPii={piiEnabled}
         allowlist={Array.from(allowedPiiValues)}
         onSignedBrief={(signed) => {
+          if (compiledBrief) pushUndoSnapshot(compiledBrief);
           setCompiledBrief(signed);
           setDeterministicResult(signed);
           if (aiResult) setAiResult(signed);
           setSelectedQuestionIds(deriveDefaultSelectedQuestionIds(signed));
           persistDraft(rawTextRef.current, signed);
+          showToast("Verified Client Sign-Off link copied.", {
+            tone: "success",
+            undoable: true,
+          });
         }}
       />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        commands={(() => {
+          const cmds: PaletteCommand[] = [
+            {
+              id: "cmd-audit",
+              label: "Audit / Re-Audit Brief",
+              section: "Audit & Editing",
+              keywords: "scan run analyze check",
+              shortcut: "⌘↵",
+              disabled: isAnalyzing || !rawText.trim(),
+              onSelect: () => void runAudit(),
+            },
+            {
+              id: "cmd-undo",
+              label: `Undo Last Edit (${undoStack.length} available)`,
+              section: "Audit & Editing",
+              keywords: "revert back undo",
+              shortcut: "⌘Z",
+              disabled: undoStack.length === 0,
+              onSelect: handleUndo,
+            },
+            {
+              id: "cmd-signoff",
+              label: "Open Interactive Client Sign-Off",
+              section: "Audit & Editing",
+              keywords: "sign confirm link proof client",
+              disabled: !compiledBrief,
+              onSelect: () => setClientSignOffOpen(true),
+            },
+            {
+              id: "cmd-drift",
+              label: "Compare Scope Drift & Change Order",
+              section: "Audit & Editing",
+              keywords: "diff creep change order follow up",
+              shortcut: "⌘⇧D",
+              disabled: !compiledBrief,
+              onSelect: () => setScopeDriftOpen(true),
+            },
+            {
+              id: "cmd-pii",
+              label: piiEnabled ? "Disable Local PII Masking" : "Enable Local PII Masking",
+              section: "Audit & Editing",
+              keywords: "privacy redact email phone mask",
+              shortcut: "⌘⇧M",
+              onSelect: () => {
+                setPiiEnabled((prev) => !prev);
+                showToast(
+                  piiEnabled ? "Local PII masking paused." : "Local PII masking enabled.",
+                  { tone: "info" }
+                );
+              },
+            },
+            {
+              id: "cmd-tab-audit",
+              label: "Switch to Scope Audit Tab",
+              section: "Navigation",
+              keywords: "pillars score requirements",
+              disabled: !compiledBrief,
+              onSelect: () => setActiveTab("audit"),
+            },
+            {
+              id: "cmd-tab-brief",
+              label: "Switch to Editable Brief & Checklist",
+              section: "Navigation",
+              keywords: "checklist deliverables edit",
+              disabled: !compiledBrief,
+              onSelect: () => setActiveTab("brief"),
+            },
+            {
+              id: "cmd-tab-questions",
+              label: "Switch to Client Questions Tab",
+              section: "Navigation",
+              keywords: "p0 p1 whatsapp email reply",
+              disabled: !compiledBrief,
+              onSelect: () => setActiveTab("questions"),
+            },
+            {
+              id: "cmd-copy-wa",
+              label: "Copy WhatsApp Clarification Reply",
+              section: "Exports & PM Handoff",
+              keywords: "whatsapp share send",
+              disabled: !compiledBrief,
+              onSelect: () => {
+                if (!compiledBrief) return;
+                void handleCopy(
+                  "whatsapp",
+                  formatWhatsAppQuestions(compiledBrief, selectedQuestionIds)
+                );
+                showToast("Copied WhatsApp reply.", { tone: "success" });
+              },
+            },
+            {
+              id: "cmd-copy-linear",
+              label: "Copy Linear Issue Spec (Markdown)",
+              section: "Exports & PM Handoff",
+              keywords: "linear pm ticket issue",
+              disabled: !compiledBrief,
+              onSelect: () => {
+                if (!compiledBrief) return;
+                void handleCopy("linear", formatLinearMarkdown(compiledBrief));
+                showToast("Copied Linear spec.", { tone: "success" });
+              },
+            },
+            {
+              id: "cmd-copy-notion",
+              label: "Copy Notion Project Brief (Markdown)",
+              section: "Exports & PM Handoff",
+              keywords: "notion doc wiki pm",
+              disabled: !compiledBrief,
+              onSelect: () => {
+                if (!compiledBrief) return;
+                void handleCopy("notion", formatNotionMarkdown(compiledBrief));
+                showToast("Copied Notion brief.", { tone: "success" });
+              },
+            },
+            {
+              id: "cmd-copy-jira",
+              label: "Copy Jira Tasks Spec",
+              section: "Exports & PM Handoff",
+              keywords: "jira epic tasks pm",
+              disabled: !compiledBrief,
+              onSelect: () => {
+                if (!compiledBrief) return;
+                void handleCopy("jira", formatJiraTasks(compiledBrief));
+                showToast("Copied Jira tasks.", { tone: "success" });
+              },
+            },
+            {
+              id: "cmd-integrations",
+              label: "Open Integrations & Native PM Push",
+              section: "Exports & PM Handoff",
+              keywords: "slack discord webhook linear notion jira",
+              onSelect: () => setIntegrationsOpen(true),
+            },
+            {
+              id: "cmd-import",
+              label: "Import RFP PDF or Chat Archive (.pdf / .zip / .txt)",
+              section: "Workspace",
+              keywords: "upload pdf whatsapp eml json",
+              shortcut: "⌘I",
+              onSelect: () => setImportOpen(true),
+            },
+            {
+              id: "cmd-settings",
+              label: "Open Settings & AI BYOK Keys",
+              section: "Workspace",
+              keywords: "gemini groq adaption openai preferences",
+              shortcut: "⌘,",
+              onSelect: () => {
+                setSettingsTab("general");
+                setSettingsOpen(true);
+              },
+            },
+            {
+              id: "cmd-tour",
+              label: "Start 3-Step Guided Tour",
+              section: "Workspace",
+              keywords: "help onboarding guide walkthrough",
+              onSelect: () => setOnboardingOpen(true),
+            },
+            ...SAMPLE_BRIEFS.map((sample) => ({
+              id: `cmd-sample-${sample.id}`,
+              label: `Load Sample: ${sample.label}`,
+              section: "Sample Briefs",
+              keywords: `demo example ${sample.label}`,
+              onSelect: () => {
+                updateRawText(sample.text);
+                applyAuditSnapshot(createIdleAuditSnapshot());
+                setAllowedPiiValues(new Set());
+                setIsEditingRaw(true);
+                showToast(`Loaded sample "${sample.label}".`, { tone: "info" });
+              },
+            })),
+          ];
+          return cmds;
+        })()}
+      />
+
+      <ToastBanner
+        toast={toast}
+        onUndo={undoStack.length > 0 ? handleUndo : undefined}
+        onDismiss={() => setToast(null)}
+      />
+
+      <OnboardingTour open={onboardingOpen} onClose={dismissOnboarding} />
 
       <Dialog.Root open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
         <Dialog.Portal>
@@ -3674,7 +3997,9 @@ export function WorkspaceClient() {
             </Dialog.Description>
             <div className="mt-3 divide-y divide-hairline/70 text-xs">
               {[
+                { label: "Command Palette", keys: "⌘ / Ctrl + K" },
                 { label: "Audit / Re-Audit Brief", keys: "⌘ / Ctrl + Enter" },
+                { label: "Undo Last Brief Edit", keys: "⌘ / Ctrl + Z" },
                 { label: "Toggle Edit / Highlights", keys: "⌘ / Ctrl + Shift + E" },
                 { label: "Toggle PII Masking", keys: "⌘ / Ctrl + Shift + M" },
                 { label: "Copy Default Export", keys: "⌘ / Ctrl + Shift + C" },

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { NO_STORE_HEADERS } from "@/server/http-headers";
+import { logServerEvent } from "@/server/logger";
 import { checkEndpointRateLimit } from "@/server/rate-limit";
 
 const MAX_PM_PUSH_BYTES = 48 * 1024;
@@ -70,6 +71,7 @@ async function fetchWithTimeout(
 }
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   const rate = await checkEndpointRateLimit(
     request.headers,
     "pm-push",
@@ -158,6 +160,12 @@ export async function POST(request: NextRequest) {
           { status: res.status === 401 ? 401 : 502, headers: NO_STORE_HEADERS }
         );
       }
+      logServerEvent("info", "pm_push_success", {
+        route: "/api/pm-push",
+        durationMs: Date.now() - startedAt,
+        status: 200,
+        meta: { provider: "linear" },
+      });
       return NextResponse.json(
         {
           ok: true,
@@ -333,6 +341,12 @@ export async function POST(request: NextRequest) {
       { headers: NO_STORE_HEADERS }
     );
   } catch {
+    logServerEvent("warn", "pm_push_network_error", {
+      route: "/api/pm-push",
+      durationMs: Date.now() - startedAt,
+      status: 502,
+      meta: { provider: data.provider },
+    });
     return NextResponse.json(
       { error: "Unable to reach PM provider safely within timeout." },
       { status: 502, headers: NO_STORE_HEADERS }
