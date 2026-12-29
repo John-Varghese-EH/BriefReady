@@ -915,6 +915,164 @@ export function buildImportHash(text: string): string {
   return `${IMPORT_PREFIX}${toBase64Url(safeSlice(text, 8000))}`;
 }
 
+export const INTEGRITY_MISMATCH_MESSAGE =
+  "Integrity Mismatch: Shared link content was modified outside verified quotes.";
+
+export interface ShareHashVerificationResult {
+  brief: CompiledBrief | null;
+  integrityMismatch: boolean;
+}
+
+export function verifySharedBriefIntegrity(
+  brief: CompiledBrief
+): ShareHashVerificationResult {
+  let integrityMismatch = false;
+  const sourceLower = brief.sourceText;
+  const verifiedItems = brief.items.map((item) => {
+    if (item.status === "missing" || item.status === "user_confirmed") {
+      return item;
+    }
+    const quote = item.verbatimQuote?.trim() ?? "";
+    const hasExactQuote =
+      quote.length > 0 &&
+      (sourceLower.includes(quote) ||
+        sourceLower.toLowerCase().includes(quote.toLowerCase()));
+    if (!hasExactQuote) {
+      integrityMismatch = true;
+      return {
+        ...item,
+        claim: "To be confirmed",
+        status: "missing" as const,
+        verbatimQuote: null,
+        quoteSpan: null,
+        downgradedFromAi: true,
+      };
+    }
+    return item;
+  });
+
+  const recomputed = computeReadinessScore(verifiedItems);
+  if (Math.round(brief.readinessScore) !== recomputed.score) {
+    integrityMismatch = true;
+  }
+
+  return {
+    brief: {
+      ...brief,
+      items: verifiedItems,
+      pillars: recomputed.pillars,
+      readinessScore: recomputed.score,
+    },
+    integrityMismatch,
+  };
+}
+
+export function parseShareHashWithIntegrity(
+  hash: string
+): ShareHashVerificationResult {
+  if (!hash || !hash.startsWith(SHARE_PREFIX)) {
+    return { brief: null, integrityMismatch: false };
+  }
+  const parsed = parseShareHash(hash);
+  if (!parsed) {
+    return { brief: null, integrityMismatch: true };
+  }
+  return verifySharedBriefIntegrity(parsed);
+}
+
+const SHARE_REPLY_PREFIX = "#brief-reply=";
+
+export interface ClientReplyPayload {
+  version: 1;
+  answers: Record<string, string>;
+}
+
+export function buildClientReplyHash(answers: Record<string, string>): string {
+  const cleaned: Record<string, string> = {};
+  for (const [key, value] of Object.entries(answers)) {
+    const k = key.trim().slice(0, 80);
+    const v = value.trim().slice(0, 800);
+    if (k && v) cleaned[k] = v;
+  }
+  const payload: ClientReplyPayload = { version: 1, answers: cleaned };
+  return `${SHARE_REPLY_PREFIX}${toBase64Url(JSON.stringify(payload))}`;
+}
+
+export function parseClientReplyHash(hash: string): Record<string, string> | null {
+  if (!hash || !hash.startsWith(SHARE_REPLY_PREFIX)) return null;
+  try {
+    const raw = hash.slice(SHARE_REPLY_PREFIX.length);
+    if (!raw || raw.length > 32_768) return null;
+    const parsed = JSON.parse(fromBase64Url(raw)) as Partial<ClientReplyPayload>;
+    if (
+      parsed.version !== 1 ||
+      !parsed.answers ||
+      typeof parsed.answers !== "object" ||
+      Array.isArray(parsed.answers)
+    ) {
+      return null;
+    }
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed.answers)) {
+      if (typeof v === "string" && k.trim() && v.trim()) {
+        clean[k.trim().slice(0, 80)] = v.trim().slice(0, 800);
+      }
+    }
+    return Object.keys(clean).length > 0 ? clean : null;
+  } catch {
+    return null;
+  }
+}
+
+export function mergeClientRepliesIntoBrief(
+  brief: CompiledBrief,
+  answers: Record<string, string>
+): { brief: CompiledBrief; mergedCount: number } {
+  let mergedCount = 0;
+  const resolvedPillars = new Map<string, string[]>();
+  const answeredIds = new Set<string>();
+
+  for (const q of brief.questions) {
+    const reply = answers[q.id]?.trim();
+    if (!reply) continue;
+    answeredIds.add(q.id);
+    mergedCount += 1;
+    const list = resolvedPillars.get(q.pillar) ?? [];
+    list.push(reply);
+    resolvedPillars.set(q.pillar, list);
+  }
+
+  if (mergedCount === 0) {
+    return { brief, mergedCount: 0 };
+  }
+
+  const updatedItems = brief.items.map((item) => {
+    const pillarReplies = resolvedPillars.get(item.pillar);
+    if (!pillarReplies || pillarReplies.length === 0) return item;
+    if (item.status === "confirmed") return item;
+    return {
+      ...item,
+      claim: pillarReplies.join(" | "),
+      status: "user_confirmed" as const,
+      riskNote: "Confirmed via client reply link.",
+    };
+  });
+
+  const recomputed = computeReadinessScore(updatedItems);
+  const remainingQuestions = brief.questions.filter((q) => !answeredIds.has(q.id));
+
+  return {
+    brief: {
+      ...brief,
+      items: updatedItems,
+      pillars: recomputed.pillars,
+      readinessScore: recomputed.score,
+      questions: remainingQuestions,
+    },
+    mergedCount,
+  };
+}
+
 export function parseImportHash(hash: string): string | null {
   if (!hash || !hash.startsWith(IMPORT_PREFIX)) return null;
   try {

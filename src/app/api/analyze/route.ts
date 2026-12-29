@@ -6,18 +6,18 @@ import {
 } from "@/domain/verifier";
 import { scanAmbiguities } from "@/domain/scanner";
 import { NO_STORE_HEADERS } from "@/server/http-headers";
+import { logServerEvent } from "@/server/logger";
+import { sanitizeErrorMessage } from "@/server/llm-errors";
+import {
+  routeByokExtraction,
+  routeFreeTierExtraction,
+} from "@/server/llm-router";
 import { checkEndpointRateLimit, checkFreeTierRateLimit } from "@/server/rate-limit";
 import {
-  DEFAULT_ADAPTION_MODEL,
-  runAdaptionExtraction,
-} from "@/server/providers/adaption";
-import {
-  runGeminiExtraction,
-  runGeminiExtractionWithFallback,
-} from "@/server/providers/gemini";
-import { runGroqExtraction } from "@/server/providers/groq";
-import { runOpenAIExtraction } from "@/server/providers/openai";
-import { runOpenRouterExtraction } from "@/server/providers/openrouter";
+  matchPublicSampleBrief,
+  readSampleCache,
+  writeSampleCache,
+} from "@/server/sample-cache";
 import {
   ProviderError,
   hasInvalidApiKeyChars,
@@ -29,12 +29,19 @@ import {
 const MAX_ANALYZE_REQUEST_BYTES = 48 * 1024;
 
 const AnalyzeRequestSchema = z.object({
-  text: z.string().trim().min(1, "Client message cannot be empty.").max(8000, "Message exceeds 8,000-character limit."),
-  scopeProfile: z.enum(["general", "web_saas", "mobile_app", "ecommerce", "brand_design"]).optional(),
+  text: z
+    .string()
+    .trim()
+    .min(1, "Client message cannot be empty.")
+    .max(8000, "Message exceeds 8,000-character limit."),
+  scopeProfile: z
+    .enum(["general", "web_saas", "mobile_app", "ecommerce", "brand_design"])
+    .optional(),
   customRiskTerms: z.array(z.string().trim().max(80)).max(50).optional(),
 });
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   const contentLength = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(contentLength) && contentLength > MAX_ANALYZE_REQUEST_BYTES) {
     return NextResponse.json(
@@ -77,7 +84,6 @@ export async function POST(request: NextRequest) {
   const customRiskTerms = parsedBody.data.customRiskTerms ?? [];
   const lexicalMatches = scanAmbiguities(clientMessage, customRiskTerms);
 
-  // Ephemeral BYOK headers, never logged or persisted
   const rawByokHeader = request.headers.get("x-byok-key");
   if (hasInvalidApiKeyChars(rawByokHeader)) {
     return NextResponse.json(
@@ -90,7 +96,8 @@ export async function POST(request: NextRequest) {
     request.headers.get("x-byok-provider")?.trim()
   );
   const rawProvider = parseProviderId(request.headers.get("x-byok-provider"));
-  const byokModel = request.headers.get("x-byok-model")?.trim().slice(0, 128) || null;
+  const byokModel =
+    request.headers.get("x-byok-model")?.trim().slice(0, 128) || null;
   const thinkingLevel = parseThinkingLevel(
     request.headers.get("x-byok-thinking-level")
   );
@@ -98,7 +105,6 @@ export async function POST(request: NextRequest) {
   const isByok = byokKey.length > 0 || hasByokProviderHeader;
 
   if (isByok) {
-    // High-ceiling BYOK rate limit prevents abuse via arbitrary dummy x-byok-key headers
     const byokRate = await checkEndpointRateLimit(
       request.headers,
       "analyze-byok",
@@ -113,255 +119,197 @@ export async function POST(request: NextRequest) {
       );
       return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
     }
+
+    if (!byokKey) {
+      return NextResponse.json(
+        {
+          error:
+            "BYOK mode is active without an API key. Add your provider key in Settings -> AI & Keys.",
+        },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    try {
+      const result = await routeByokExtraction({
+        provider: rawProvider,
+        apiKey: byokKey,
+        model: byokModel,
+        clientMessage,
+        scopeProfile,
+        thinkingLevel,
+        callerSignal: request.signal,
+      });
+
+      const compiled = compileHybridBrief({
+        sourceText: clientMessage,
+        extraction: result.extraction,
+        lexicalMatches,
+        providerLabel: result.providerLabel,
+        customRiskTerms,
+      });
+
+      const telemetry = {
+        providerUsed: result.providerUsed,
+        modelUsed: result.modelUsed,
+        failoverHops: result.failoverHops,
+        repairedSchema: result.repairedSchema,
+        cacheHit: false,
+        latencyMs: Date.now() - startedAt,
+        downgradedHallucinations: compiled.downgradedHallucinations,
+      };
+
+      logServerEvent("info", "analyze.byok.success", {
+        route: "/api/analyze",
+        status: 200,
+        durationMs: telemetry.latencyMs,
+        meta: {
+          providerUsed: telemetry.providerUsed,
+          modelUsed: telemetry.modelUsed,
+          downgradedHallucinations: telemetry.downgradedHallucinations,
+        },
+      });
+
+      return NextResponse.json(
+        { ...compiled, telemetry },
+        { status: 200, headers: NO_STORE_HEADERS }
+      );
+    } catch (err) {
+      const status =
+        err instanceof ProviderError &&
+        [400, 401, 403, 404, 429, 502, 503, 504].includes(err.status)
+          ? err.status
+          : 502;
+      const safeError = sanitizeErrorMessage(err);
+      logServerEvent("warn", "analyze.byok.failed", {
+        route: "/api/analyze",
+        status,
+        durationMs: Date.now() - startedAt,
+        meta: { provider: rawProvider, error: safeError },
+      });
+      return NextResponse.json(
+        { error: safeError },
+        { status, headers: NO_STORE_HEADERS }
+      );
+    }
   }
 
-  if (!isByok) {
-    const rate = await checkFreeTierRateLimit(request.headers);
-    if (!rate.allowed) {
-      const offline = buildOfflineDeterministicBrief(
-        clientMessage,
-        "Free trial rate limit reached. Switched to Offline Deterministic Scanner (or add your own API key in Settings).",
-        customRiskTerms
+  // Free-tier path: public sample-brief cache (exact static sample matches only)
+  const sampleId =
+    customRiskTerms.length === 0 ? matchPublicSampleBrief(clientMessage) : null;
+  if (sampleId) {
+    const cached = await readSampleCache(sampleId);
+    if (cached) {
+      const latencyMs = Date.now() - startedAt;
+      logServerEvent("info", "analyze.sample_cache.hit", {
+        route: "/api/analyze",
+        status: 200,
+        durationMs: latencyMs,
+        meta: { sampleId },
+      });
+      return NextResponse.json(
+        {
+          ...cached,
+          telemetry: {
+            providerUsed: cached.telemetry?.providerUsed ?? "cache",
+            modelUsed: cached.telemetry?.modelUsed ?? cached.providerLabel,
+            failoverHops: 0,
+            repairedSchema: false,
+            cacheHit: true,
+            latencyMs,
+            downgradedHallucinations: cached.downgradedHallucinations,
+          },
+        },
+        { status: 200, headers: NO_STORE_HEADERS }
       );
-      return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
     }
+  }
 
-    const serverKey = process.env.GEMINI_API_KEY?.trim();
-    const adaptionFallbackKey = process.env.ADAPTION_API_KEY?.trim();
-    if (!serverKey && !adaptionFallbackKey) {
-      const offline = buildOfflineDeterministicBrief(
-        clientMessage,
-        "Server trial key not configured. Running Offline Deterministic Scanner. Add your own Gemini, Adaption AI, Groq, or OpenRouter key in BYOK Settings for AI extraction.",
-        customRiskTerms
-      );
-      return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
-    }
-
-    let geminiFailureMessage: string | null = null;
-    if (serverKey) {
-      try {
-        const result = await runGeminiExtractionWithFallback(
-          clientMessage,
-          serverKey,
-          { scopeProfile }
-        );
-        const compiled = compileHybridBrief({
-          sourceText: clientMessage,
-          extraction: result.extraction,
-          lexicalMatches,
-          providerLabel: result.providerLabel,
-          customRiskTerms,
-        });
-        return NextResponse.json(
-          result.failoverNote
-            ? { ...compiled, fallbackReason: result.failoverNote }
-            : compiled,
-          { status: 200, headers: NO_STORE_HEADERS }
-        );
-      } catch (err) {
-        geminiFailureMessage =
-          err instanceof ProviderError
-            ? err.message
-            : "All free trial Gemini models are unavailable right now.";
-      }
-    }
-
-    if (adaptionFallbackKey) {
-      try {
-        const adaptionResult = await runAdaptionExtraction(
-          clientMessage,
-          adaptionFallbackKey,
-          DEFAULT_ADAPTION_MODEL,
-          scopeProfile
-        );
-        const compiled = compileHybridBrief({
-          sourceText: clientMessage,
-          extraction: adaptionResult.extraction,
-          lexicalMatches,
-          providerLabel: adaptionResult.providerLabel,
-          customRiskTerms,
-        });
-        const note = geminiFailureMessage
-          ? `${geminiFailureMessage} Switched automatically to Adaption AI (${DEFAULT_ADAPTION_MODEL}).`
-          : undefined;
-        return NextResponse.json(
-          note ? { ...compiled, fallbackReason: note } : compiled,
-          { status: 200, headers: NO_STORE_HEADERS }
-        );
-      } catch (err) {
-        const adaptionMsg =
-          err instanceof ProviderError
-            ? err.message
-            : "Adaption AI fallback is unavailable right now.";
-        const combined = geminiFailureMessage
-          ? `${geminiFailureMessage} ${adaptionMsg} Switched to Offline Deterministic Scanner.`
-          : `${adaptionMsg} Switched to Offline Deterministic Scanner.`;
-        const offline = buildOfflineDeterministicBrief(
-          clientMessage,
-          combined,
-          customRiskTerms
-        );
-        return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
-      }
-    }
-
+  const rate = await checkFreeTierRateLimit(request.headers);
+  if (!rate.allowed) {
     const offline = buildOfflineDeterministicBrief(
       clientMessage,
-      `${geminiFailureMessage ?? "AI extraction unavailable."} Switched to Offline Deterministic Scanner.`,
+      "Free trial rate limit reached. Switched to Offline Deterministic Scanner (or add your own API key in Settings).",
       customRiskTerms
     );
     return NextResponse.json(offline, { status: 200, headers: NO_STORE_HEADERS });
   }
 
-  const tryTrialFallback = async (byokWarning: string) => {
-    const rate = await checkFreeTierRateLimit(request.headers);
-    const serverKey = process.env.GEMINI_API_KEY?.trim();
-    const adaptionFallbackKey = process.env.ADAPTION_API_KEY?.trim();
+  const routed = await routeFreeTierExtraction({
+    clientMessage,
+    scopeProfile,
+    callerSignal: request.signal,
+  });
 
-    let trialFailReason: string | null = null;
-    if (rate.allowed && serverKey) {
-      try {
-        const trialResult = await runGeminiExtractionWithFallback(
-          clientMessage,
-          serverKey,
-          { scopeProfile }
-        );
-        const combinedNote = trialResult.failoverNote
-          ? `${byokWarning} ${trialResult.failoverNote}`
-          : byokWarning;
-        const compiled = compileHybridBrief({
-          sourceText: clientMessage,
-          extraction: trialResult.extraction,
-          lexicalMatches,
-          providerLabel: `${trialResult.providerLabel} (Trial Fallback)`,
-          customRiskTerms,
-        });
-        return NextResponse.json(
-          {
-            ...compiled,
-            fallbackReason: combinedNote,
-            byokFallbackWarning: byokWarning,
-          },
-          { status: 200, headers: NO_STORE_HEADERS }
-        );
-      } catch (err) {
-        trialFailReason =
-          err instanceof ProviderError ? err.message : null;
-      }
-    }
-
-    if (rate.allowed && adaptionFallbackKey) {
-      try {
-        const adaptionResult = await runAdaptionExtraction(
-          clientMessage,
-          adaptionFallbackKey,
-          DEFAULT_ADAPTION_MODEL,
-          scopeProfile
-        );
-        const compiled = compileHybridBrief({
-          sourceText: clientMessage,
-          extraction: adaptionResult.extraction,
-          lexicalMatches,
-          providerLabel: `${adaptionResult.providerLabel} (Trial Fallback)`,
-          customRiskTerms,
-        });
-        return NextResponse.json(
-          {
-            ...compiled,
-            fallbackReason: trialFailReason
-              ? `${byokWarning} ${trialFailReason} Switched to Adaption AI (${DEFAULT_ADAPTION_MODEL}).`
-              : byokWarning,
-            byokFallbackWarning: byokWarning,
-          },
-          { status: 200, headers: NO_STORE_HEADERS }
-        );
-      } catch (err) {
-        const adaptionMsg =
-          err instanceof ProviderError ? err.message : null;
-        if (adaptionMsg) {
-          trialFailReason = trialFailReason
-            ? `${trialFailReason} ${adaptionMsg}`
-            : adaptionMsg;
-        }
-      }
-    }
-
-    const offlineMessage = trialFailReason
-      ? `${byokWarning} ${trialFailReason} Switched to Offline Deterministic Scanner.`
-      : `${byokWarning} Switched to Offline Deterministic Scanner.`;
+  if (!routed.ok) {
     const offline = buildOfflineDeterministicBrief(
       clientMessage,
-      offlineMessage,
+      routed.reason,
       customRiskTerms
     );
+    const latencyMs = Date.now() - startedAt;
+    logServerEvent("warn", "analyze.free_tier.offline_fallback", {
+      route: "/api/analyze",
+      status: 200,
+      durationMs: latencyMs,
+      meta: { failoverHops: routed.failoverHops },
+    });
     return NextResponse.json(
-      { ...offline, byokFallbackWarning: byokWarning },
+      {
+        ...offline,
+        telemetry: {
+          providerUsed: "offline_deterministic",
+          modelUsed: "deterministic",
+          failoverHops: routed.failoverHops,
+          repairedSchema: false,
+          cacheHit: false,
+          latencyMs,
+          downgradedHallucinations: offline.downgradedHallucinations,
+        },
+      },
       { status: 200, headers: NO_STORE_HEADERS }
     );
+  }
+
+  const compiled = compileHybridBrief({
+    sourceText: clientMessage,
+    extraction: routed.extraction,
+    lexicalMatches,
+    providerLabel: routed.providerLabel,
+    customRiskTerms,
+  });
+
+  const telemetry = {
+    providerUsed: routed.providerUsed,
+    modelUsed: routed.modelUsed,
+    failoverHops: routed.failoverHops,
+    repairedSchema: routed.repairedSchema,
+    cacheHit: false,
+    latencyMs: Date.now() - startedAt,
+    downgradedHallucinations: compiled.downgradedHallucinations,
   };
 
-  if (!byokKey) {
-    return tryTrialFallback(
-      "BYOK mode is active without an API key. Temporarily used the trial fallback."
-    );
+  const payload = routed.failoverNote
+    ? { ...compiled, fallbackReason: routed.failoverNote, telemetry }
+    : { ...compiled, telemetry };
+
+  if (sampleId) {
+    await writeSampleCache(sampleId, payload);
   }
 
-  try {
-    let result;
-    if (rawProvider === "adaption") {
-      result = await runAdaptionExtraction(
-        clientMessage,
-        byokKey,
-        byokModel,
-        scopeProfile
-      );
-    } else if (rawProvider === "groq") {
-      result = await runGroqExtraction(
-        clientMessage,
-        byokKey,
-        byokModel,
-        scopeProfile,
-        thinkingLevel
-      );
-    } else if (rawProvider === "openrouter") {
-      result = await runOpenRouterExtraction(
-        clientMessage,
-        byokKey,
-        byokModel,
-        scopeProfile,
-        thinkingLevel
-      );
-    } else if (rawProvider === "openai") {
-      result = await runOpenAIExtraction(
-        clientMessage,
-        byokKey,
-        byokModel,
-        scopeProfile,
-        thinkingLevel
-      );
-    } else {
-      result = await runGeminiExtraction(
-        clientMessage,
-        byokKey,
-        byokModel,
-        scopeProfile,
-        thinkingLevel
-      );
-    }
+  logServerEvent("info", "analyze.free_tier.success", {
+    route: "/api/analyze",
+    status: 200,
+    durationMs: telemetry.latencyMs,
+    meta: {
+      providerUsed: telemetry.providerUsed,
+      modelUsed: telemetry.modelUsed,
+      failoverHops: telemetry.failoverHops,
+      repairedSchema: telemetry.repairedSchema,
+      cacheHit: false,
+      downgradedHallucinations: telemetry.downgradedHallucinations,
+    },
+  });
 
-    const compiled = compileHybridBrief({
-      sourceText: clientMessage,
-      extraction: result.extraction,
-      lexicalMatches,
-      providerLabel: `${result.providerLabel} (BYOK)`,
-      customRiskTerms,
-    });
-    return NextResponse.json(compiled, { status: 200, headers: NO_STORE_HEADERS });
-  } catch (err) {
-    const errDetail =
-      err instanceof ProviderError
-        ? err.message
-        : "BYOK extraction failed or hit its rate limit.";
-    return tryTrialFallback(`${errDetail} Temporarily fell back to the trial API.`);
-  }
+  return NextResponse.json(payload, { status: 200, headers: NO_STORE_HEADERS });
 }

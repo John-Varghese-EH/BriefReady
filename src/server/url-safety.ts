@@ -244,6 +244,10 @@ export async function resolveAndPinPublicHttpsUrl(
   }
 }
 
+export function isBlockedIp(rawIp: string): boolean {
+  return isPrivateIpAddress(rawIp);
+}
+
 export async function resolveAndVerifyPublicHttpsUrl(
   rawUrl: string
 ): Promise<boolean> {

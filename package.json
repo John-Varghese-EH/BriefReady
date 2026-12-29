@@ -10,6 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "benchmark": "vitest run tests/adversarial-benchmark.test.ts",
+    "sync:extension": "node scripts/sync-extension-domain.mjs",
+    "verify:prod": "node scripts/verify-production.mjs",
+    "audit:submission": "node scripts/audit-submission.mjs",
     "version:set": "node scripts/set-version.mjs"
   },
   "dependencies": {

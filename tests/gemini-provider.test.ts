@@ -133,42 +133,42 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
     expect(overloaded503.userMessage).not.toContain("Verify your key");
   });
 
-  it("returns directly with no failover note when the primary trial model succeeds", async () => {
+  it("returns directly with no failover note when the primary Flash trial model succeeds", async () => {
     const called: string[] = [];
     const result = await runGeminiExtractionWithFallback("hi", "AIzaTestKey", {
       extractImpl: async (model) => {
         called.push(model);
         return {
           extraction: MOCK_EXTRACTION,
-          providerLabel: "Gemini 4 Hydrogen",
+          providerLabel: "Gemini 3.5 Flash-Lite",
         };
       },
     });
 
-    expect(called).toEqual(["gemini-4-hydrogen"]);
-    expect(result.model).toBe("gemini-4-hydrogen");
+    expect(called).toEqual(["gemini-3.5-flash-lite"]);
+    expect(result.model).toBe("gemini-3.5-flash-lite");
     expect(result.failoverNote).toBeNull();
     expect(result.failedAttempts).toHaveLength(0);
   });
 
-  it("automatically switches to the next available free model on 429, 503, and 404", async () => {
+  it("automatically switches across available Flash models before fallback models on 429, 503, and 404", async () => {
     const called: string[] = [];
     const result = await runGeminiExtractionWithFallback("hi", "AIzaTestKey", {
       extractImpl: async (model) => {
         called.push(model);
-        if (model === "gemini-4-hydrogen") {
+        if (model === "gemini-3.5-flash-lite") {
           throw new ProviderError("rate limited", 429, "rpm");
         }
-        if (model === "gemini-3.5-flash-lite") {
+        if (model === "gemini-3.1-flash-lite") {
           throw new ProviderError("overloaded", 503, "network");
         }
-        if (model === "gemini-3.1-flash-lite") {
+        if (model === "gemini-3.8-flash") {
           throw new ProviderError("not available", 404, "network");
         }
-        if (model === "gemini-helium") {
+        if (model === "gemini-4-hydrogen") {
           return {
             extraction: MOCK_EXTRACTION,
-            providerLabel: "Gemini Helium",
+            providerLabel: "Gemini 4 Hydrogen",
           };
         }
         throw new Error(`unexpected model ${model}`);
@@ -176,16 +176,16 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
     });
 
     expect(called).toEqual([
-      "gemini-4-hydrogen",
       "gemini-3.5-flash-lite",
       "gemini-3.1-flash-lite",
-      "gemini-helium",
+      "gemini-3.8-flash",
+      "gemini-4-hydrogen",
     ]);
-    expect(result.model).toBe("gemini-helium");
+    expect(result.model).toBe("gemini-4-hydrogen");
     expect(result.failedAttempts).toHaveLength(3);
-    expect(result.failoverNote).toContain("Gemini Helium");
     expect(result.failoverNote).toContain("Gemini 4 Hydrogen");
     expect(result.failoverNote).toContain("Gemini 3.5 Flash-Lite");
+    expect(result.failoverNote).toContain("Gemini 3.1 Flash-Lite");
   });
 
   it("stops immediately on auth errors without cycling through other models", async () => {
@@ -199,7 +199,7 @@ describe("Gemini Interactions API Provider & BYOK Key Diagnostics", () => {
       })
     ).rejects.toThrow("invalid or unauthorized");
 
-    expect(called).toEqual(["gemini-4-hydrogen"]);
+    expect(called).toEqual(["gemini-3.5-flash-lite"]);
   });
 
   it("throws a clear aggregated message when all trial models fail", async () => {

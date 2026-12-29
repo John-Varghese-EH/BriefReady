@@ -46,13 +46,13 @@ const MODEL_DISPLAY_NAMES: Record<GeminiModel, string> = {
 };
 
 // Free-tier models only (excludes paid-only gemini-4-carbon and gemini-4-neon).
-// Fastest Flash-Lite models follow the primary model for immediate failover under load.
+// Prioritize available Flash models first for lower latency and less congestion.
 export const TRIAL_GEMINI_FALLBACK_MODELS: readonly GeminiModel[] = [
-  "gemini-4-hydrogen",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
-  "gemini-helium",
   "gemini-3.8-flash",
+  "gemini-4-hydrogen",
+  "gemini-helium",
 ] as const;
 
 export function getGeminiDisplayName(model: string): string {

@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/TypeScript-Strict-111111?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript Strict" />
   <img src="https://img.shields.io/badge/Tailwind_CSS-v4-111111?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
   <img src="https://img.shields.io/badge/Zod-v4-111111?style=flat-square&logo=zod&logoColor=white" alt="Zod v4" />
-  <img src="https://img.shields.io/badge/Tests-173%2F173_Passing-166534?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-193%2F193_Passing-166534?style=flat-square" alt="Tests Passing" />
   <img src="https://img.shields.io/badge/AI-Adaption_AI-0F172A?style=flat-square" alt="Adaption AI" />
   <img src="https://img.shields.io/badge/Privacy-Zero_Retention-0F172A?style=flat-square" alt="Zero Server Retention" />
   <img src="https://img.shields.io/badge/Offline-Deterministic_Scanner-1E293B?style=flat-square" alt="Offline Deterministic Scanner" />
@@ -54,7 +54,7 @@ Generic AI summarizers make it worse: they invent missing dates, smooth over con
 <p align="center">
   <img src="https://img.shields.io/badge/3--Stage-Quote_Verification-111111?style=flat-square" alt="3-Stage Quote Verification" />
   <img src="https://img.shields.io/badge/8-Ambiguity_Classes-1E293B?style=flat-square" alt="8 Ambiguity Classes" />
-  <img src="https://img.shields.io/badge/173%2F173-Tests_Passing-166534?style=flat-square" alt="173/173 Tests Passing" />
+  <img src="https://img.shields.io/badge/193%2F193-Tests_Passing-166534?style=flat-square" alt="193/193 Tests Passing" />
   <img src="https://img.shields.io/badge/0-Data_Retained-0F172A?style=flat-square" alt="Zero Data Retained" />
 </p>
 
@@ -192,9 +192,9 @@ Audit client messages directly inside **WhatsApp Web**, **Gmail**, **Slack**, **
 | **Framework** | Next.js 16 (App Router, Turbopack), React 19, TypeScript (strict mode) |
 | **Styling** | Tailwind CSS v4, responsive Light/Dark themes |
 | **Typography** | `Instrument Serif` (hero display), `Plus Jakarta Sans` (UI & headings), `JetBrains Mono` (offsets, receipts, scores) |
-| **Validation & AI** | Zod v4 (`z.toJSONSchema()`), **Adaption AI** (`qwen4-35b-a3b`, `gemma-4-31b-it`, stateless `stack:<slug>` Inference Stacks), `@google/genai` v3 Interactions API (`gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`), Groq (`openai/gpt-oss-120b` strict JSON, `qwen/qwen3.8-27b`, `whisper-large-v3-turbo`), OpenRouter, OpenAI |
-| **Rate Limiting & Archives** | Upstash Redis (`@upstash/ratelimit`, `@upstash/redis`) with bounded in-memory fallback, `jszip` |
-| **Testing & Quality** | Vitest 5 (`173/173` tests across 17 suites, including a 52-case adversarial QA benchmark), ESLint 9, `tsc --noEmit` |
+| **Validation & AI** | Zod v4 (`z.toJSONSchema()`), 4-hop Redis-backed failover waterfall across **Google Gemini** (`GEMINI_API_KEYS` multi-project pool), **Adaption AI** (`qwen4-35b-a3b`, `gemma-4-26b-a4b-it`, `gemma-4-31b-it`, stateless `stack:<slug>` Inference Stacks), **Groq** (`openai/gpt-oss-20b/120b` strict JSON, `whisper-large-v3-turbo`), **OpenRouter**, and **OpenAI** (BYOK), plus Stage 1 Offline Deterministic fallback |
+| **Rate Limiting & Archives** | Upstash Redis (`@upstash/ratelimit`, `@upstash/redis`) with distributed circuit breaker, bounded in-memory fallback, `jszip` |
+| **Testing & Quality** | Vitest 5 (`193/193` tests across 21 suites, including a 52-case adversarial QA benchmark), ESLint 9, `tsc --noEmit` |
 | **SEO / GEO / AEO** | Canonical domain `https://briefready.zekoylabs.cv`, `public/llms.txt`, AI-crawler-aware `robots.ts`, `sitemap.xml`, `@graph` JSON-LD (`Organization`, `WebSite`, `SoftwareApplication`, `HowTo`, `FAQPage`), OpenGraph `og-image.jpg` |
 
 ---
@@ -254,7 +254,7 @@ BriefReady/
 │   │   └── app-url.ts           # Canonical production URL resolver
 │   ├── server/                  # Provider adapters (Gemini, Adaption AI, Groq, OpenRouter, OpenAI), rate-limit
 │   └── proxy.ts                 # Next.js 16 per-request CSP nonce proxy
-└── tests/                       # 17 Vitest suites (173 tests, including 52-case adversarial benchmark)
+└── tests/                       # 21 Vitest suites (193 tests, including 52-case adversarial benchmark)
 ```
 
 ---
@@ -299,7 +299,7 @@ Open `http://localhost:3000` (landing page) or `http://localhost:3000/workspace`
 
 ### 4. Run Tests, Adversarial Benchmark, Typecheck, and Build
 ```bash
-# Run all 173 unit, security, extension, and regression tests (17 suites)
+# Run all 193 unit, security, extension, and regression tests (21 suites)
 npm test
 
 # Run the 52-case Adversarial & Hinglish QA Benchmark
@@ -318,12 +318,33 @@ npm run build
 
 ---
 
+## Round 3 Delivered Improvements
+
+1. **Shared Web + Extension Checking Engine:** `scripts/sync-extension-domain.mjs` compiles `src/domain/scanner.ts` into `extension/domain-bundle.js` (loaded by `extension/sidepanel.html` before `sidepanel.js`), eliminating rule drift between the web app and the browser extension.
+2. **In-Browser Screenshot Redaction Brush Before OCR:** `ScreenshotRedactionModal` lets users drag opaque redaction boxes over names, phone numbers, or headers locally on an HTML5 `<canvas>` before `/api/extract-image` runs, burning masked pixels out before upload.
+3. **Zero-Server Client Reply Links (`#brief-reply=`):** Opening any `#brief=` Proof Link lets clients answer open P0/P1 questions inline and generate a `#brief-reply=` URL fragment (zero database, zero login). Freelancers click **Merge Into Brief** to resolve answered questions and recalculate the Readiness Score immediately.
+4. **Enterprise 4-Hop Failover Router:** `src/server/llm-router.ts` cascades across a multi-project Gemini pool, Adaption AI, Groq LPU strict JSON, and OpenRouter within a hard 20s deadline backed by an Upstash Redis distributed circuit breaker (`500ms` fail-open), bounded 1-shot Zod repair loop, and Stage 1 offline fallback.
+5. **Production Hardening:** Randomized per-request XML prompt fencing (`src/server/prompt-fencing.ts`), 16 kHz mono WAV audio resampling with `1.5s` overlap chunking, binary audio magic-byte validation (HTTP `415`), DNS-pinned SSRF protection on `/api/webhook`, CSP-safe network-only `public/sw.js` (`briefready-pwa-v2`), `#brief=` tamper detection, `GET /api/health` zero-secret status endpoint, and permanent `308` redirect from `readybrief.vercel.app` to `https://briefready.zekoylabs.cv`.
+
+---
+
 ## Product Roadmap
 
 1. **Chrome Web Store Listing (In Review):** Edge, Firefox, and Opera stores are live; deterministic Manifest V3 Chromium package is ready for Chrome Web Store release.
 2. **Agency Playbooks & Custom Pillar Templates:** Reusable studio scope templates for web, mobile, branding, and retainer contracts with custom readiness weights.
 3. **Bi-Directional PM Sync:** Pull status updates and milestone comments back from Linear, Notion, and Jira into the live BriefReady Scope Drift baseline.
 4. **Encrypted Optional Team Vault:** Opt-in end-to-end encrypted workspace sync for multi-seat freelance studios while preserving zero-retention defaults for solo users.
+
+---
+
+## Hackathon & Team
+
+- **Hackathon:** CodeWarriors India 2026
+- **Team Name:** Zekoy
+- **Team Members:** John Varghese, Shivansh Sahni, Rishabh Nirmalkar, Amit Kumar
+- **Live Demo (No Login Required):** https://briefready.zekoylabs.cv/
+- **Source Repository:** https://github.com/John-Varghese-EH/BriefReady
+- **AI Tool Disclosure (Rule 08):** AI coding assistants were used during development and refactoring under human review and automated test gates (`193/193` Vitest tests). At runtime, BriefReady supports Google Gemini, Adaption AI, Groq, OpenRouter, and OpenAI (optional BYOK) alongside its deterministic Stage 1 TypeScript engine.
 
 ---
 

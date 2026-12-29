@@ -75,6 +75,16 @@ export interface ClientSignOffRecord {
   digest: string;
 }
 
+export interface AnalysisTelemetry {
+  providerUsed: string;
+  modelUsed: string;
+  failoverHops: number;
+  repairedSchema: boolean;
+  cacheHit: boolean;
+  latencyMs: number;
+  downgradedHallucinations: number;
+}
+
 export interface CompiledBrief {
   projectTitle: string;
   summary: string;
@@ -82,6 +92,7 @@ export interface CompiledBrief {
   providerLabel: string;
   fallbackReason?: string;
   byokFallbackWarning?: string;
+  telemetry?: AnalysisTelemetry;
   sourceText: string;
   items: VerifiedBriefItem[];
   checklist?: DeliverableChecklistItem[];

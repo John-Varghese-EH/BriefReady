@@ -26,6 +26,7 @@ import {
 } from "@/components/icons/platform-icons";
 import {
   APP_VERSION,
+  EXTENSION_FIREFOX_ZIP_URL,
   EXTENSION_VERSION,
   EXTENSION_ZIP_URL,
   GITHUB_RELEASES_URL,
@@ -46,6 +47,8 @@ interface StoreItem {
   href: string;
   isLiveStore: boolean;
   downloadName?: string;
+  secondaryZipHref?: string;
+  secondaryZipLabel?: string;
   ctaLabel: string;
   tintClass: string;
   Icon: typeof EdgeIcon;
@@ -79,6 +82,12 @@ const STORE_ITEMS: StoreItem[] = [
     ctaLabel: STORE_LISTING_LIVE.firefox
       ? "Install from Firefox Add-ons"
       : "Download Firefox .zip",
+    secondaryZipHref: STORE_LISTING_LIVE.firefox
+      ? EXTENSION_FIREFOX_ZIP_URL
+      : undefined,
+    secondaryZipLabel: STORE_LISTING_LIVE.firefox
+      ? "Download Firefox .zip"
+      : undefined,
     tintClass:
       "from-[#FF7139]/10 via-[#9059FF]/5 to-transparent [[data-theme=dark]_&]:from-[#FF7139]/14 [[data-theme=dark]_&]:via-[#9059FF]/8",
     Icon: FirefoxIcon,
@@ -364,6 +373,16 @@ export function DownloadCenter() {
                       </>
                     )}
                   </a>
+                  {item.secondaryZipHref && item.secondaryZipLabel ? (
+                    <a
+                      href={item.secondaryZipHref}
+                      download="briefready-extension-firefox.zip"
+                      className="mt-2.5 inline-flex w-full items-center justify-center gap-1 text-[11px] font-medium text-ink-muted underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                    >
+                      <Download className="h-3 w-3" strokeWidth={1.6} aria-hidden="true" />
+                      <span>{item.secondaryZipLabel}</span>
+                    </a>
+                  ) : null}
                 </div>
               </motion.div>
             );

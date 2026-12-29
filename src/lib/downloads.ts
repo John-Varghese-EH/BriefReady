@@ -31,7 +31,9 @@ export const EXTENSION_FIREFOX_ZIP_URL =
 const edgeStoreUrl =
   process.env.NEXT_PUBLIC_EDGE_STORE_URL?.trim() ||
   "https://microsoftedge.microsoft.com/addons/detail/briefready/dbpmgmbkcjlnfnembeejmhmpijjgjajf";
-const firefoxStoreUrl = process.env.NEXT_PUBLIC_FIREFOX_STORE_URL?.trim() || "";
+const firefoxStoreUrl =
+  process.env.NEXT_PUBLIC_FIREFOX_STORE_URL?.trim() ||
+  "https://addons.mozilla.org/en-US/firefox/addon/briefready/";
 const operaStoreUrl = process.env.NEXT_PUBLIC_OPERA_STORE_URL?.trim() || "";
 
 export const STORE_LISTING_LIVE = {

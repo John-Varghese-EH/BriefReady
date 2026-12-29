@@ -1,5 +1,9 @@
 import type { ScopeProfile } from "@/domain/preferences";
 import { buildStage1AnchorSummary } from "@/domain/scanner";
+import {
+  fenceUntrustedInput,
+  generateFenceTagName,
+} from "./prompt-fencing";
 
 export const BRIEF_SYSTEM_INSTRUCTION = `You are BriefReady's Stage 2 Evidence-First Structured Extractor.
 
@@ -32,11 +36,7 @@ const SCOPE_PROFILE_HINTS: Record<ScopeProfile, string> = {
 };
 
 export function generateUntrustedDelimiter(): string {
-  const token =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
-      : Math.random().toString(36).slice(2, 18);
-  return `untrusted_client_message_${token}`;
+  return generateFenceTagName();
 }
 
 export function buildSystemInstruction(
@@ -72,11 +72,7 @@ export function wrapUntrustedClientMessage(
   clientMessage: string,
   delimiter?: string
 ): string {
-  const tag = delimiter || generateUntrustedDelimiter();
-  const sanitized = clientMessage
-    .replace(new RegExp(`</?${tag}>`, "gi"), "[untrusted_tag]")
-    .replace(/<\/?untrusted_client_message(?:_[a-z0-9]+)?>/gi, "[untrusted_tag]");
-  return `<${tag}>\n${sanitized}\n</${tag}>`;
+  return fenceUntrustedInput(clientMessage, delimiter).fencedText;
 }
 
 export function buildExtractionPrompt(

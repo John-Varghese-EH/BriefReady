@@ -360,7 +360,10 @@ describe("Downloaded Browser Extension Zip & Runtime End-to-End Verification", (
       }
 
       const html = await crZip.file("sidepanel.html")!.async("string");
-      expect(html).not.toMatch(/<script[^>]*>[\s\S]+?<\/script>/i);
+      const scriptBodies = Array.from(
+        html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)
+      ).map((m) => m[1].trim());
+      expect(scriptBodies.every((body) => body.length === 0)).toBe(true);
       expect(html).not.toMatch(/\son[a-z]+\s*=/i);
       expect(html).not.toMatch(/\sstyle\s*=/i);
     } finally {

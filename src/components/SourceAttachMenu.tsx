@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ByokSettings } from "@/domain/preferences";
 import { stitchMultiScreenshotTexts } from "@/domain/chat-import";
 import { extractTextFromPdfBuffer } from "@/domain/pdf-import";
+import { ScreenshotRedactionModal } from "./ScreenshotRedactionModal";
 
 interface SourceAttachMenuProps {
   onInsertText: (text: string, mode: "append" | "replace") => void;
@@ -162,9 +163,64 @@ function audioBufferToWav(buffer: AudioBuffer): Blob {
   return new Blob([arrayBuffer], { type: "audio/wav" });
 }
 
+const MAX_SAFE_AUDIO_BYTES = Math.floor(4.2 * 1024 * 1024);
+const AUDIO_CHUNK_TRIGGER_BYTES = 4 * 1024 * 1024;
+const TARGET_WAV_SAMPLE_RATE = 16_000;
+const AUDIO_OVERLAP_SEC = 1.5;
+
+function stitchTranscripts(parts: string[]): string {
+  const cleaned = parts.map((p) => p.trim()).filter(Boolean);
+  if (cleaned.length === 0) return "";
+  let combined = cleaned[0];
+  for (let i = 1; i < cleaned.length; i += 1) {
+    const prevWords = combined.split(/\s+/);
+    const nextWords = cleaned[i].split(/\s+/);
+    const maxOverlap = Math.min(12, prevWords.length, nextWords.length);
+    let overlap = 0;
+    for (let k = maxOverlap; k >= 2; k -= 1) {
+      const tail = prevWords.slice(-k).join(" ").toLowerCase();
+      const head = nextWords.slice(0, k).join(" ").toLowerCase();
+      if (tail === head) {
+        overlap = k;
+        break;
+      }
+    }
+    const appended = nextWords.slice(overlap).join(" ");
+    if (appended) {
+      combined = `${combined} ${appended}`;
+    }
+  }
+  return combined;
+}
+
+async function resampleToMono16k(
+  audioBuffer: AudioBuffer
+): Promise<AudioBuffer> {
+  if (
+    audioBuffer.sampleRate === TARGET_WAV_SAMPLE_RATE &&
+    audioBuffer.numberOfChannels === 1
+  ) {
+    return audioBuffer;
+  }
+  if (typeof OfflineAudioContext === "undefined") {
+    return audioBuffer;
+  }
+  const durationSec = audioBuffer.duration;
+  const targetLength = Math.max(1, Math.ceil(durationSec * TARGET_WAV_SAMPLE_RATE));
+  const offline = new OfflineAudioContext(
+    1,
+    targetLength,
+    TARGET_WAV_SAMPLE_RATE
+  );
+  const source = offline.createBufferSource();
+  source.buffer = audioBuffer;
+  source.connect(offline.destination);
+  source.start(0);
+  return offline.startRendering();
+}
+
 async function chunkAudioIfNeeded(file: File): Promise<File[]> {
-  const MAX_CHUNK_BYTES = 3.5 * 1024 * 1024;
-  if (file.size <= MAX_CHUNK_BYTES) return [file];
+  if (file.size <= AUDIO_CHUNK_TRIGGER_BYTES) return [file];
   if (typeof window === "undefined" || typeof AudioContext === "undefined") {
     return [file];
   }
@@ -172,21 +228,29 @@ async function chunkAudioIfNeeded(file: File): Promise<File[]> {
     const ctx = new AudioContext();
     if (ctx.state === "suspended") await ctx.resume();
     const arrayBuffer = await file.arrayBuffer();
-    const audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
-    const sampleRate = audioBuffer.sampleRate;
-    const channels = audioBuffer.numberOfChannels;
-    const chunkDurationSec = 25;
-    const samplesPerChunk = Math.floor(sampleRate * chunkDurationSec);
-    const totalSamples = audioBuffer.length;
+    const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+    const resampled = await resampleToMono16k(decoded);
+    const sampleRate = resampled.sampleRate;
+    const channels = resampled.numberOfChannels;
+    // Keep each 16-bit PCM WAV chunk strictly under 3.8 MB including header.
+    const maxPcmBytes = Math.floor(3.75 * 1024 * 1024) - 44;
+    const bytesPerFrame = channels * 2;
+    const samplesPerChunk = Math.max(sampleRate * 5, Math.floor(maxPcmBytes / bytesPerFrame));
+    const overlapSamples = Math.min(
+      Math.floor(samplesPerChunk / 4),
+      Math.floor(sampleRate * AUDIO_OVERLAP_SEC)
+    );
+    const stepSamples = Math.max(1, samplesPerChunk - overlapSamples);
+    const totalSamples = resampled.length;
     const chunks: File[] = [];
-    for (let start = 0; start < totalSamples; start += samplesPerChunk) {
+    for (let start = 0; start < totalSamples; start += stepSamples) {
       const end = Math.min(start + samplesPerChunk, totalSamples);
       const length = end - start;
       if (length <= 0) continue;
       const chunkBuffer = ctx.createBuffer(channels, length, sampleRate);
       for (let c = 0; c < channels; c += 1) {
         const dst = chunkBuffer.getChannelData(c);
-        const src = audioBuffer.getChannelData(c);
+        const src = resampled.getChannelData(c);
         for (let i = 0; i < length; i += 1) dst[i] = src[start + i];
       }
       const wavBlob = audioBufferToWav(chunkBuffer);
@@ -195,6 +259,7 @@ async function chunkAudioIfNeeded(file: File): Promise<File[]> {
           type: "audio/wav",
         })
       );
+      if (end >= totalSamples) break;
     }
     await ctx.close();
     return chunks.length ? chunks : [file];
@@ -221,6 +286,7 @@ export function SourceAttachMenu({
   const [isDictating, setIsDictating] = useState(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [pendingRedactFile, setPendingRedactFile] = useState<File | null>(null);
 
   const menuRef = useRef<HTMLDivElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
@@ -339,12 +405,19 @@ export function SourceAttachMenu({
     uploadAbortRef.current = controller;
     try {
       const chunks = await chunkAudioIfNeeded(file);
+      const oversized = chunks.find((c) => c.size > MAX_SAFE_AUDIO_BYTES);
+      if (oversized) {
+        setStatusError(
+          "This audio file exceeds the 4.2 MB limit and could not be decoded locally for chunking. Export a shorter clip or convert to MP3/WAV."
+        );
+        return;
+      }
       const transcripts: string[] = [];
       for (let i = 0; i < chunks.length; i += 1) {
         if (controller.signal.aborted) return;
         setBusyLabel(
           chunks.length > 1
-            ? `Transcribing audio ${i + 1}/${chunks.length}...`
+            ? `Transcribing part ${i + 1} of ${chunks.length}...`
             : "Transcribing audio..."
         );
         const form = new FormData();
@@ -366,7 +439,7 @@ export function SourceAttachMenu({
         transcripts.push(data.text);
       }
       if (transcripts.length > 0) {
-        onInsertTextRef.current(transcripts.join(" "), "append");
+        onInsertTextRef.current(stitchTranscripts(transcripts), "append");
       }
     } catch {
       if (!controller.signal.aborted) {
@@ -537,7 +610,11 @@ export function SourceAttachMenu({
         onChange={(e) => {
           const picked = e.target.files ? Array.from(e.target.files) : [];
           e.target.value = "";
-          if (picked.length > 0) void handleImageUploads(picked);
+          if (picked.length === 1) {
+            setPendingRedactFile(picked[0]);
+          } else if (picked.length > 1) {
+            void handleImageUploads(picked);
+          }
         }}
       />
       <input
@@ -744,6 +821,15 @@ export function SourceAttachMenu({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ScreenshotRedactionModal
+        file={pendingRedactFile}
+        onCancel={() => setPendingRedactFile(null)}
+        onConfirm={(redactedFile) => {
+          setPendingRedactFile(null);
+          void handleImageUploads([redactedFile]);
+        }}
+      />
     </div>
   );
 }

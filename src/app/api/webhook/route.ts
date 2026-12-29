@@ -173,7 +173,7 @@ export async function POST(request: NextRequest) {
     const { statusCode } = await postJsonToPinnedTarget(
       pinnedTarget,
       JSON.stringify(outboundBody),
-      8000
+      5000
     );
 
     // Reject HTTP 3xx redirects to prevent redirect-based SSRF

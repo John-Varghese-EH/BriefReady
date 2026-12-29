@@ -1,5 +1,5 @@
-const CACHE_NAME = "briefready-pwa-v1";
-const PRECACHE_URLS = ["/", "/workspace", "/icon.svg", "/manifest.webmanifest"];
+const CACHE_NAME = "briefready-pwa-v2";
+const PRECACHE_URLS = ["/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -33,7 +33,14 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  // Stale-while-revalidate for immutable Next.js static assets
+  // Never cache HTML navigations so per-request CSP nonces stay fresh.
+  const accept = request.headers.get("accept") || "";
+  if (request.mode === "navigate" || accept.includes("text/html")) {
+    event.respondWith(fetch(request));
+    return;
+  }
+
+  // Stale-while-revalidate for immutable Next.js static assets.
   if (url.pathname.startsWith("/_next/static/")) {
     event.respondWith(
       caches.match(request).then((cached) => {
@@ -49,11 +56,5 @@ self.addEventListener("fetch", (event) => {
         return cached || networkFetch;
       })
     );
-    return;
-  }
-
-  // Network-only for navigation / HTML pages (no offline cache)
-  if (request.mode === "navigate") {
-    event.respondWith(fetch(request));
   }
 });

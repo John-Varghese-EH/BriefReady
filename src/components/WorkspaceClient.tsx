@@ -88,9 +88,13 @@ import {
   savePreferences,
 } from "@/domain/preferences";
 import {
+  INTEGRITY_MISMATCH_MESSAGE,
+  buildClientReplyHash,
   buildShareHash,
+  mergeClientRepliesIntoBrief,
+  parseClientReplyHash,
   parseImportHash,
-  parseShareHash,
+  parseShareHashWithIntegrity,
   stripImportHashFromHistory,
   verifyClientSignOff,
 } from "@/domain/share-link";
@@ -120,6 +124,7 @@ import { IntegrationsDialog } from "./IntegrationsDialog";
 import { OnboardingTour } from "./OnboardingTour";
 import { ScopeDriftDialog } from "./ScopeDriftDialog";
 import { PwaManager } from "./PwaManager";
+import { AuditReceiptPopover } from "./AuditReceiptPopover";
 import { RerunAuditDialog, type RerunOverride } from "./RerunAuditDialog";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
 import { ThemeSwitcher } from "./ThemeSwitcher";
@@ -436,6 +441,13 @@ export function WorkspaceClient() {
   const [scopeDriftOpen, setScopeDriftOpen] = useState(false);
   const [clientSignOffOpen, setClientSignOffOpen] = useState(false);
   const [isSharedProofLink, setIsSharedProofLink] = useState(false);
+  const [clientReplyDrafts, setClientReplyDrafts] = useState<
+    Record<string, string>
+  >({});
+  const [pendingClientReplies, setPendingClientReplies] = useState<Record<
+    string,
+    string
+  > | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -586,11 +598,10 @@ export function WorkspaceClient() {
         });
         setSavedDrafts(readDraftsSnapshot());
         const hash = window.location.hash;
-        const sharedBrief = parseShareHash(hash);
-        if (hash.startsWith("#brief=") && !sharedBrief) {
-          setAiNotice(
-            "Shared proof link could not be re-verified and may have been tampered with."
-          );
+        const { brief: sharedBrief, integrityMismatch } =
+          parseShareHashWithIntegrity(hash);
+        if (hash.startsWith("#brief=") && (!sharedBrief || integrityMismatch)) {
+          setAiNotice(INTEGRITY_MISMATCH_MESSAGE);
         }
         if (sharedBrief) {
           rawTextRef.current = sharedBrief.sourceText;
@@ -599,14 +610,21 @@ export function WorkspaceClient() {
           setDeterministicResult(sharedBrief);
           setAiResult(null);
           setAuditLifecycle("deterministic_ready");
-          setAiNotice(null);
+          setAiNotice(integrityMismatch ? INTEGRITY_MISMATCH_MESSAGE : null);
           setIsAnalyzing(false);
           setIsSharedProofLink(true);
           setSelectedQuestionIds(deriveDefaultSelectedQuestionIds(sharedBrief));
           setIsEditingRaw(false);
           setMobilePane("audit");
         } else {
+          const incomingReplies = parseClientReplyHash(hash);
           const importedText = parseImportHash(hash);
+          if (incomingReplies) {
+            setPendingClientReplies(incomingReplies);
+            setAiNotice(
+              `Client replied to ${Object.keys(incomingReplies).length} question(s). Click Merge Into Brief to update.`
+            );
+          }
           if (hash.startsWith("#import=")) {
             stripImportHashFromHistory(window.location, window.history);
           }
@@ -1975,21 +1993,106 @@ export function WorkspaceClient() {
                       const openCount = compiledBrief.items.filter(
                         (i) => i.status === "missing" || i.status === "unclear"
                       ).length;
+                      if (pendingClientReplies) {
+                        const replyCount = Object.keys(pendingClientReplies).length;
+                        return (
+                          <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ev-confirmed-border)] bg-[var(--ev-confirmed-bg)] px-3.5 py-2.5 text-xs text-[var(--ev-confirmed-ink)]">
+                            <span>
+                              Client reply received for <strong>{replyCount}</strong>{" "}
+                              {replyCount === 1 ? "question" : "questions"}.
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const merged = mergeClientRepliesIntoBrief(
+                                    compiledBrief,
+                                    pendingClientReplies
+                                  );
+                                  setCompiledBrief(merged.brief);
+                                  persistDraft(rawText, merged.brief);
+                                  setPendingClientReplies(null);
+                                  showToast(
+                                    `Merged ${merged.mergedCount} client answer(s) into brief.`,
+                                    { tone: "success" }
+                                  );
+                                }}
+                                className="tactile-btn inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1 text-[11px] font-medium text-accent-ink hover:opacity-90"
+                              >
+                                Merge Into Brief
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingClientReplies(null)}
+                                className="rounded-lg border border-hairline px-2 py-1 text-[11px] font-medium text-ink-secondary hover:text-ink"
+                              >
+                                Dismiss
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
                       if (isSharedProofLink && openCount > 0) {
                         return (
-                          <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-subtle/75 px-3.5 py-2.5 text-xs text-ink">
-                            <span>
-                              Shared Proof Link: <strong>{openCount}</strong> open{" "}
-                              {openCount === 1 ? "item needs" : "items need"} confirmation. No login required.
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setClientSignOffOpen(true)}
-                              className="tactile-btn inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1 text-[11px] font-medium text-accent-ink hover:opacity-90"
-                            >
-                              <FileCheck2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-                              Answer &amp; Sign Off
-                            </button>
+                          <div className="no-print space-y-2.5 rounded-xl border border-hairline bg-subtle/75 px-3.5 py-2.5 text-xs text-ink">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span>
+                                Shared Proof Link: <strong>{openCount}</strong> open{" "}
+                                {openCount === 1 ? "item needs" : "items need"} confirmation. No login required.
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const replyHash = buildClientReplyHash(clientReplyDrafts);
+                                    const url = `${window.location.origin}/workspace${replyHash}`;
+                                    void handleCopy("client-reply-link", url);
+                                    showToast("Copied Client Reply Link.", { tone: "success" });
+                                  }}
+                                  disabled={
+                                    !Object.values(clientReplyDrafts).some((v) => v.trim())
+                                  }
+                                  className="tactile-btn inline-flex items-center gap-1.5 rounded-lg border border-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-ink hover:border-ink-muted disabled:opacity-45"
+                                >
+                                  Copy Client Reply Link
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setClientSignOffOpen(true)}
+                                  className="tactile-btn inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1 text-[11px] font-medium text-accent-ink hover:opacity-90"
+                                >
+                                  <FileCheck2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                                  Answer &amp; Sign Off
+                                </button>
+                              </div>
+                            </div>
+                            {compiledBrief.questions.length > 0 && (
+                              <div className="space-y-1.5 border-t border-hairline pt-2">
+                                {compiledBrief.questions.slice(0, 6).map((q) => (
+                                  <div key={q.id} className="space-y-1">
+                                    <label
+                                      htmlFor={`reply-${q.id}`}
+                                      className="block text-[11px] font-medium text-ink"
+                                    >
+                                      [{q.priority}] {q.question}
+                                    </label>
+                                    <input
+                                      id={`reply-${q.id}`}
+                                      type="text"
+                                      value={clientReplyDrafts[q.id] ?? ""}
+                                      onChange={(e) =>
+                                        setClientReplyDrafts((prev) => ({
+                                          ...prev,
+                                          [q.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Type your answer..."
+                                      className="w-full rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-[11px] text-ink outline-none focus:border-accent"
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         );
                       }
@@ -2953,6 +3056,7 @@ export function WorkspaceClient() {
                                   <span className="ml-2 inline-flex items-center rounded border border-hairline bg-subtle/80 px-2 py-0.5 font-mono text-[11px] text-ink [[data-theme=dark]_&]:border-white/10 [[data-theme=dark]_&]:bg-white/[0.05] [[data-theme=dark]_&]:text-zinc-300">
                                     Engine: {compiledBrief.providerLabel}
                                   </span>
+                                  <AuditReceiptPopover brief={compiledBrief} />
                                   <button
                                     type="button"
                                     aria-label="Edit executive overview"
