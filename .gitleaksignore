@@ -1,0 +1,10 @@
+# Verified false positives from full git-history gitleaks audit (0 real secrets leaked)
+# 1. Mock unit test fixtures for API key redaction & failover router testing
+f926a94f7c11e8f9129803f476b554e68bc02771:tests/failover-router.test.ts:generic-api-key:96
+f926a94f7c11e8f9129803f476b554e68bc02771:tests/failover-router.test.ts:generic-api-key:331
+d6c8d7c6e9a5fa5c6652fae1bfd29aa83a59c90e:tests/production-polish.test.ts:generic-api-key:44
+5aa9db8facbd1b58fc536432e8b0c08fca093b27:tests/round3-signoff-pm.test.ts:generic-api-key:127
+# 2. Plain-English prose ("third-party Indian APIs, compliance/KYC flows")
+5aa9db8facbd1b58fc536432e8b0c08fca093b27:src/domain/plain-english.ts:generic-api-key:124
+# 3. Internal non-credential build metadata watermark
+0bfb56be2e9749d06377f303b1aff4c465dec5f9:src/domain/build-meta.ts:generic-api-key:1

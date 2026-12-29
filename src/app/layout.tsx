@@ -139,7 +139,7 @@ export default async function RootLayout({
     >
       <body className="min-h-screen bg-canvas text-ink selection:bg-accent selection:text-accent-ink">
         <GlassShell>{children}</GlassShell>
-        <Analytics />
+        {process.env.VERCEL === "1" && <Analytics />}
       </body>
     </html>
   );
