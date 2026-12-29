@@ -3,22 +3,87 @@ import { Star } from "lucide-react";
 const DEFAULT_REPO =
   process.env.NEXT_PUBLIC_GITHUB_REPO?.trim() || "John-Varghese-EH/BriefReady";
 
+const POSITIVE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const NEGATIVE_TTL_MS = 5 * 60 * 1000; // 5 minutes backoff on network/rate-limit failure
+const FIRST_HIT_BUDGET_MS = 350;
+
+interface StarCacheEntry {
+  stars: number | null;
+  expiresAt: number;
+}
+
+const starCache = new Map<string, StarCacheEntry>();
+const inFlightFetch = new Map<string, Promise<number | null>>();
+
+function triggerBackgroundRefresh(repo: string): Promise<number | null> {
+  const existing = inFlightFetch.get(repo);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${repo}`, {
+        headers: {
+          Accept: "application/vnd.github+json",
+          "User-Agent": "BriefReady-App",
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(1500),
+      });
+      if (!res.ok) {
+        starCache.set(repo, {
+          stars: starCache.get(repo)?.stars ?? null,
+          expiresAt: Date.now() + NEGATIVE_TTL_MS,
+        });
+        return starCache.get(repo)?.stars ?? null;
+      }
+      const data = (await res.json()) as { stargazers_count?: unknown };
+      const count =
+        typeof data.stargazers_count === "number" ? data.stargazers_count : null;
+      starCache.set(repo, {
+        stars: count,
+        expiresAt: Date.now() + (count !== null ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS),
+      });
+      return count;
+    } catch {
+      const prev = starCache.get(repo)?.stars ?? null;
+      starCache.set(repo, {
+        stars: prev,
+        expiresAt: Date.now() + NEGATIVE_TTL_MS,
+      });
+      return prev;
+    } finally {
+      inFlightFetch.delete(repo);
+    }
+  })();
+
+  inFlightFetch.set(repo, promise);
+  return promise;
+}
+
 async function fetchStarCount(repo: string): Promise<number | null> {
   if (!repo || !repo.includes("/")) return null;
-  try {
-    const res = await fetch(`https://api.github.com/repos/${repo}`, {
-      headers: { Accept: "application/vnd.github+json" },
-      next: { revalidate: 3600 },
-      signal: AbortSignal.timeout(1500),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { stargazers_count?: unknown };
-    return typeof data.stargazers_count === "number"
-      ? data.stargazers_count
-      : null;
-  } catch {
-    return null;
+  const now = Date.now();
+  const cached = starCache.get(repo);
+
+  if (cached && cached.expiresAt > now) {
+    return cached.stars;
   }
+
+  // Stale-while-revalidate: serve stale value immediately and refresh once in background
+  if (cached) {
+    void triggerBackgroundRefresh(repo);
+    return cached.stars;
+  }
+
+  // Cold cache: coalesce all concurrent requests into one fetch and cap SSR wait budget
+  const pending = triggerBackgroundRefresh(repo);
+  const raceResult = await Promise.race<number | null>([
+    pending,
+    new Promise<null>((resolve) =>
+      setTimeout(() => resolve(null), FIRST_HIT_BUDGET_MS)
+    ),
+  ]);
+  return raceResult;
 }
 
 export async function GitHubStarPill() {
@@ -32,8 +97,8 @@ export async function GitHubStarPill() {
       rel="noopener noreferrer"
       aria-label={
         stars !== null
-          ? `Star ${DEFAULT_REPO} on GitHub (${stars} stars)`
-          : `Star ${DEFAULT_REPO} on GitHub`
+          ? `GitHub ${stars.toLocaleString()} stars for ${DEFAULT_REPO}`
+          : `GitHub Star ${DEFAULT_REPO}`
       }
       className="group tactile-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface/90 px-2.5 text-xs font-medium text-ink hover:border-strong focus-visible:ring-2 focus-visible:ring-accent"
     >

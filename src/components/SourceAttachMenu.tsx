@@ -11,12 +11,18 @@ import {
   Plus,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { ByokSettings } from "@/domain/preferences";
-import { stitchMultiScreenshotTexts } from "@/domain/chat-import";
-import { extractTextFromPdfBuffer } from "@/domain/pdf-import";
-import { ScreenshotRedactionModal } from "./ScreenshotRedactionModal";
+
+const ScreenshotRedactionModal = dynamic(
+  () =>
+    import("./ScreenshotRedactionModal").then(
+      (m) => m.ScreenshotRedactionModal
+    ),
+  { ssr: false }
+);
 
 interface SourceAttachMenuProps {
   onInsertText: (text: string, mode: "append" | "replace") => void;
@@ -511,6 +517,7 @@ export function SourceAttachMenu({
         return;
       }
 
+      const { stitchMultiScreenshotTexts } = await import("@/domain/chat-import");
       const stitched = stitchMultiScreenshotTexts(extractedPages);
       if (stitched.stitchedText) {
         onInsertTextRef.current(stitched.stitchedText, "append");
@@ -550,6 +557,7 @@ export function SourceAttachMenu({
     setBusyLabel("Extracting RFP PDF locally...");
     try {
       const buffer = await file.arrayBuffer();
+      const { extractTextFromPdfBuffer } = await import("@/domain/pdf-import");
       const doc = await extractTextFromPdfBuffer(buffer, file.name);
       onInsertTextRef.current(doc.fullText, "replace");
       setStatusNotice(
@@ -822,14 +830,16 @@ export function SourceAttachMenu({
         )}
       </AnimatePresence>
 
-      <ScreenshotRedactionModal
-        file={pendingRedactFile}
-        onCancel={() => setPendingRedactFile(null)}
-        onConfirm={(redactedFile) => {
-          setPendingRedactFile(null);
-          void handleImageUploads([redactedFile]);
-        }}
-      />
+      {pendingRedactFile && (
+        <ScreenshotRedactionModal
+          file={pendingRedactFile}
+          onCancel={() => setPendingRedactFile(null)}
+          onConfirm={(redactedFile) => {
+            setPendingRedactFile(null);
+            void handleImageUploads([redactedFile]);
+          }}
+        />
+      )}
     </div>
   );
 }

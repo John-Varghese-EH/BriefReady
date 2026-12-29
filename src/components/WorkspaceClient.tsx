@@ -30,6 +30,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -115,20 +116,48 @@ import {
   updateClientQuestion,
 } from "@/domain/verifier";
 import { BrandMark } from "./BrandMark";
-import { ChatImportDialog } from "./ChatImportDialog";
-import { ClientSignOffDialog } from "./ClientSignOffDialog";
-import { CommandPalette, type PaletteCommand } from "./CommandPalette";
+import type { PaletteCommand } from "./CommandPalette";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { EvidenceBadge } from "./EvidenceBadge";
-import { IntegrationsDialog } from "./IntegrationsDialog";
-import { OnboardingTour } from "./OnboardingTour";
-import { ScopeDriftDialog } from "./ScopeDriftDialog";
 import { PwaManager } from "./PwaManager";
 import { AuditReceiptPopover } from "./AuditReceiptPopover";
-import { RerunAuditDialog, type RerunOverride } from "./RerunAuditDialog";
-import { SettingsModal, type SettingsTab } from "./SettingsModal";
+import type { RerunOverride } from "./RerunAuditDialog";
+import type { SettingsTab } from "./SettingsModal";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 import { ToastBanner, type ToastMessage } from "./ToastBanner";
+
+const ChatImportDialog = dynamic(
+  () => import("./ChatImportDialog").then((m) => m.ChatImportDialog),
+  { ssr: false }
+);
+const ClientSignOffDialog = dynamic(
+  () => import("./ClientSignOffDialog").then((m) => m.ClientSignOffDialog),
+  { ssr: false }
+);
+const CommandPalette = dynamic(
+  () => import("./CommandPalette").then((m) => m.CommandPalette),
+  { ssr: false }
+);
+const IntegrationsDialog = dynamic(
+  () => import("./IntegrationsDialog").then((m) => m.IntegrationsDialog),
+  { ssr: false }
+);
+const OnboardingTour = dynamic(
+  () => import("./OnboardingTour").then((m) => m.OnboardingTour),
+  { ssr: false }
+);
+const ScopeDriftDialog = dynamic(
+  () => import("./ScopeDriftDialog").then((m) => m.ScopeDriftDialog),
+  { ssr: false }
+);
+const RerunAuditDialog = dynamic(
+  () => import("./RerunAuditDialog").then((m) => m.RerunAuditDialog),
+  { ssr: false }
+);
+const SettingsModal = dynamic(
+  () => import("./SettingsModal").then((m) => m.SettingsModal),
+  { ssr: false }
+);
 import { Button } from "./button";
 import { Checkbox } from "./checkbox";
 import { GlassSegmented } from "./glass";
@@ -650,8 +679,6 @@ export function WorkspaceClient() {
                 rawTextRef.current = found.text;
                 setRawText(found.text);
               }
-            } else if (!window.localStorage.getItem("briefready:onboarding:v1")) {
-              setOnboardingOpen(true);
             }
           }
         }
@@ -3771,126 +3798,138 @@ export function WorkspaceClient() {
         </div>
       </main>
 
-      <RerunAuditDialog
-        open={rerunOpen}
-        onOpenChange={setRerunOpen}
-        byokSettings={byokSettings}
-        currentProviderLabel={compiledBrief?.providerLabel ?? getAiModelDisplayLabel(byokSettings)}
-        isAnalyzing={isAnalyzing}
-        onConfirmRerun={(override, saveAsDefault) => {
-          if (override && saveAsDefault) {
-            saveByokSettings({
-              ...byokSettings,
-              mode: override.mode,
-              model: override.model,
-              thinkingLevel: override.thinkingLevel,
+      {rerunOpen && (
+        <RerunAuditDialog
+          open={rerunOpen}
+          onOpenChange={setRerunOpen}
+          byokSettings={byokSettings}
+          currentProviderLabel={compiledBrief?.providerLabel ?? getAiModelDisplayLabel(byokSettings)}
+          isAnalyzing={isAnalyzing}
+          onConfirmRerun={(override, saveAsDefault) => {
+            if (override && saveAsDefault) {
+              saveByokSettings({
+                ...byokSettings,
+                mode: override.mode,
+                model: override.model,
+                thinkingLevel: override.thinkingLevel,
+              });
+            }
+            void runAudit(rawText, {
+              forceAi: true,
+              forceRerun: true,
+              byokOverride: override,
             });
-          }
-          void runAudit(rawText, {
-            forceAi: true,
-            forceRerun: true,
-            byokOverride: override,
-          });
-        }}
-        onOpenSettings={() => {
-          setSettingsTab("ai");
-          setSettingsOpen(true);
-        }}
-      />
+          }}
+          onOpenSettings={() => {
+            setSettingsTab("ai");
+            setSettingsOpen(true);
+          }}
+        />
+      )}
 
-      <SettingsModal
-        key={settingsOpen ? `settings-${settingsTab}` : "settings-closed"}
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        initialTab={settingsTab}
-        preferences={preferences}
-        onSavePreferences={(next) => {
-          setPreferences(next);
-          savePreferences(next);
-        }}
-        byokSettings={byokSettings}
-        onSaveByok={saveByokSettings}
-        byokWarning={byokWarning}
-        onDismissByokWarning={() => setByokWarning(null)}
-        savedDraftsCount={savedDrafts.length}
-        onClearDrafts={async () => {
-          // Abort & invalidate any in-flight audit so it cannot save a draft after clear
-          if (auditAbortRef.current) {
-            auditAbortRef.current.abort();
-            auditAbortRef.current = null;
-          }
-          auditGenerationRef.current += 1;
-          setAuditLifecycle((prev) =>
-            prev === "ai_enhancing" ? "deterministic_fallback" : prev
-          );
-          setIsAnalyzing(false);
-
-          const clearDeleteGen = ++draftClearDeleteGenRef.current;
-          try {
-            await clearDraftsCoordinated();
-            if (clearDeleteGen === draftClearDeleteGenRef.current) {
-              setSavedDrafts([]);
+      {settingsOpen && (
+        <SettingsModal
+          key={`settings-${settingsTab}`}
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          initialTab={settingsTab}
+          preferences={preferences}
+          onSavePreferences={(next) => {
+            setPreferences(next);
+            savePreferences(next);
+          }}
+          byokSettings={byokSettings}
+          onSaveByok={saveByokSettings}
+          byokWarning={byokWarning}
+          onDismissByokWarning={() => setByokWarning(null)}
+          savedDraftsCount={savedDrafts.length}
+          onClearDrafts={async () => {
+            // Abort & invalidate any in-flight audit so it cannot save a draft after clear
+            if (auditAbortRef.current) {
+              auditAbortRef.current.abort();
+              auditAbortRef.current = null;
             }
-          } catch (err) {
-            if (clearDeleteGen === draftClearDeleteGenRef.current) {
-              setSavedDrafts(readDraftsSnapshot());
+            auditGenerationRef.current += 1;
+            setAuditLifecycle((prev) =>
+              prev === "ai_enhancing" ? "deterministic_fallback" : prev
+            );
+            setIsAnalyzing(false);
+
+            const clearDeleteGen = ++draftClearDeleteGenRef.current;
+            try {
+              await clearDraftsCoordinated();
+              if (clearDeleteGen === draftClearDeleteGenRef.current) {
+                setSavedDrafts([]);
+              }
+            } catch (err) {
+              if (clearDeleteGen === draftClearDeleteGenRef.current) {
+                setSavedDrafts(readDraftsSnapshot());
+              }
+              throw err;
             }
-            throw err;
-          }
-        }}
-      />
+          }}
+        />
+      )}
 
-      <ChatImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        onImportText={(imported) => {
-          updateRawText(imported);
-          applyAuditSnapshot(createIdleAuditSnapshot());
-          setAllowedPiiValues(new Set());
-          setIsEditingRaw(true);
-        }}
-      />
+      {importOpen && (
+        <ChatImportDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          onImportText={(imported) => {
+            updateRawText(imported);
+            applyAuditSnapshot(createIdleAuditSnapshot());
+            setAllowedPiiValues(new Set());
+            setIsEditingRaw(true);
+          }}
+        />
+      )}
 
-      <IntegrationsDialog
-        open={integrationsOpen}
-        onOpenChange={setIntegrationsOpen}
-        brief={compiledBrief}
-        selectedQuestionIds={selectedQuestionIds}
-        preferences={preferences}
-      />
+      {integrationsOpen && (
+        <IntegrationsDialog
+          open={integrationsOpen}
+          onOpenChange={setIntegrationsOpen}
+          brief={compiledBrief}
+          selectedQuestionIds={selectedQuestionIds}
+          preferences={preferences}
+        />
+      )}
 
-      <ScopeDriftDialog
-        open={scopeDriftOpen}
-        onOpenChange={setScopeDriftOpen}
-        baselineText={compiledBrief?.sourceText ?? rawText}
-        projectTitle={compiledBrief?.projectTitle ?? "Client Brief"}
-      />
+      {scopeDriftOpen && (
+        <ScopeDriftDialog
+          open={scopeDriftOpen}
+          onOpenChange={setScopeDriftOpen}
+          baselineText={compiledBrief?.sourceText ?? rawText}
+          projectTitle={compiledBrief?.projectTitle ?? "Client Brief"}
+        />
+      )}
 
-      <ClientSignOffDialog
-        open={clientSignOffOpen}
-        onOpenChange={setClientSignOffOpen}
-        brief={compiledBrief}
-        scrubPii={piiEnabled}
-        allowlist={Array.from(allowedPiiValues)}
-        onSignedBrief={(signed) => {
-          if (compiledBrief) pushUndoSnapshot(compiledBrief);
-          setCompiledBrief(signed);
-          setDeterministicResult(signed);
-          if (aiResult) setAiResult(signed);
-          setSelectedQuestionIds(deriveDefaultSelectedQuestionIds(signed));
-          persistDraft(rawTextRef.current, signed);
-          showToast("Verified Client Sign-Off link copied.", {
-            tone: "success",
-            undoable: true,
-          });
-        }}
-      />
+      {clientSignOffOpen && (
+        <ClientSignOffDialog
+          open={clientSignOffOpen}
+          onOpenChange={setClientSignOffOpen}
+          brief={compiledBrief}
+          scrubPii={piiEnabled}
+          allowlist={Array.from(allowedPiiValues)}
+          onSignedBrief={(signed) => {
+            if (compiledBrief) pushUndoSnapshot(compiledBrief);
+            setCompiledBrief(signed);
+            setDeterministicResult(signed);
+            if (aiResult) setAiResult(signed);
+            setSelectedQuestionIds(deriveDefaultSelectedQuestionIds(signed));
+            persistDraft(rawTextRef.current, signed);
+            showToast("Verified Client Sign-Off link copied.", {
+              tone: "success",
+              undoable: true,
+            });
+          }}
+        />
+      )}
 
-      <CommandPalette
-        open={commandPaletteOpen}
-        onOpenChange={setCommandPaletteOpen}
-        commands={(() => {
-          const cmds: PaletteCommand[] = [
+      {commandPaletteOpen && (
+        <CommandPalette
+          open={commandPaletteOpen}
+          onOpenChange={setCommandPaletteOpen}
+          commands={[
             {
               id: "cmd-audit",
               label: "Audit / Re-Audit Brief",
@@ -4048,23 +4087,24 @@ export function WorkspaceClient() {
               keywords: "help onboarding guide walkthrough",
               onSelect: () => setOnboardingOpen(true),
             },
-            ...SAMPLE_BRIEFS.map((sample) => ({
-              id: `cmd-sample-${sample.id}`,
-              label: `Load Sample: ${sample.label}`,
-              section: "Sample Briefs",
-              keywords: `demo example ${sample.label}`,
-              onSelect: () => {
-                updateRawText(sample.text);
-                applyAuditSnapshot(createIdleAuditSnapshot());
-                setAllowedPiiValues(new Set());
-                setIsEditingRaw(true);
-                showToast(`Loaded sample "${sample.label}".`, { tone: "info" });
-              },
-            })),
-          ];
-          return cmds;
-        })()}
-      />
+            ...SAMPLE_BRIEFS.map(
+              (sample): PaletteCommand => ({
+                id: `cmd-sample-${sample.id}`,
+                label: `Load Sample: ${sample.label}`,
+                section: "Sample Briefs",
+                keywords: `demo example ${sample.label}`,
+                onSelect: () => {
+                  updateRawText(sample.text);
+                  applyAuditSnapshot(createIdleAuditSnapshot());
+                  setAllowedPiiValues(new Set());
+                  setIsEditingRaw(true);
+                  showToast(`Loaded sample "${sample.label}".`, { tone: "info" });
+                },
+              })
+            ),
+          ]}
+        />
+      )}
 
       <ToastBanner
         toast={toast}
@@ -4072,7 +4112,9 @@ export function WorkspaceClient() {
         onDismiss={() => setToast(null)}
       />
 
-      <OnboardingTour open={onboardingOpen} onClose={dismissOnboarding} />
+      {onboardingOpen && (
+        <OnboardingTour open={onboardingOpen} onClose={dismissOnboarding} />
+      )}
 
       <Dialog.Root open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
         <Dialog.Portal>
